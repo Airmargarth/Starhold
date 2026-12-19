@@ -80,6 +80,8 @@ src/server/   main.ts      HTTP + WebSocket server, login, flood protection, aut
 src/client/   main.ts      login, networking, input, side panel and windows
               render.ts    isometric canvas drawing of the world, characters and minimap
               icons.ts     item icons
+              fx.ts        particles, lighting and the day/night cycle
+              audio.ts     synthesized sound effects and ambient music (Web Audio, no files)
 ```
 
 The server has the final say on everything. The browser only sends what the player clicked ("walk to 30,28", "mine rock 12", "eat slot 3"). The server checks each request, runs the game one tick every 600 ms, and sends every player the new state. Players can't cheat by editing their client.
@@ -110,4 +112,5 @@ Most new content is data in `src/shared/data.ts`:
 - [ ] More skills: piloting, research
 - [ ] More zones, quests and bosses
 - [x] 2.5D isometric view: raised walls, cliff edges, see-through walls, depth sorting
-- [ ] Proper sprite art, sound and animation
+- [x] Camera rotation, four-direction animated characters, lighting with a day/night cycle, particles, synthesized sound effects and ambient music
+- [ ] Hand-drawn sprite art

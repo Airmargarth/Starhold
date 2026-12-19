@@ -3,6 +3,7 @@ import { ENEMY, ITEMS, OBJ, type EnemyKind, type ItemId, type SkillId } from '..
 import { CRATER, DECK, FUNGAL, GROUND, H, VOID, W, WALL, World, hash, type WorldObj } from '../shared/world.ts';
 import type { GroundView } from '../shared/protocol.ts';
 import { ICON } from './icons.ts';
+import { drawLighting, drawParticles, type Light } from './fx.ts';
 
 export const T = 36;         // size the character and object drawings were made for
 export const TW = 72, TH = 36; // isometric tile: diamond width and height
@@ -11,16 +12,38 @@ const SPR = 1.35;              // sprites were drawn for 36px tiles; scale them 
 /** Draw a sprite scaled up around the point it stands on. */
 function big(cx: number, cy: number, f: () => void) { ctx.save(); ctx.translate(cx, cy); ctx.scale(SPR, SPR); ctx.translate(-cx, -cy); f(); ctx.restore(); }
 
+// ---- camera rotation: the world is turned in 90° steps before it is projected ----
+let rot = 0;
+export const getRot = () => rot;
+export function setRot(r: number) { rot = ((r % 4) + 4) % 4; }
+/** World coordinates (continuous) to rotated coordinates. */
+function rotPt(u: number, v: number): [number, number] {
+  return rot === 0 ? [u, v] : rot === 1 ? [H - v, u] : rot === 2 ? [W - u, H - v] : [v, W - u];
+}
+/** Rotated coordinates back to world coordinates. */
+function unrot(a: number, b: number): [number, number] {
+  return rot === 0 ? [a, b] : rot === 1 ? [b, H - a] : rot === 2 ? [W - a, H - b] : [W - b, a];
+}
+/** The world tile that sits in front-left / front-right of a tile, as the camera currently sees it. */
+function frontOf(x: number, y: number, side: 'l' | 'r'): [number, number] {
+  const [a, b] = rotPt(x + .5, y + .5), [u, v] = side === 'l' ? unrot(a, b + 1) : unrot(a + 1, b);
+  return [Math.floor(u), Math.floor(v)];
+}
+/** Depth of a world point for draw ordering: bigger is nearer the camera. */
+const depth = (u: number, v: number) => { const [a, b] = rotPt(u, v); return a + b; };
 /** World tile coordinates (the centre of tile x,y is x+.5, y+.5) to isometric screen space, before the camera. */
-export const isoX = (wx: number, wy: number) => (wx - wy) * TW / 2;
-export const isoY = (wx: number, wy: number) => (wx + wy) * TH / 2;
+export const isoX = (wx: number, wy: number) => { const [a, b] = rotPt(wx, wy); return (a - b) * TW / 2; };
+export const isoY = (wx: number, wy: number) => { const [a, b] = rotPt(wx, wy); return (a + b) * TH / 2; };
 /** Camera offset that puts an entity standing on tile (px,py) in the middle of a cw×ch view. */
 export function camFor(px: number, py: number, cw: number, ch: number) { return { x: isoX(px + .5, py + .5) - cw / 2, y: isoY(px + .5, py + .5) - ch / 2 - 10 }; }
 /** Screen point (after the camera) back to the tile under it on the ground. */
 export function screenToTile(sx: number, sy: number, camX: number, camY: number) {
   const ix = (sx + camX) / (TW / 2), iy = (sy + camY) / (TH / 2);
-  return { x: Math.floor((ix + iy) / 2), y: Math.floor((iy - ix) / 2) };
+  const [u, v] = unrot((ix + iy) / 2, (iy - ix) / 2);
+  return { x: Math.floor(u), y: Math.floor(v) };
 }
+/** Screen direction of world north, for the compass. */
+export function northAngle() { return Math.atan2(isoY(0, -1) - isoY(0, 0), isoX(0, -1) - isoX(0, 0)); }
 /** Screen-space boxes of everything clickable drawn last frame, front-most last, so tall sprites can be clicked. */
 export const hitBoxes: { x0: number; y0: number; x1: number; y1: number; tx: number; ty: number; d: number }[] = [];
 
@@ -32,16 +55,22 @@ export interface Scene {
   world: World; camX: number; camY: number;
   players: RPlayer[]; enemies: REnemy[]; ground: GroundView[]; dep: Set<number>;
   hover: { x: number; y: number } | null; marker: { x: number; y: number; t: number } | null;
-  splats: RSplat[]; bolts: RBolt[]; flash: number;
+  splats: RSplat[]; bolts: RBolt[]; flash: number; dark: number;
 }
 
 let ctx: CanvasRenderingContext2D;
 let S: Scene;
 /** Screen centre of something standing on tile (px,py). */
 const scr = (px: number, py: number) => [isoX(px + .5, py + .5) - S.camX, isoY(px + .5, py + .5) - S.camY] as const;
-const lastSx = new Map<string, number>(), faceOf = new Map<string, number>();
-/** Which way a sprite faces on screen, from how it last moved across the screen. */
-function screenFace(key: string, sx: number, fallback: number) { const l = lastSx.get(key); lastSx.set(key, sx); if (l !== undefined && Math.abs(sx - l) > .3) faceOf.set(key, Math.sign(sx - l)); return faceOf.get(key) ?? fallback; }
+const lastPos = new Map<string, [number, number]>(), faceOf = new Map<string, [number, boolean]>();
+/** Which way a sprite faces on screen (left/right, and whether we see its back), from how it last moved. */
+function screenFace(key: string, sx: number, sy: number, fallback: number): [number, boolean] {
+  const l = lastPos.get(key); lastPos.set(key, [sx, sy]);
+  if (l && Math.hypot(sx - l[0], sy - l[1]) > .3) faceOf.set(key, [Math.sign(sx - l[0]) || (faceOf.get(key)?.[0] ?? fallback), sy < l[1] - .1]);
+  return faceOf.get(key) ?? [fallback, false];
+}
+/** Point a sprite toward a screen position (its target) without moving it. */
+function faceToward(key: string, sx: number, sy: number, tx: number, ty: number) { faceOf.set(key, [Math.sign(tx - sx) || 1, ty < sy - 4]); }
 
 const shadow = (cx: number, cy: number, rx: number, ry = rx * .4) => { ctx.fillStyle = '#0008'; ctx.beginPath(); ctx.ellipse(cx, cy, rx, ry, 0, 0, 7); ctx.fill(); };
 function blob(cx: number, cy: number, r: number, sv: number, pts = 8) {
@@ -66,8 +95,9 @@ function drawFloor(x: number, y: number, cx: number, cy: number) {
   // cliff faces where the ground drops into a chasm, on the two edges that face the viewer
   if (t !== WALL) {
     const D = 22;
-    if (at(x, y + 1) === VOID) { ctx.fillStyle = '#211b2b'; ctx.beginPath(); ctx.moveTo(cx - TW / 2, cy); ctx.lineTo(cx, cy + TH / 2); ctx.lineTo(cx, cy + TH / 2 + D); ctx.lineTo(cx - TW / 2, cy + D); ctx.fill(); }
-    if (at(x + 1, y) === VOID) { ctx.fillStyle = '#2c2438'; ctx.beginPath(); ctx.moveTo(cx, cy + TH / 2); ctx.lineTo(cx + TW / 2, cy); ctx.lineTo(cx + TW / 2, cy + D); ctx.lineTo(cx, cy + TH / 2 + D); ctx.fill(); }
+    const [lx, ly] = frontOf(x, y, 'l'), [rx, ry] = frontOf(x, y, 'r');
+    if (at(lx, ly) === VOID) { ctx.fillStyle = '#211b2b'; ctx.beginPath(); ctx.moveTo(cx - TW / 2, cy); ctx.lineTo(cx, cy + TH / 2); ctx.lineTo(cx, cy + TH / 2 + D); ctx.lineTo(cx - TW / 2, cy + D); ctx.fill(); }
+    if (at(rx, ry) === VOID) { ctx.fillStyle = '#2c2438'; ctx.beginPath(); ctx.moveTo(cx, cy + TH / 2); ctx.lineTo(cx + TW / 2, cy); ctx.lineTo(cx + TW / 2, cy + D); ctx.lineTo(cx, cy + TH / 2 + D); ctx.fill(); }
   }
   if (t === GROUND) ctx.fillStyle = `hsl(270,13%,${27 + sh * 6}%)`;
   else if (t === CRATER) ctx.fillStyle = `hsl(266,15%,${19 + sh * 4}%)`;
@@ -93,7 +123,7 @@ function drawWall(x: number, y: number, cx: number, cy: number, fade: boolean) {
   const top = cy - WALLH;
   if (fade) ctx.globalAlpha = .28;
   // left (south-west) face, right (south-east) face, then the top
-  const leftOpen = at(x, y + 1) !== WALL, rightOpen = at(x + 1, y) !== WALL;
+  const [lx, ly] = frontOf(x, y, 'l'), [rx, ry] = frontOf(x, y, 'r'), leftOpen = at(lx, ly) !== WALL, rightOpen = at(rx, ry) !== WALL;
   if (leftOpen) { ctx.fillStyle = '#1b252a'; ctx.beginPath(); ctx.moveTo(cx - TW / 2, cy); ctx.lineTo(cx, cy + TH / 2); ctx.lineTo(cx, top + TH / 2); ctx.lineTo(cx - TW / 2, top); ctx.fill(); }
   if (rightOpen) { ctx.fillStyle = '#2a3940'; ctx.beginPath(); ctx.moveTo(cx, cy + TH / 2); ctx.lineTo(cx + TW / 2, cy); ctx.lineTo(cx + TW / 2, top); ctx.lineTo(cx, top + TH / 2); ctx.fill(); }
   if (leftOpen && (x + y) % 3 === 0) { ctx.fillStyle = '#5fd4c4aa'; ctx.beginPath(); ctx.moveTo(cx - TW / 2 + 10, cy - 12); ctx.lineTo(cx - 10, cy + TH / 2 - 7); ctx.lineTo(cx - 10, cy + TH / 2 - 10); ctx.lineTo(cx - TW / 2 + 10, cy - 15); ctx.fill(); }
@@ -176,39 +206,67 @@ function drawObj(o: WorldObj, sx: number, sy: number, t: number) {
 }
 
 interface Tool { c: string; w: number; l: number; a: number }
-function drawHuman(cx: number, cy: number, suit: string, visor: string, face: number, walk: number, tool: Tool | null, helm?: string, legs?: string) {
-  shadow(cx, cy + 13, 10); const lg = Math.sin(walk) * 4;
-  ctx.fillStyle = legs || '#2a2438'; ctx.fillRect(cx - 6, cy + 2, 5, 11 + lg * .3); ctx.fillRect(cx + 1, cy + 2, 5, 11 - lg * .3);
-  ctx.fillStyle = '#3a3350'; ctx.fillRect(cx - face * 10 - 2, cy - 10, 6, 13);
+/** A pilot seen from the front or back, facing left (-1) or right (1). walk drives the stride; lunge pushes the body toward the target. */
+function drawHuman(cx: number, cy: number, suit: string, visor: string, face: number, walk: number, tool: Tool | null, helm?: string, legs?: string, back = false, moving = false, lunge = 0) {
+  const st = moving ? Math.sin(walk) : 0, bob = moving ? Math.abs(Math.cos(walk)) * 2 : 0;
+  cx += face * lunge * 3; cy -= bob;
+  shadow(cx, cy + 13 + bob, 10);
+  // legs: alternate stride
+  ctx.fillStyle = legs || '#2a2438';
+  ctx.fillRect(cx - 6, cy + 2, 5, 11 + st * 2.5); ctx.fillRect(cx + 1, cy + 2, 5, 11 - st * 2.5);
+  ctx.fillStyle = '#18141f'; ctx.fillRect(cx - 6, cy + 11 + st * 2.5, 5, 2); ctx.fillRect(cx + 1, cy + 11 - st * 2.5, 5, 2);
+  // backpack: behind the body from the front, on top of it from the back
+  const pack = () => { ctx.fillStyle = '#3a3350'; if (back) { ctx.fillRect(cx - 6, cy - 11, 12, 12); ctx.fillStyle = '#5fd4c466'; ctx.fillRect(cx - 4, cy - 8, 8, 2); } else ctx.fillRect(cx - face * 10 - 2, cy - 10, 6, 13); };
+  if (!back) pack();
+  // arms swing opposite to the legs
+  ctx.fillStyle = suit; ctx.save(); ctx.filter = 'brightness(.8)';
+  ctx.fillRect(cx - 11, cy - 10 - st * 2, 4, 11); ctx.fillRect(cx + 7, cy - 10 + st * 2, 4, 11); ctx.restore();
   ctx.fillStyle = suit; ctx.beginPath(); ctx.roundRect(cx - 8, cy - 12, 16, 16, 4); ctx.fill();
-  if (helm) ctx.fillStyle = helm;
-  ctx.beginPath(); ctx.arc(cx, cy - 17, 8, 0, 7); ctx.fill();
+  if (back) pack();
+  ctx.fillStyle = helm || suit; ctx.beginPath(); ctx.arc(cx, cy - 17, 8, 0, 7); ctx.fill();
   if (helm) { ctx.fillStyle = '#0005'; ctx.fillRect(cx - 8, cy - 18, 16, 2); }
-  ctx.fillStyle = visor; ctx.beginPath(); ctx.ellipse(cx + face * 3, cy - 17, 4.5, 4, 0, 0, 7); ctx.fill();
-  if (tool) { ctx.save(); ctx.translate(cx + face * 7, cy - 4); ctx.rotate(face * tool.a); ctx.strokeStyle = tool.c; ctx.lineWidth = tool.w; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(face * tool.l, -4); ctx.stroke(); ctx.restore(); }
+  if (!back) { ctx.fillStyle = visor; ctx.beginPath(); ctx.ellipse(cx + face * 3, cy - 17, 4.5, 4, 0, 0, 7); ctx.fill(); ctx.fillStyle = '#ffffff88'; ctx.fillRect(cx + face * 3 - 2, cy - 19, 2, 2); }
+  else { ctx.fillStyle = '#0003'; ctx.beginPath(); ctx.arc(cx, cy - 16, 6, 0, Math.PI); ctx.fill(); }
+  if (tool) {
+    const draw = () => { ctx.save(); ctx.translate(cx + face * 9, cy - 4); ctx.rotate(face * tool.a); ctx.strokeStyle = tool.c; ctx.lineWidth = tool.w; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(face * tool.l, -4); ctx.stroke(); ctx.restore(); };
+    draw(); // tools are held in front either way: from behind they still show past the shoulder
+  }
 }
 const SUITS = ['#e8e4f0', '#ffd2a8', '#c8e8ff', '#e6c8ff', '#d4f5c8', '#ffc8d6'];
 function drawPlayer(p: RPlayer, t: number, now: number) {
   const [cx, cy] = scr(p.px, p.py);
-  p = { ...p, face: screenFace('p' + p.id, cx + S.camX, p.face) };
+  let [face, back] = screenFace('p' + p.id, cx + S.camX, cy + S.camY, p.face);
+  if (!p.moving && p.animAt >= 0 && p.anim) { const o = S.world.objs[p.animAt]; if (o) { const [ox, oy] = scr(o.x, o.y); faceToward('p' + p.id, cx, cy, ox, oy); [face, back] = faceOf.get('p' + p.id)!; } }
   const w = p.w ? ITEMS[p.w] : null, ar = p.a ? ITEMS[p.a] : null, hm = p.h ? ITEMS[p.h] : null, lg = p.l ? ITEMS[p.l] : null;
   let tool: Tool | null = null;
   if (p.anim) { const slow = p.anim === 'forage' || p.anim === 'cook' || p.anim === 'tailor'; tool = { c: p.anim === 'mining' ? '#ffd25a' : p.anim === 'forage' ? '#5fd4c4' : p.anim === 'tailor' ? '#e8dcb0' : p.anim === 'cook' || p.anim === 'fab' || p.anim === 'refine' ? '#c8c2d6' : '#ff6b4a', w: 3, l: 12, a: Math.sin(t * (slow ? 6 : 20)) * (p.anim === 'forage' ? .6 : .15) }; }
   else if (w) { const sw = Math.max(0, 1 - (now - p.swingAt) / 300), sh = w.icon[0]; tool = sh === 'gun' ? { c: w.icon[1], w: 5, l: 12, a: .25 - sw * .5 } : { c: w.icon[1], w: sh === 'lance' ? 3 : sh === 'maul' ? 6 : 4, l: sh === 'lance' ? 20 : sh === 'maul' ? 16 : 14, a: -.6 + sw * 1.6 }; }
-  drawHuman(cx, cy, ar ? ar.icon[1] : SUITS[p.id % SUITS.length], p.me ? '#5fd4c4' : '#ffd25a', p.face, p.moving ? p.walk : 0, tool, hm?.icon[1], lg?.icon[1]);
+  const lunge = w && !p.anim ? Math.max(0, 1 - (now - p.swingAt) / 250) : 0;
+  drawHuman(cx, cy, ar ? ar.icon[1] : SUITS[p.id % SUITS.length], p.me ? '#5fd4c4' : '#ffd25a', face, p.walk, tool, hm?.icon[1], lg?.icon[1], back, p.moving, w?.range ? 0 : lunge);
   if (p.anim && p.animAt >= 0) {
     const o = S.world.objs[p.animAt]; if (o) { const [tx, ty] = scr(o.x, o.y);
       for (let k = 0; k < 3; k++) { ctx.fillStyle = k % 2 ? '#ffd25a' : '#ff6b4a'; ctx.fillRect(tx - (tx - cx) * .35 + (Math.random() - .5) * 12, ty - (ty - cy) * .35 + (Math.random() - .5) * 12, 2, 2); } }
   }
-  if (p.fight || p.hp < p.max) bar(cx, cy - 32, p.hp / p.max);
+}
+/** Names, health bars and chat drawn after the lighting, so they stay readable at night. */
+function drawPlayerTags(p: RPlayer, now: number) {
+  const [cx, cy0] = scr(p.px, p.py), cy = cy0 - 14;
+  if (p.fight || p.hp < p.max) bar(cx, cy - 34, p.hp / p.max);
   ctx.font = '600 12px "Chakra Petch",sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
-  ctx.fillStyle = '#000a'; ctx.fillText(p.name, cx + 1, cy - 35); ctx.fillStyle = p.me ? '#5fd4c4' : '#fff'; ctx.fillText(p.name, cx, cy - 36);
+  ctx.fillStyle = '#000a'; ctx.fillText(p.name, cx + 1, cy - 37); ctx.fillStyle = p.me ? '#5fd4c4' : '#fff'; ctx.fillText(p.name, cx, cy - 38);
   if (p.say && p.say.until > now) {
-    ctx.font = '700 14px Inter,sans-serif'; ctx.fillStyle = '#000'; ctx.fillText(p.say.text, cx + 1, cy - 51); ctx.fillStyle = '#ffd25a'; ctx.fillText(p.say.text, cx, cy - 52);
+    ctx.font = '700 14px Inter,sans-serif'; ctx.fillStyle = '#000'; ctx.fillText(p.say.text, cx + 1, cy - 53); ctx.fillStyle = '#ffd25a'; ctx.fillText(p.say.text, cx, cy - 54);
   }
 }
+function drawEnemyTags(e: REnemy) {
+  const [cx, cy0] = scr(e.px, e.py), cy = cy0 - 14, full = ENEMY[e.kind].hp;
+  if (e.kind === 'queen') {
+    ctx.fillStyle = '#600'; ctx.fillRect(cx - 50, cy - 74, 100, 7); ctx.fillStyle = '#3f3'; ctx.fillRect(cx - 50, cy - 74, 100 * Math.max(0, e.hp / full), 7);
+    ctx.font = '700 13px "Chakra Petch",sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'; ctx.fillStyle = '#000a'; ctx.fillText('The Hollow Queen', cx + 1, cy - 79); ctx.fillStyle = '#ff6b8a'; ctx.fillText('The Hollow Queen', cx, cy - 80);
+  } else if (e.fight || e.hp < full) bar(cx, cy - (e.kind === 'sentinel' || e.kind === 'stalker' || e.kind === 'golem' ? 52 : 38), e.hp / full);
+}
 function drawEnemy(e: REnemy, t: number, now: number) {
-  const [cx, cy] = scr(e.px, e.py), sw = Math.max(0, 1 - (now - e.swingAt) / 300), f = screenFace('e' + e.id, cx + S.camX, e.face || 1);
+  const [cx, cy] = scr(e.px, e.py), sw = Math.max(0, 1 - (now - e.swingAt) / 300), f = screenFace('e' + e.id, cx + S.camX, cy + S.camY, e.face || 1)[0];
   if (e.kind === 'drone') {
     const b = Math.sin(t * 3 + e.hx) * 3; shadow(cx, cy + 12, 10);
     ctx.fillStyle = '#8f95a3'; ctx.beginPath(); ctx.ellipse(cx, cy - 6 + b, 13, 7, 0, 0, 7); ctx.fill();
@@ -248,7 +306,6 @@ function drawEnemy(e: REnemy, t: number, now: number) {
     for (const [ox, oy, r] of [[-14, -14, 7], [2, -20, 9], [16, -12, 6]]) { ctx.fillStyle = '#5fd4c4'; ctx.beginPath(); ctx.ellipse(ox, oy, r, r * .7, 0, Math.PI, 0); ctx.fill(); }
     ctx.shadowColor = '#ff6b4a'; ctx.fillStyle = '#ff6b4a'; for (const ox of [-8, -3, 3, 8]) { ctx.beginPath(); ctx.arc(ox + f * 4, 0, 2.2, 0, 7); ctx.fill(); }
     ctx.restore();
-    ctx.font = '700 13px "Chakra Petch",sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#000a'; ctx.fillText('The Hollow Queen', cx + 1, cy - 55); ctx.fillStyle = '#ff6b8a'; ctx.fillText('The Hollow Queen', cx, cy - 56);
   } else {
     shadow(cx, cy + 13, 14); ctx.fillStyle = '#4a4e5a'; ctx.fillRect(cx - 10, cy, 6, 13); ctx.fillRect(cx + 4, cy, 6, 13);
     ctx.fillStyle = '#7a7f8c'; ctx.fillRect(cx - 13, cy - 22, 26, 24); ctx.fillStyle = '#5c606c'; ctx.fillRect(cx - 13, cy - 6, 26, 4);
@@ -256,65 +313,89 @@ function drawEnemy(e: REnemy, t: number, now: number) {
     ctx.save(); ctx.shadowColor = '#ff6b4a'; ctx.shadowBlur = 10; ctx.fillStyle = '#ff6b4a'; ctx.fillRect(cx - 6 + f * 2, cy - 27, 12, 3); ctx.restore();
     ctx.save(); ctx.translate(cx + f * 14, cy - 14); ctx.rotate(f * (-.3 + sw)); ctx.fillStyle = '#9096a4'; ctx.fillRect(-3, 0, 6, 16); ctx.restore();
   }
-  const full = ENEMY[e.kind].hp;
-  if (e.kind === 'queen') { ctx.fillStyle = '#600'; ctx.fillRect(cx - 40, cy - 50, 80, 6); ctx.fillStyle = '#3f3'; ctx.fillRect(cx - 40, cy - 50, 80 * Math.max(0, e.hp / full), 6); }
-  else if (e.fight || e.hp < full) bar(cx, cy - (e.kind === 'sentinel' || e.kind === 'stalker' || e.kind === 'golem' ? 40 : 28), e.hp / full);
 }
+
+// what gives off light, and how much
+const OBJ_LIGHT: Partial<Record<string, [number, string, number]>> = {
+  xenite: [110, '#6ff0c8', .9], glowcap: [80, '#5fd4c4', .75], sporepod: [55, '#c89aff', .5], silkweed: [36, '#e8dcb0', .3],
+  fab: [95, '#ff8f3a', .85], refinery: [110, '#ff8f3a', .95], galley: [90, '#ff8f3a', .85], med: [70, '#5fd4c4', .7], locker: [40, '#5fd4c4', .4],
+  titanium: [40, '#eef2ff', .35], wreck: [34, '#ff6b4a', .4], hulk: [44, '#ff6b4a', .45],
+};
+const ENEMY_LIGHT: Partial<Record<EnemyKind, [number, string, number]>> = { drone: [40, '#ff4a4a', .5], sentinel: [60, '#ff6b4a', .6], golem: [60, '#eef2ff', .55], stalker: [60, '#5fd4c4', .6], queen: [190, '#c89aff', .9] };
 
 export function render(c: CanvasRenderingContext2D, scene: Scene, cw: number, ch: number, t: number) {
   ctx = c; S = scene;
   const now = performance.now(), { camX, camY, world } = S;
   ctx.fillStyle = '#04060b'; ctx.fillRect(0, 0, cw, ch);
   drawStars(cw, ch, t);
-  // tiles that can show up on screen: invert the four corners, with a margin for tall things
-  const corners = [[0, 0], [cw, 0], [0, ch], [cw, ch]].map(([a, b]) => screenToTile(a, b, camX, camY));
-  const x0 = Math.max(0, Math.min(...corners.map(c => c.x)) - 2), x1 = Math.min(W - 1, Math.max(...corners.map(c => c.x)) + 3);
-  const y0 = Math.max(0, Math.min(...corners.map(c => c.y)) - 2), y1 = Math.min(H - 1, Math.max(...corners.map(c => c.y)) + 3);
+  // visible cells in rotated space: invert the four corners, with a margin for tall things
+  const corners = [[0, 0], [cw, 0], [0, ch], [cw, ch]].map(([sx, sy]) => { const ix = (sx + camX) / (TW / 2), iy = (sy + camY) / (TH / 2); return [(ix + iy) / 2, (iy - ix) / 2]; });
+  const a0 = Math.floor(Math.min(...corners.map(c => c[0]))) - 2, a1 = Math.ceil(Math.max(...corners.map(c => c[0]))) + 3;
+  const b0 = Math.floor(Math.min(...corners.map(c => c[1]))) - 2, b1 = Math.ceil(Math.max(...corners.map(c => c[1]))) + 3;
   const vis = (cx: number, cy: number) => cx > -TW && cx < cw + TW && cy > -TH * 2 && cy < ch + WALLH + TH * 2;
-  // ground, back to front
-  for (let d = x0 + y0; d <= x1 + y1; d++) for (let x = Math.max(x0, d - y1); x <= Math.min(x1, d - y0); x++) {
-    const y = d - x, tt = world.map[y * W + x]; if (tt === VOID || tt === WALL) continue;
-    const [cx, cy] = scr(x, y); if (vis(cx, cy)) drawFloor(x, y, cx, cy);
+  const cells: [number, number, number, number, number][] = []; // world x, y, screen cx, cy, depth
+  for (let d = a0 + b0; d <= a1 + b1; d++) for (let a = Math.max(a0, d - b1); a <= Math.min(a1, d - b0); a++) {
+    const b = d - a, [u, v] = unrot(a + .5, b + .5), x = Math.floor(u), y = Math.floor(v);
+    if (x < 0 || y < 0 || x >= W || y >= H) continue;
+    const [cx, cy] = scr(x, y); if (vis(cx, cy)) cells.push([x, y, cx, cy, d]);
   }
+  // ground, back to front
+  for (const [x, y, cx, cy] of cells) { const tt = world.map[y * W + x]; if (tt !== VOID && tt !== WALL) drawFloor(x, y, cx, cy); }
   if (S.hover) { const [hx, hy] = scr(S.hover.x, S.hover.y); ctx.strokeStyle = '#ffd25aaa'; ctx.lineWidth = 1.5; diamond(hx, hy, TW / 2 - 2, TH / 2 - 1); ctx.stroke(); }
   if (S.marker) { const a = 1 - (now - S.marker.t) / 700; if (a > 0) { const [mx, my] = scr(S.marker.x, S.marker.y); ctx.strokeStyle = `rgba(255,107,74,${a})`; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(mx - 8, my - 4); ctx.lineTo(mx + 8, my + 4); ctx.moveTo(mx + 8, my - 4); ctx.lineTo(mx - 8, my + 4); ctx.stroke(); } }
-  // everything with height, sorted by depth (x+y) so nearer things cover farther ones
-  const me = S.players.find(p => p.me);
+  // everything with height, sorted by depth so nearer things cover farther ones
+  const me = S.players.find(p => p.me), meD = me ? depth(me.px + .5, me.py + .5) : 1e9;
   const [mex, mey] = me ? scr(me.px, me.py) : [-1e4, -1e4];
-  const items: [number, () => void][] = [];
+  const items: [number, () => void][] = [], lights: Light[] = [];
   hitBoxes.length = 0;
-  for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) {
-    const i = y * W + x, [cx, cy] = scr(x, y); if (!vis(cx, cy)) continue;
+  for (const [x, y, cx, cy, d] of cells) {
+    const i = y * W + x;
     if (world.map[i] === WALL) {
       // walls between you and the camera turn see-through so you never lose your pilot behind them
-      const fade = !!me && x + y > me.px + me.py && Math.abs(cx - mex) < TW * 1.6 && cy - mey > -10 && cy - mey < TH * 4;
-      items.push([x + y, () => drawWall(x, y, cx, cy, fade)]);
-    }
+      const fade = !!me && d + 1 > meD && Math.abs(cx - mex) < TW * 1.6 && cy - mey > -10 && cy - mey < TH * 4;
+      items.push([d + 1, () => drawWall(x, y, cx, cy, fade)]);
+      if ((x + y) % 3 === 0) lights.push({ x: cx, y: cy - 14, r: 46, c: '#5fd4c4', k: .45 });
+    } else if (world.map[i] === DECK && (x + y) % 6 === 0) lights.push({ x: cx, y: cy, r: 120, c: '#fff', k: .5 });
     const k = world.objAt[i];
-    if (k >= 0) { const o = world.objs[k]; items.push([x + y + .01, () => big(cx, cy, () => drawObj(o, cx - T / 2, cy - T / 2 + 2, t))]); hitBoxes.push({ x0: cx - 26, y0: cy - 46, x1: cx + 26, y1: cy + 16, tx: x, ty: y, d: x + y }); }
+    if (k >= 0) {
+      const o = world.objs[k], L = OBJ_LIGHT[o.type];
+      items.push([d + 1.01, () => big(cx, cy, () => drawObj(o, cx - T / 2, cy - T / 2 + 2, t))]);
+      hitBoxes.push({ x0: cx - 26, y0: cy - 46, x1: cx + 26, y1: cy + 16, tx: x, ty: y, d: d + 1.01 });
+      if (L && !S.dep.has(o.id)) lights.push({ x: cx, y: cy - 14, r: L[0] * (1 + .06 * Math.sin(t * 3 + o.x)), c: L[1], k: L[2] });
+      if (OBJ[o.type].npc) lights.push({ x: cx, y: cy - 10, r: 60, c: '#fff', k: .5 });
+    }
   }
-  for (const g of S.ground) { const [cx, cy] = scr(g.x, g.y); items.push([g.x + g.y - .2, () => { ctx.globalAlpha = g.mine ? 1 : .45; ctx.drawImage(ICON[g.item].c, cx - 10, cy - 12, 20, 20); ctx.globalAlpha = 1; }]); }
+  for (const g of S.ground) { const [cx, cy] = scr(g.x, g.y); items.push([depth(g.x + .5, g.y + .5) - .2, () => { ctx.globalAlpha = g.mine ? 1 : .45; ctx.drawImage(ICON[g.item].c, cx - 10, cy - 12, 20, 20); ctx.globalAlpha = 1; }]); }
   for (const e of S.enemies) {
-    const [cx, cy] = scr(e.px, e.py), bigE = e.kind === 'queen', big2 = big;
-    items.push([e.px + e.py + .02, () => big2(cx, cy, () => drawEnemy(e, t, now))]);
-    hitBoxes.push({ x0: cx - (bigE ? 54 : 24), y0: cy - (bigE ? 70 : 48), x1: cx + (bigE ? 54 : 24), y1: cy + 18, tx: Math.round(e.px), ty: Math.round(e.py), d: e.px + e.py + .02 });
+    const [cx, cy] = scr(e.px, e.py), bigE = e.kind === 'queen', dd = depth(e.px + .5, e.py + .5) + .02;
+    items.push([dd, () => big(cx, cy, () => drawEnemy(e, t, now))]);
+    hitBoxes.push({ x0: cx - (bigE ? 54 : 24), y0: cy - (bigE ? 70 : 48), x1: cx + (bigE ? 54 : 24), y1: cy + 18, tx: Math.round(e.px), ty: Math.round(e.py), d: dd });
+    const L = ENEMY_LIGHT[e.kind]; if (L) lights.push({ x: cx, y: cy - 20, r: L[0], c: L[1], k: L[2] });
   }
   for (const p of S.players) {
-    const [cx, cy] = scr(p.px, p.py);
-    items.push([p.px + p.py + .03, () => big(cx, cy, () => drawPlayer(p, t, now))]);
-    if (!p.me) hitBoxes.push({ x0: cx - 16, y0: cy - 42, x1: cx + 16, y1: cy + 18, tx: Math.round(p.px), ty: Math.round(p.py), d: p.px + p.py + .03 });
+    const [cx, cy] = scr(p.px, p.py), dd = depth(p.px + .5, p.py + .5) + .03;
+    items.push([dd, () => big(cx, cy, () => drawPlayer(p, t, now))]);
+    if (!p.me) hitBoxes.push({ x0: cx - 16, y0: cy - 42, x1: cx + 16, y1: cy + 18, tx: Math.round(p.px), ty: Math.round(p.py), d: dd });
+    lights.push({ x: cx, y: cy - 16, r: p.me ? 170 : 120, c: '#fff', k: p.me ? .95 : .8 }); // suit lamp
   }
   items.sort((a, b) => a[0] - b[0]).forEach(([, f]) => f());
   hitBoxes.sort((a, b) => a.d - b.d);
+  for (const b of S.bolts) { const [bx, by] = scr(b.x1, b.y1), [ax, ay] = scr(b.x0, b.y0), k = Math.min(1, (now - b.t) / 220); lights.push({ x: ax + (bx - ax) * k, y: ay + (by - ay) * k - 10, r: 70, c: b.c, k: .9 }); }
+  // darkness and light, then particles and bolts glowing on top
+  drawLighting(ctx, cw, ch, S.dark, lights);
+  drawParticles(ctx, scr);
   for (const b of S.bolts) {
     const [ax, ay] = scr(b.x0, b.y0), [bx, by] = scr(b.x1, b.y1), k = Math.min(1, (now - b.t) / 220);
-    const x0 = ax, y0 = ay - 10, x1 = bx, y1 = by - 10;
+    const x0 = ax, y0 = ay - 14, x1 = bx, y1 = by - 14;
     const hx = x0 + (x1 - x0) * k, hy = y0 + (y1 - y0) * k, tx = x0 + (x1 - x0) * Math.max(0, k - .25), ty = y0 + (y1 - y0) * Math.max(0, k - .25);
     ctx.save(); ctx.shadowColor = b.c; ctx.shadowBlur = 10; ctx.strokeStyle = b.c; ctx.lineWidth = 3; ctx.lineCap = 'round';
     ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(hx, hy); ctx.stroke(); ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(hx, hy, 2, 0, 7); ctx.fill(); ctx.restore();
   }
+  // labels last so they read clearly in the dark
+  for (const e of S.enemies) drawEnemyTags(e);
+  for (const p of S.players) drawPlayerTags(p, now);
   ctx.font = '700 13px "Chakra Petch",sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  for (const s of S.splats) { const [sx, sy0] = scr(s.x, s.y), sy = sy0 - 22 - (now - s.t) / 60; ctx.fillStyle = s.d ? '#c8202a' : '#2e64c8'; ctx.beginPath(); ctx.arc(sx, sy, 10, 0, 7); ctx.fill(); ctx.fillStyle = '#fff'; ctx.fillText(String(s.d), sx, sy + 1); }
+  for (const s of S.splats) { const [sx, sy0] = scr(s.x, s.y), sy = sy0 - 30 - (now - s.t) / 60; ctx.fillStyle = s.d ? '#c8202a' : '#2e64c8'; ctx.beginPath(); ctx.arc(sx, sy, 10, 0, 7); ctx.fill(); ctx.fillStyle = '#fff'; ctx.fillText(String(s.d), sx, sy + 1); }
   // soft vignette for depth
   const vg = ctx.createRadialGradient(cw / 2, ch / 2, Math.min(cw, ch) * .35, cw / 2, ch / 2, Math.max(cw, ch) * .75);
   vg.addColorStop(0, '#00000000'); vg.addColorStop(1, '#0000008a'); ctx.fillStyle = vg; ctx.fillRect(0, 0, cw, ch);

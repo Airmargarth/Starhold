@@ -124,3 +124,14 @@ header p{margin:0;color:var(--dim);font-size:14px}
 #zoom button{width:36px;height:36px;border-radius:8px;border:1px solid var(--edge);background:#1a1525cc;font:700 18px 'Chakra Petch',sans-serif}
 #conn{position:absolute;inset:0;z-index:8;display:none;place-items:center;background:#0e0a16cc;text-align:center;padding:20px}
 #conn h2{font-size:28px}#conn p{color:var(--dim)}
+
+#camctl{position:absolute;right:52px;bottom:10px;display:flex;gap:4px;z-index:3;align-items:end}
+#camctl button{width:36px;height:36px;border-radius:8px;border:1px solid var(--edge);background:#1a1525cc;font:700 17px 'Chakra Petch',sans-serif}
+#compass{border-radius:50%!important;position:relative}
+#needle{position:absolute;inset:4px;transition:transform .25s}
+#needle::before{content:"N";position:absolute;left:50%;top:-1px;transform:translateX(-50%);font:700 10px 'Chakra Petch',sans-serif;color:var(--accent)}
+#needle::after{content:"";position:absolute;left:50%;top:11px;margin-left:-3px;border:3px solid transparent;border-bottom:9px solid var(--accent);border-top:0}
+#hud2{position:absolute;left:10px;bottom:10px;display:flex;gap:6px;align-items:center;z-index:3}
+#hud2 #clock{font:600 13px 'Chakra Petch',sans-serif;color:var(--dim);background:#1a1525cc;border:1px solid var(--edge);border-radius:8px;padding:6px 10px}
+#hud2 button{min-height:34px;padding:0 10px;border-radius:8px;border:1px solid var(--edge);background:#1a1525cc;font-size:12.5px;color:var(--dim)}
+#hud2 button.on{color:var(--tech);border-color:var(--tech)}

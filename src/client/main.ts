@@ -7,7 +7,10 @@ import {
 import { TICK_MS, W, World, los } from '../shared/world.ts';
 import type { C2S, GroundView, ItemOp, S2C, TradeView } from '../shared/protocol.ts';
 import { ICON } from './icons.ts';
-import { camFor, drawMini, hitBoxes, render, screenToTile, type RBolt, type REnemy, type RPlayer, type RSplat, type Scene } from './render.ts';
+import { fx, updateParticles, nightness, timeLabel } from './fx.ts';
+import { audioSettings, initAudio, setMood, setMusic, setSfx, sfx } from './audio.ts';
+import { CRATER, FUNGAL } from '../shared/world.ts';
+import { camFor, drawMini, getRot, hitBoxes, northAngle, render, screenToTile, setRot, type RBolt, type REnemy, type RPlayer, type RSplat, type Scene } from './render.ts';
 
 const $ = <E extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as E;
 const cv = $<HTMLCanvasElement>('c'), ctx = cv.getContext('2d')!, view = $('view'), logEl = $('log');
@@ -23,6 +26,7 @@ const enemies = new Map<number, EEnt>();
 let ground: GroundView[] = [];
 let dep = new Set<number>();
 let splats: RSplat[] = [];
+let dark = .1, lastClock = 0;
 let bolts: RBolt[] = [];
 let myId = -1, myName = '', save: PlayerSave | null = null;
 let ui: UiKind | null = null, uiQuest: string | null = null, trade: TradeView | null = null;
@@ -88,9 +92,9 @@ function onMessage(m: S2C) {
       msg('Click to walk or act. Right-click (or long-press) a tile for every option. Press Enter to chat, or type /w name: message to whisper.');
       if (!m.save.quests.lanes) msg('Commander Vale, in the south-east corner of the outpost, is looking for recruits.', 'g');
       renderAll(); break;
-    case 'self': save = m.save; renderAll(); break;
+    case 'self': if (save && m.save.credits > save.credits) sfx.coin(); save = m.save; renderAll(); break;
     case 'tick': onTick(m); break;
-    case 'msg': msg(m.text, m.c); break;
+    case 'msg': msg(m.text, m.c); if (/^You eat/.test(m.text)) sfx.eat(); else if (/^You pick up|^You buy/.test(m.text)) sfx.click(); else if (/destroyed/.test(m.text) && m.c === 'y') sfx.kill(); break;
     case 'chat': {
       const d = document.createElement('div'); d.className = 'c'; const b = document.createElement('b'); b.textContent = m.name + ': '; d.append(b, m.text); addLog(d);
       const p = players.get(m.id); if (p) p.say = { text: m.text, until: performance.now() + 5000 };
@@ -107,9 +111,9 @@ function onMessage(m: S2C) {
       d.append(b); addLog(d); break;
     }
     case 'trade': trade = m.view; ui = 'trade'; drawWin(); renderInv(); break;
-    case 'ui': ui = m.kind; uiQuest = m.q ?? null; if (ui !== 'trade') trade = null; drawWin(); renderInv(); break;
+    case 'ui': if (m.kind && m.kind !== ui) sfx.open(); ui = m.kind; uiQuest = m.q ?? null; if (ui !== 'trade') trade = null; drawWin(); renderInv(); break;
     case 'xp': { const n = document.createElement('div'); n.className = 'xp'; n.textContent = `+${m.amt} ${SKILL_NAME[m.skill]}`; $('drops').append(n); setTimeout(() => n.remove(), 1700); break; }
-    case 'lvl': { const e = $('lvl'); e.textContent = `${SKILL_NAME[m.skill]} level ${m.level}`; const s = document.createElement('small'); s.textContent = m.note; e.append(s); e.classList.add('on'); clearTimeout(lvlTimer); lvlTimer = window.setTimeout(() => e.classList.remove('on'), 2600); break; }
+    case 'lvl': { sfx.level(); const mm = me(); if (mm) fx.ring(mm.px, mm.py, '#ffd25a'); const e = $('lvl'); e.textContent = `${SKILL_NAME[m.skill]} level ${m.level}`; const s = document.createElement('small'); s.textContent = m.note; e.append(s); e.classList.add('on'); clearTimeout(lvlTimer); lvlTimer = window.setTimeout(() => e.classList.remove('on'), 2600); break; }
     case 'kicked': kickedFor = m.reason; break;
     case 'online': online = m.names; $('online').textContent = `${m.names.length} online: ${m.names.join(', ')}`; renderFriends(); break;
   }
@@ -125,7 +129,7 @@ function onTick(m: Extract<S2C, { t: 'tick' }>) {
     let p = players.get(v.id);
     if (!p) { p = { id: v.id, name: v.name, px: v.x, py: v.y, fx: v.x, fy: v.y, tx: v.x, ty: v.y, t0: now, face: v.face, moving: false, walk: 0, hp: v.hp, max: v.max, anim: null, animAt: -1, w: null, a: null, h: null, l: null, swingAt: 0, fight: false, me: v.id === myId }; players.set(v.id, p); }
     const far = Math.abs(v.x - p.px) > 4 || Math.abs(v.y - p.py) > 4; // teleport (death/respawn)
-    if (far && v.id === myId && p.hp > v.hp) flash = now;
+    if (far && v.id === myId && p.hp > v.hp) { flash = now; sfx.death(); }
     if (v.id === myId && pred) {
       const k = pred.nodes.findIndex(([x, y]) => x === v.x && y === v.y);
       if (k < 0 || far) pred = null; // the server went somewhere else: fall back to its positions
@@ -149,10 +153,32 @@ function onTick(m: Extract<S2C, { t: 'tick' }>) {
     e.fx = e.px; e.fy = e.py; e.tx = v.x; e.ty = v.y; e.t0 = now; e.face = v.face; e.hp = v.hp; e.fight = v.fight;
     if (v.swing) e.swingAt = now;
   }
-  for (const id of [...enemies.keys()]) if (!seenE.has(id)) enemies.delete(id);
+  for (const [id, e] of [...enemies]) if (!seenE.has(id)) { fx.burst(e.tx, e.ty, e.kind === 'stalker' || e.kind === 'queen' ? '#c89aff' : e.kind === 'crawler' ? '#8f5bb5' : '#9aa0ad', e.kind === 'queen' ? 60 : 16); enemies.delete(id); }
+  // skilling: particles at whatever each pilot is working on, and a sound for your own pilot every tick
+  for (const p of players.values()) {
+    if (!p.anim || p.animAt < 0) continue;
+    const o = world.objs[p.animAt]; if (!o) continue;
+    const mine = p.id === myId;
+    switch (p.anim) {
+      case 'mining': fx.sparks(o.x, o.y, o.type === 'cobalt' ? '#9cc0ff' : o.type === 'xenite' ? '#6ff0c8' : o.type === 'titanium' ? '#eef2ff' : '#ffb35a', 5); if (mine) sfx.mine(); break;
+      case 'salvage': fx.sparks(o.x, o.y, Math.random() < .5 ? '#ff6b4a' : '#9cc0ff', 6); if (mine) sfx.salvage(); break;
+      case 'forage': fx.motes(o.x, o.y, o.type === 'sporepod' ? '#c89aff' : o.type === 'silkweed' ? '#f4ead0' : '#5fd4c4', 3); if (mine) sfx.forage(); break;
+      case 'cook': fx.steam(o.x, o.y, 2); if (mine) sfx.cook(); break;
+      case 'refine': fx.sparks(o.x, o.y, '#ff8f3a', 4, 24); fx.steam(o.x, o.y, 1); if (mine) sfx.refine(); break;
+      default: fx.sparks(o.x, o.y, '#ffd25a', 3, 18); if (mine) sfx.craft();
+    }
+  }
   for (const [p, eid, c] of shots) { const e = enemies.get(eid); if (e) bolts.push({ x0: p.px, y0: p.py, x1: e.tx, y1: e.ty, t: now, c }); }
   ground = m.ground; dep = new Set(m.dep);
-  for (const s of m.splats) { const ent = s.on === 'p' ? players.get(s.id) : enemies.get(s.id); if (ent) splats.push({ x: ent.tx + (Math.random() - .5) * .3, y: ent.ty, d: s.d, t: now }); }
+  const mm = players.get(myId);
+  for (const s of m.splats) {
+    const ent = s.on === 'p' ? players.get(s.id) : enemies.get(s.id); if (!ent) continue;
+    splats.push({ x: ent.tx + (Math.random() - .5) * .3, y: ent.ty, d: s.d, t: now });
+    if (s.d) fx.burst(ent.tx, ent.ty, s.on === 'p' ? '#ff6b4a' : '#5a5e6b', 6);
+    const near = mm && Math.max(Math.abs(ent.tx - mm.tx), Math.abs(ent.ty - mm.ty)) < 10;
+    if (s.on === 'p' && s.id === myId) { if (s.d) sfx.hurt(); } else if (near) { if (s.d) sfx.hit(); else sfx.miss(); }
+  }
+  for (const [p] of shots) if (mm && Math.max(Math.abs(p.tx - mm.tx), Math.abs(p.ty - mm.ty)) < 12) sfx.shoot();
   renderBars();
   drawMini(mctx, world, [...players.values()], [...enemies.values()]);
 }
@@ -182,11 +208,24 @@ function frame(now: number) {
     p.moving = lerp(p); if (p.moving) p.walk += dt * 11;
   }
   for (const e of enemies.values()) lerp(e);
-  splats = splats.filter(s => now - s.t < 1000); bolts = bolts.filter(b => now - b.t < 300);
+  splats = splats.filter(s => now - s.t < 1000);
+  for (const b of bolts) if (now - b.t > 220 && !(b as { hit?: boolean }).hit) { (b as { hit?: boolean }).hit = true; fx.sparks(b.x1, b.y1, b.c, 6, 14); }
+  bolts = bolts.filter(b => now - b.t < 300);
+  // walking dust, one puff per footstep
+  for (const p of players.values()) { const step = Math.floor(p.walk / Math.PI); if (p.moving && step !== (p as { step?: number }).step) fx.dust(p.px, p.py); (p as { step?: number }).step = step; }
+  updateParticles(dt);
+  // how dark it is: the time of day, plus extra gloom in the caverns and the Queen's hollow
+  const mp = me(), tile = mp ? world.tile(Math.round(mp.px), Math.round(mp.py)) : 0;
+  const cavern = tile === FUNGAL || (tile === CRATER && mp && Math.hypot(mp.px - 11, mp.py - 51) < 7) ? .32 : 0;
+  const target = Math.min(.85, .06 + .58 * nightness() + cavern);
+  dark += (target - dark) * Math.min(1, dt * 1.5);
+  setMood(target > .4 ? 1 : 0);
+  if (mp && cavern && Math.random() < dt * 8) fx.spore(mp.px + (Math.random() - .5) * 14, mp.py + (Math.random() - .5) * 14);
+  if (now - lastClock > 1000) { lastClock = now; $('clock').textContent = timeLabel(); $('needle').style.transform = `rotate(${northAngle() + Math.PI / 2}rad)`; }
   const m = me(), cw = view.clientWidth / zoom, ch = view.clientHeight / zoom;
   const cam = m ? camFor(m.px, m.py, cw, ch) : camFor(14, 30, cw, ch); camX = cam.x; camY = cam.y;
   ctx.save(); ctx.scale(zoom, zoom);
-  render(ctx, { world, camX, camY, players: [...players.values()], enemies: [...enemies.values()], ground, dep, hover, marker, splats, bolts, flash }, cw, ch, now / 1000);
+  render(ctx, { world, camX, camY, players: [...players.values()], enemies: [...enemies.values()], ground, dep, hover, marker, splats, bolts, flash, dark }, cw, ch, now / 1000);
   ctx.restore();
   if (marker && now - marker.t > 700) marker = null;
   requestAnimationFrame(frame);
@@ -277,6 +316,8 @@ document.addEventListener('keydown', e => {
   const tab = ({ i: 'inv', k: 'skills', g: 'gear', q: 'quest', f: 'friends' } as Record<string, string>)[e.key.toLowerCase()];
   if (tab) document.querySelector<HTMLButtonElement>(`#tabs button[data-t=${tab}]`)?.click();
   if (e.key.toLowerCase() === 'e') quickEat();
+  if (e.key === 'ArrowLeft' || e.key === '[') { e.preventDefault(); rotate(-1); }
+  if (e.key === 'ArrowRight' || e.key === ']') { e.preventDefault(); rotate(1); }
   if (e.key === '+' || e.key === '=') setZoom(zoom + .1);
   if (e.key === '-') setZoom(zoom - .1);
 });
@@ -296,6 +337,17 @@ try { zoom = Number(localStorage.getItem('starhold-zoom')) || 1; } catch { /* pr
 function setZoom(z: number) { zoom = Math.round(Math.min(1.6, Math.max(.6, z)) * 10) / 10; try { localStorage.setItem('starhold-zoom', String(zoom)); } catch { /* */ } }
 cv.addEventListener('wheel', e => { e.preventDefault(); setZoom(zoom - Math.sign(e.deltaY) * .1); }, { passive: false });
 $('zin').addEventListener('click', () => setZoom(zoom + .1)); $('zout').addEventListener('click', () => setZoom(zoom - .1));
+// ---------- camera rotation ----------
+try { setRot(Number(localStorage.getItem('starhold-rot')) || 0); } catch { /* */ }
+function rotate(d: number) { setRot(getRot() + d); try { localStorage.setItem('starhold-rot', String(getRot())); } catch { /* */ } $('needle').style.transform = `rotate(${northAngle() + Math.PI / 2}rad)`; sfx.click(); }
+$('rl').addEventListener('click', () => rotate(-1)); $('rr').addEventListener('click', () => rotate(1));
+$('compass').addEventListener('click', () => { setRot(0); rotate(0); });
+// ---------- audio ----------
+for (const ev of ['pointerdown', 'keydown'] as const) addEventListener(ev, () => initAudio(), { once: false, passive: true });
+const syncAudioBtns = () => { $('bsfx').classList.toggle('on', audioSettings.sfx); $('bmus').classList.toggle('on', audioSettings.music); $('bsfx').setAttribute('aria-pressed', String(audioSettings.sfx)); $('bmus').setAttribute('aria-pressed', String(audioSettings.music)); };
+$('bsfx').addEventListener('click', () => { initAudio(); setSfx(!audioSettings.sfx); syncAudioBtns(); });
+$('bmus').addEventListener('click', () => { initAudio(); setMusic(!audioSettings.music); syncAudioBtns(); });
+syncAudioBtns();
 
 // ---------- side panel ----------
 document.querySelectorAll<HTMLButtonElement>('#tabs button').forEach(b => b.onclick = () => {
@@ -378,7 +430,7 @@ function renderQuest() {
     const locked = (d.requires || []).some(r => (save!.quests[r]?.stage ?? 0) < 2);
     const body = st === 0 ? `<p class="cap">${locked ? 'Finish ' + d.requires!.map(r => QUESTS[r].name).join(', ') + ' first.' : `Talk to ${giverName(id)} in Haven Outpost.`}</p>` : st === 1 ? questSteps(id) : `<p class="cap done">Complete. ${esc(d.summary)}</p>`;
     return `<div class="q"><h3>${esc(d.name)}${st === 2 ? ' ✓' : ''}</h3>${body}</div>`;
-  }).join('') + `<h3 style="margin-top:14px">How to play</h3><ul><li>Click the ground to walk. Click rocks, wrecks, patches, people or enemies to use them.</li><li>Right-click (or long-press) for every option, including trading with other players.</li><li>Press Enter to chat. Type /w name: message to whisper, /r to reply.</li><li>Shortcuts: I cargo, K skills, G gear, Q quests, F friends, E eat, + and − (or the mouse wheel) to zoom, Esc to close.</li><li>Ferrite is east, drone wrecks south, glowcaps just north of the outpost.</li><li>Refine ore into ingots at the refinery, then fabricate armour and weapons. Spin silkweed at the loom for suits.</li><li>There are six gear slots: weapon, head, body, legs, hands and feet. Weapons need Attack (melee) or Ranged (guns); armour needs Defence.</li><li>Guns shoot from a distance. Walls block shots. Fabricate a scrap pistol to start training Ranged.</li><li>Cook at the galley stove. Higher Cooking means less burnt food.</li><li>Crawlers live south-east, stalkers in the north-west caverns, sentinels far north-east.</li><li>The Hollow Queen waits south-west. Bring a crew.</li><li>Titanium is on Titan Ridge, east of the crawler craters, guarded by golems.</li></ul>`;
+  }).join('') + `<h3 style="margin-top:14px">How to play</h3><ul><li>Click the ground to walk. Click rocks, wrecks, patches, people or enemies to use them.</li><li>Right-click (or long-press) for every option, including trading with other players.</li><li>Press Enter to chat. Type /w name: message to whisper, /r to reply.</li><li>Shortcuts: I cargo, K skills, G gear, Q quests, F friends, E eat, + and − (or the mouse wheel) to zoom, ← and → to rotate the camera, Esc to close. Click the compass to face north again.</li><li>Ferrite is east, drone wrecks south, glowcaps just north of the outpost.</li><li>Refine ore into ingots at the refinery, then fabricate armour and weapons. Spin silkweed at the loom for suits.</li><li>There are six gear slots: weapon, head, body, legs, hands and feet. Weapons need Attack (melee) or Ranged (guns); armour needs Defence.</li><li>Guns shoot from a distance. Walls block shots. Fabricate a scrap pistol to start training Ranged.</li><li>Cook at the galley stove. Higher Cooking means less burnt food.</li><li>Crawlers live south-east, stalkers in the north-west caverns, sentinels far north-east.</li><li>The Hollow Queen waits south-west. Bring a crew.</li><li>Titanium is on Titan Ridge, east of the crawler craters, guarded by golems.</li></ul>`;
 }
 function renderFriends() {
   if (!save) return; const el = $('friends');
