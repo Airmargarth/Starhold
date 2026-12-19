@@ -1,7 +1,7 @@
 // Starhold browser client: logs in, sends what the player clicks, and draws what the server says is happening.
 import './style.css';
 import {
-  CRAFT, ENEMY, EQUIP_SLOTS, INV_SIZE, ITEMS, accuracy, isRanged, maxHit, reqText, type Style, MAX_LEVEL, OBJ, QUESTS, SHOP, SKILLS, SKILL_NAME, SLOT_NAME, STATION_SKILL, armourTotal, burnChance, combatLevel, levelOf, xpFor,
+  CRAFT, ENEMY, EQUIP_SLOTS, INV_SIZE, ITEMS, accuracy, isRanged, maxHit, reqText, type Style, MAX_LEVEL, OBJ, QUESTS, SHOPS, SKILLS, SKILL_NAME, SLOT_NAME, STATION_SKILL, armourTotal, burnChance, combatLevel, levelOf, xpFor,
   type EquipSlot, type ItemId, type PlayerSave, type Station, type UiKind,
 } from '../shared/data.ts';
 import { TICK_MS, W, World, los } from '../shared/world.ts';
@@ -9,7 +9,7 @@ import type { C2S, GroundView, ItemOp, S2C, TradeView } from '../shared/protocol
 import { ICON } from './icons.ts';
 import { fx, updateParticles, nightness, timeLabel } from './fx.ts';
 import { audioSettings, initAudio, setMood, setMusic, setSfx, sfx } from './audio.ts';
-import { CRATER, FUNGAL } from '../shared/world.ts';
+import { CRATER, FUNGAL, H, PAD_NAMES, type PadId } from '../shared/world.ts';
 import { camFor, drawMini, getRot, hitBoxes, northAngle, render, screenToTile, setRot, type RBolt, type REnemy, type RPlayer, type RSplat, type Scene } from './render.ts';
 
 const $ = <E extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as E;
@@ -160,9 +160,9 @@ function onTick(m: Extract<S2C, { t: 'tick' }>) {
     const o = world.objs[p.animAt]; if (!o) continue;
     const mine = p.id === myId;
     switch (p.anim) {
-      case 'mining': fx.sparks(o.x, o.y, o.type === 'cobalt' ? '#9cc0ff' : o.type === 'xenite' ? '#6ff0c8' : o.type === 'titanium' ? '#eef2ff' : '#ffb35a', 5); if (mine) sfx.mine(); break;
+      case 'mining': fx.sparks(o.x, o.y, ({ cobalt: '#9cc0ff', xenite: '#6ff0c8', titanium: '#eef2ff', aurium: '#ffe08a', iridium: '#d8ccff', emberite: '#ff7a3a', cryonite: '#dff6ff' } as Record<string, string>)[o.type] ?? '#ffb35a', 5); if (mine) sfx.mine(); break;
       case 'salvage': fx.sparks(o.x, o.y, Math.random() < .5 ? '#ff6b4a' : '#9cc0ff', 6); if (mine) sfx.salvage(); break;
-      case 'forage': fx.motes(o.x, o.y, o.type === 'sporepod' ? '#c89aff' : o.type === 'silkweed' ? '#f4ead0' : '#5fd4c4', 3); if (mine) sfx.forage(); break;
+      case 'forage': fx.motes(o.x, o.y, ({ sporepod: '#c89aff', silkweed: '#f4ead0', emberroot: '#ff8f3a', frostberry: '#dff6ff' } as Record<string, string>)[o.type] ?? '#5fd4c4', 3); if (mine) sfx.forage(); break;
       case 'cook': fx.steam(o.x, o.y, 2); if (mine) sfx.cook(); break;
       case 'refine': fx.sparks(o.x, o.y, '#ff8f3a', 4, 24); fx.steam(o.x, o.y, 1); if (mine) sfx.refine(); break;
       default: fx.sparks(o.x, o.y, '#ffd25a', 3, 18); if (mine) sfx.craft();
@@ -239,7 +239,11 @@ function optionsAt(x: number, y: number): Opt[] {
   const o: Opt[] = [];
   for (const e of enemies.values()) if (e.tx === x && e.ty === y) { const E = ENEMY[e.kind]; o.push({ v: 'Attack', n: `${E.name} (level ${E.lvl})`, f: () => { send({ t: 'attack', id: e.id }); predict(reachGoal(e.tx, e.ty), e.tx, e.ty); } }); }
   const k = x >= 0 && x < W ? world.objAt[y * W + x] ?? -1 : -1;
-  if (k >= 0) { const ob = world.objs[k], d = OBJ[ob.type]; o.push({ v: d.act, n: d.name, f: () => { send({ t: 'obj', id: ob.id }); predict(adj(ob.x, ob.y), ob.x, ob.y); } }); }
+  if (k >= 0) {
+    const ob = world.objs[k], d = OBJ[ob.type], go = (alt: boolean) => () => { send({ t: 'obj', id: ob.id, alt }); predict(adj(ob.x, ob.y), ob.x, ob.y); };
+    o.push({ v: d.act, n: d.name, f: go(false) });
+    if (d.alt) o.push({ v: d.alt.act, n: d.name, f: go(true) });
+  }
   for (const g of ground) if (g.x === x && g.y === y) o.push({ v: 'Take', n: g.item === 'credits' ? `${g.q} credits` : name(g.item), f: () => { send({ t: 'take', id: g.id }); predict((a, b) => a === g.x && b === g.y, g.x, g.y); } });
   o.push({ v: 'Walk here', n: '', f: () => { send({ t: 'walk', x, y }); marker = { x, y, t: performance.now() }; if (world.passable(x, y)) predict((a, b) => a === x && b === y, x, y); else pred = null; } });
   for (const p of players.values()) if (p.tx === x && p.ty === y && p.id !== myId) {
@@ -293,7 +297,7 @@ cv.addEventListener('pointerup', e => {
   if (!lpFired && downAt && Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) <= 12) { const t = tileOf(e); optionsAt(t.x, t.y)[0].f(); }
   downAt = null;
 });
-mini.addEventListener('click', e => { const r = mini.getBoundingClientRect(); const x = Math.floor((e.clientX - r.left) / r.width * 80), y = Math.floor((e.clientY - r.top) / r.height * 60); send({ t: 'walk', x, y }); marker = { x, y, t: performance.now() }; if (world.passable(x, y)) predict((a, b) => a === x && b === y, x, y); });
+mini.addEventListener('click', e => { const r = mini.getBoundingClientRect(); const x = Math.floor((e.clientX - r.left) / r.width * W), y = Math.floor((e.clientY - r.top) / r.height * H); send({ t: 'walk', x, y }); marker = { x, y, t: performance.now() }; if (world.passable(x, y)) predict((a, b) => a === x && b === y, x, y); });
 
 // ---------- chat ----------
 const chatIn = $<HTMLInputElement>('chat');
@@ -428,9 +432,9 @@ function renderQuest() {
   $('quest').innerHTML = Object.keys(QUESTS).map(id => {
     const d = QUESTS[id], st = save!.quests[id]?.stage ?? 0;
     const locked = (d.requires || []).some(r => (save!.quests[r]?.stage ?? 0) < 2);
-    const body = st === 0 ? `<p class="cap">${locked ? 'Finish ' + d.requires!.map(r => QUESTS[r].name).join(', ') + ' first.' : `Talk to ${giverName(id)} in Haven Outpost.`}</p>` : st === 1 ? questSteps(id) : `<p class="cap done">Complete. ${esc(d.summary)}</p>`;
+    const body = st === 0 ? `<p class="cap">${locked ? 'Finish ' + d.requires!.map(r => QUESTS[r].name).join(', ') + ' first.' : `Talk to ${giverName(id)} ${OBJ[QUESTS[id].giver].where ?? ''}.`}</p>` : st === 1 ? questSteps(id) : `<p class="cap done">Complete. ${esc(d.summary)}</p>`;
     return `<div class="q"><h3>${esc(d.name)}${st === 2 ? ' ✓' : ''}</h3>${body}</div>`;
-  }).join('') + `<h3 style="margin-top:14px">How to play</h3><ul><li>Click the ground to walk. Click rocks, wrecks, patches, people or enemies to use them.</li><li>Right-click (or long-press) for every option, including trading with other players.</li><li>Press Enter to chat. Type /w name: message to whisper, /r to reply.</li><li>Shortcuts: I cargo, K skills, G gear, Q quests, F friends, E eat, + and − (or the mouse wheel) to zoom, ← and → to rotate the camera, Esc to close. Click the compass to face north again.</li><li>Ferrite is east, drone wrecks south, glowcaps just north of the outpost.</li><li>Refine ore into ingots at the refinery, then fabricate armour and weapons. Spin silkweed at the loom for suits.</li><li>There are six gear slots: weapon, head, body, legs, hands and feet. Weapons need Attack (melee) or Ranged (guns); armour needs Defence.</li><li>Guns shoot from a distance. Walls block shots. Fabricate a scrap pistol to start training Ranged.</li><li>Cook at the galley stove. Higher Cooking means less burnt food.</li><li>Crawlers live south-east, stalkers in the north-west caverns, sentinels far north-east.</li><li>The Hollow Queen waits south-west. Bring a crew.</li><li>Titanium is on Titan Ridge, east of the crawler craters, guarded by golems.</li></ul>`;
+  }).join('') + `<h3 style="margin-top:14px">How to play</h3><ul><li>Click the ground to walk. Click rocks, wrecks, patches, people or enemies to use them.</li><li>Right-click (or long-press) for every option, including trading with other players.</li><li>Press Enter to chat. Type /w name: message to whisper, /r to reply.</li><li>Shortcuts: I cargo, K skills, G gear, Q quests, F friends, E eat, + and − (or the mouse wheel) to zoom, ← and → to rotate the camera, Esc to close. Click the compass to face north again.</li><li>Ferrite is east, drone wrecks south, glowcaps just north of the outpost.</li><li>Refine ore into ingots at the refinery, then fabricate armour and weapons. Spin silkweed at the loom for suits.</li><li>There are six gear slots: weapon, head, body, legs, hands and feet. Weapons need Attack (melee) or Ranged (guns); armour needs Defence.</li><li>Guns shoot from a distance. Walls block shots. Fabricate a scrap pistol to start training Ranged.</li><li>Cook at the galley stove. Higher Cooking means less burnt food.</li><li>Crawlers live south-east, stalkers in the north-west caverns, sentinels far north-east.</li><li>The Hollow Queen waits south-west. Bring a crew.</li><li>Titanium is on Titan Ridge, east of the crawler craters, guarded by golems.</li><li>South of the wreck field is the Scrapyard Bazaar: three vendors, an aurium quarry and a transit pad. Further out are the Iridium Shelf, the Ember Flats and the Frost Rift.</li><li>Transit pads link Haven Outpost, the Bazaar and the two camps. Use each pad once to link it.</li></ul>`;
 }
 function renderFriends() {
   if (!save) return; const el = $('friends');
@@ -477,7 +481,14 @@ function drawWin() {
 
     <div class="bank">${e.length ? e.map(([id, q]) => `<button data-w="${id}" title="${esc(name(id))}"><img src="${ICON[id].u}" alt="${esc(name(id))}"><b>${q}</b></button>`).join('') : '<p>Empty.</p>'}</div><button class="btn" id="depall">Deposit all cargo</button>`;
   }
-  if (ui === 'shop') h = `<h2>Quartermaster Ibo</h2><p class="say">"Credits up front. I buy anything you haul in, at fair-ish prices."</p>${SHOP.map(([id, p]) => `<div class="row"><img src="${ICON[id].u}" alt=""><div class="t">${esc(name(id))}<small>${esc(ITEMS[id].examine)}</small></div><button class="btn ${save!.credits < p ? 'off' : ''}" data-b="${id}">${p} cr</button></div>`).join('')}<p>Click cargo to sell one. Right-click to sell all of a kind.</p>${(() => { const v = save!.inv.reduce((a, id) => a + (id ? ITEMS[id].value : 0), 0); const armed = Date.now() - sellConfirm < 4000; return v ? `<button class="btn ${armed ? '' : 'alt'}" id="sellcargo">${armed ? `Click again to sell everything for ${v.toLocaleString()} cr` : `Sell all cargo (${v.toLocaleString()} cr)`}</button>` : ''; })()}`;
+  if (ui === 'shop') {
+    const shop = SHOPS[(uiQuest || 'trader') as keyof typeof SHOPS] ?? SHOPS.trader!;
+    h = `<h2>${esc(shop.title)}</h2><p class="say">"${esc(shop.greeting)}"</p>${shop.stock.map(([id, p]) => `<div class="row"><img src="${ICON[id].u}" alt=""><div class="t">${esc(name(id))}<small>${esc(ITEMS[id].examine)}${ITEMS[id].req ? ' ' + esc(reqText(id)) + '.' : ''}</small></div><button class="btn ${save!.credits < p ? 'off' : ''}" data-b="${id}">${p.toLocaleString()} cr</button></div>`).join('')}<p>Click cargo to sell one. Right-click to sell all of a kind.</p>${(() => { const v = save!.inv.reduce((a, id) => a + (id ? ITEMS[id].value : 0), 0); const armed = Date.now() - sellConfirm < 4000; return v ? `<button class="btn ${armed ? '' : 'alt'}" id="sellcargo">${armed ? `Click again to sell everything for ${v.toLocaleString()} cr` : `Sell all cargo (${v.toLocaleString()} cr)`}</button>` : ''; })()}`;
+  }
+  if (ui === 'pads') {
+    const all = Object.keys(PAD_NAMES) as PadId[], here = uiQuest as PadId;
+    h = `<h2>Transit pad</h2><p>${esc(PAD_NAMES[here] ?? '')}. Each jump costs 15 credits. Use a pad once to link it.</p>${all.filter(id => id !== here).map(id => { const ok = save!.pads.includes(id); return `<div class="row ${ok ? '' : 'locked'}"><div class="t">${esc(PAD_NAMES[id])}<small>${ok ? 'Linked' : 'Not linked yet: visit this pad first'}</small></div><button class="btn ${ok && save!.credits >= 15 ? '' : 'off'}" data-go="${id}" ${ok ? '' : 'disabled'}>Travel</button></div>`; }).join('')}`;
+  }
   if (ui && ui in CRAFT) {
     const st = ui as Station;
     h = `<h2>${STATION_TITLE[st]}</h2><p>${SKILL_NAME[STATION_SKILL[st]]} level ${lvl(STATION_SKILL[st])}. ${STATION_HELP[st]}</p>
@@ -512,6 +523,7 @@ function drawWin() {
   });
   win.querySelector<HTMLButtonElement>('#depall')?.addEventListener('click', () => send({ t: 'depositAll' }));
   win.querySelectorAll<HTMLButtonElement>('[data-b]').forEach(b => b.onclick = () => send({ t: 'buy', item: b.dataset.b as ItemId }));
+  win.querySelectorAll<HTMLButtonElement>('[data-go]').forEach(b => b.onclick = () => { send({ t: 'travel', to: b.dataset.go! }); sfx.level(); });
   win.querySelectorAll<HTMLButtonElement>('[data-m]').forEach(b => b.onclick = () => send({ t: 'craft', station: ui as Station, idx: Number(b.dataset.m), n: Number(b.dataset.n) }));
   win.querySelector<HTMLInputElement>('#onlycan')?.addEventListener('change', e => { onlyCan = (e.target as HTMLInputElement).checked; drawWin(); });
   win.querySelector<HTMLButtonElement>('#qa')?.addEventListener('click', () => send({ t: 'quest', op: 'accept', q: uiQuest! }));

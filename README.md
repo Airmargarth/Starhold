@@ -7,9 +7,10 @@ A sci-fi, tick-based multiplayer RPG that runs in the browser. It's built for a 
 - **Twelve skills:** Attack, Strength, Defence, Ranged, Health, Mining, Salvage, Foraging, Refining, Fabrication, Tailoring and Cooking.
 - **Combat:** Attack decides how often you hit, Strength how hard. Guns use Ranged for both, shoot from up to 5–8 tiles away, and are blocked by walls. Three styles (Accurate, Aggressive, Defensive) choose which skill trains. Weapons need Attack or Ranged to wield; armour needs Defence.
 - **Crafting chains:** ore → ingots at the refinery → weapons and armour at the fabricator; silkweed → fibre spools → mesh liners and suits at the loom; chitin from crawlers and stalkers for tougher suits.
-- **Six gear slots** (weapon, head, body, legs, hands, feet) and six sets: Fibre, Ferrite, Cobalt, Chitin, Xenite and Titanium, plus the Queen's carapace.
-- **Zones:** Haven Outpost, the ferrite and cobalt fields, the drone wreck field, the crawler craters, the Fungal Caverns (north-west, spore stalkers), the sentinel-guarded xenite field (far north-east), Titan Ridge (east, ridge golems and titanium) and the Hollow Queen's lair (south-west).
-- **Five quests:** Clearing the Lanes, Hungry Crew, Suit Up, The Hollow Queen (a group boss with a spore burst that hits everyone near her) and Titan Ridge.
+- **Six gear slots** (weapon, head, body, legs, hands, feet) and ten sets: Fibre (1), Ferrite (1), Aurium (8), Cobalt (15), Chitin (20), Iridium (25), Xenite (30), Titanium (40), Emberite (45) and Cryonite (55), each with a melee weapon and a gun, plus the Queen's carapace and Warden's edge.
+- **Vendors:** Quartermaster Ibo, Armourer Kade, Gunsmith Rho, Botanist Fen, Forgemaster Tal and Ranger Iska, each with their own stock.
+- **Zones:** Haven Outpost, the ferrite and cobalt fields, the drone wreck field, the crawler craters, the Fungal Caverns (north-west, spore stalkers), the sentinel-guarded xenite field (far north-east), Titan Ridge (east, ridge golems and titanium), the Hollow Queen's lair (south-west), the Scrapyard Bazaar (south: three vendors and an aurium quarry), the Iridium Shelf, the Ember Flats (lava, emberite, magma hounds) and the Frost Rift (ice, cryonite, rime wraiths and the Rift Warden). Transit pads link the outpost, the Bazaar and the two camps.
+- **Eleven quests**, including two group bosses: the Hollow Queen and the Rift Warden.
 - **Playing together:** chat, whispers (`/w name: message`, `/r message`), a friends list with online status, and two-step player trading for items and credits.
 
 ## What you need
@@ -66,6 +67,7 @@ npx tsx scripts/social-test.ts # with the server running: two bots test friends,
 npx tsx scripts/craft-test.ts  # with the server running: refining, fabricating, equipping, old-save migration
 npx tsx scripts/boss-sim.ts    # offline: a three-pilot crew fights the Hollow Queen
 npx tsx scripts/ranged-sim.ts  # offline: Strength, guns, line of sight, save migration
+npx tsx scripts/expansion-sim.ts # offline: vendors, transit pads, new quests, the Rift Warden
 ```
 
 ## How it's built
@@ -110,6 +112,7 @@ Most new content is data in `src/shared/data.ts`:
 - [x] Strength and Ranged, guns, Health
 - [x] Stay logged in, auto-reconnect after deploys, sell all, withdraw 1/5/10/all, quick eat, zoom, keyboard shortcuts
 - [ ] More skills: piloting, research
+- [x] Map expansion: Bazaar, Iridium Shelf, Ember Flats, Frost Rift, vendors, transit pads, four new minerals, Rift Warden
 - [ ] More zones, quests and bosses
 - [x] 2.5D isometric view: raised walls, cliff edges, see-through walls, depth sorting
 - [x] Camera rotation, four-direction animated characters, lighting with a day/night cycle, particles, synthesized sound effects and ambient music

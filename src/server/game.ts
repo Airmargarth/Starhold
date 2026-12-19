@@ -2,17 +2,17 @@
 // Browsers only send intentions ("walk there", "mine that"); the server decides what actually happens.
 import { WebSocket } from 'ws';
 import {
-  CRAFT, ENEMY, EQUIP_SLOTS, INV_SIZE, ITEMS, accuracy, maxHit, OBJ, QUESTS, SHOP, SKILL_NAME, STATION_SKILL, START, armourTotal, burnChance, combatLevel, isItem, levelOf, questFor,
+  CRAFT, ENEMY, EQUIP_SLOTS, INV_SIZE, ITEMS, accuracy, maxHit, OBJ, QUESTS, SHOPS, SKILL_NAME, STATION_SKILL, START, armourTotal, burnChance, combatLevel, isItem, levelOf, questFor,
   type EnemyKind, type EquipSlot, type ItemId, type ObjType, type PlayerSave, type QuestState, type SkillId, type Station, type UiKind,
 } from '../shared/data.ts';
-import { DIRS, World, cheb, los, type WorldObj } from '../shared/world.ts';
+import { DIRS, PAD_NAMES, World, cheb, los, type PadId, type WorldObj } from '../shared/world.ts';
 import type { C2S, EnemyView, GroundView, PlayerView, S2C, Splat, TradeView } from '../shared/protocol.ts';
 import { accountName, store } from './store.ts';
 
 interface Enemy { id: number; kind: EnemyKind; x: number; y: number; hx: number; hy: number; hp: number; cd: number; dead: boolean; resp: number; target: number | null; face: number; swing: boolean; dmg: Map<number, number>; hits: number }
 interface Ground { id: number; x: number; y: number; item: ItemId; q: number; exp: number; owner: number | null; publicAt: number }
 type Action =
-  | { type: 'obj'; obj: WorldObj; started: boolean }
+  | { type: 'obj'; obj: WorldObj; started: boolean; alt: boolean }
   | { type: 'fight'; e: Enemy }
   | { type: 'take'; g: Ground }
   | { type: 'craft'; station: Station; idx: number; left: number; obj: WorldObj; next: number };
@@ -21,6 +21,7 @@ interface Trade { a: Player; b: Player; offer: Map<number, { slots: number[]; cr
 const RUN_STEPS = 2;      // tiles per tick
 const TRADE_RANGE = 6;    // tiles
 const MAX_FRIENDS = 50;
+const PAD_FARE = 15;
 /** Changes on every deploy, so browsers can tell when to reload. */
 export const VERSION = process.env.RAILWAY_GIT_COMMIT_SHA?.slice(0, 7) || Date.now().toString(36);
 
@@ -92,7 +93,8 @@ export class Game {
     const int = (v: unknown, lo: number, hi: number) => Number.isInteger(v) && (v as number) >= lo && (v as number) <= hi;
     switch (m.t) {
       case 'walk': if (int(m.x, 0, 999) && int(m.y, 0, 999)) this.walk(p, m.x, m.y); break;
-      case 'obj': if (int(m.id, 0, this.world.objs.length - 1)) this.useObj(p, this.world.objs[m.id]); break;
+      case 'obj': if (int(m.id, 0, this.world.objs.length - 1)) this.useObj(p, this.world.objs[m.id], !!m.alt); break;
+      case 'travel': if (p.ui === 'pads' && typeof m.to === 'string') this.travel(p, m.to as PadId); break;
       case 'attack': { const e = this.enemies.find(e => e.id === m.id && !e.dead); if (e) this.attack(p, e); break; }
       case 'take': { const g = this.ground.find(g => g.id === m.id); if (g) this.take(p, g); break; }
       case 'item': if (int(m.slot, 0, INV_SIZE - 1)) this.itemOp(p, m.slot, m.op); break;
@@ -138,7 +140,7 @@ export class Game {
     if (!path) { this.msg(p, "You can't reach that."); p.action = null; return false; }
     p.path = path; return true;
   }
-  private useObj(p: Player, o: WorldObj) { this.stop(p); p.action = { type: 'obj', obj: o, started: false }; this.pathAdj(p, o.x, o.y); }
+  private useObj(p: Player, o: WorldObj, alt = false) { this.stop(p); p.action = { type: 'obj', obj: o, started: false, alt }; this.pathAdj(p, o.x, o.y); }
   private attack(p: Player, e: Enemy) { this.stop(p); p.action = { type: 'fight', e }; this.pathReach(p, e); }
   /** Weapon reach: 1 for melee, the gun's range for ranged weapons. */
   private reach(p: Player) { const w = p.save.eq.weapon; return (w && ITEMS[w]?.range) || 1; }
@@ -227,7 +229,7 @@ export class Game {
     p.save.bank[id] = have - k; if (!p.save.bank[id]) delete p.save.bank[id]; p.dirty = true;
   }
   private buy(p: Player, id: ItemId) {
-    const entry = SHOP.find(s => s[0] === id); if (!entry) return;
+    const entry = SHOPS[p.uiQuest as ObjType]?.stock.find(s => s[0] === id); if (!entry) return;
     const price = entry[1];
     if (p.save.credits < price) return this.msg(p, "You can't afford that.", 'w');
     if (this.free(p) < 0) return this.msg(p, 'Your cargo hold is full.', 'w');
@@ -261,10 +263,28 @@ export class Game {
     p.anim = skill; p.animAt = a.obj.id; p.face = Math.sign(a.obj.x - p.x) || p.face;
   }
 
+  // ---------- transit pads ----------
+  private openPads(p: Player, o: WorldObj) {
+    const pad = this.world.pads.find(x => x.obj === o); if (!pad) return;
+    if (!p.save.pads.includes(pad.id)) { p.save.pads.push(pad.id); p.dirty = true; this.msg(p, `Transit pad linked: ${PAD_NAMES[pad.id]}. You can now travel here from any other pad.`, 'g'); }
+    this.setUi(p, 'pads', pad.id);
+  }
+  private travel(p: Player, to: PadId) {
+    const pad = this.world.pads.find(x => x.id === to);
+    if (!pad || !p.save.pads.includes(to) || p.uiQuest === to) return;
+    if (p.save.credits < PAD_FARE) return this.msg(p, `The pad needs ${PAD_FARE} credits of power.`, 'w');
+    const spot = DIRS.map(([dx, dy]) => [pad.obj.x + dx, pad.obj.y + dy]).find(([x, y]) => this.world.passable(x, y));
+    if (!spot) return;
+    p.save.credits -= PAD_FARE; p.dirty = true;
+    this.stop(p); p.path = []; [p.x, p.y] = spot as [number, number];
+    for (const e of this.enemies) if (e.target === p.id) e.target = null;
+    this.msg(p, `You arrive at ${PAD_NAMES[to]}.`, 'g');
+  }
+
   // ---------- quests ----------
   private openQuest(p: Player, giver: ObjType) {
     const id = questFor(giver, p.save.quests);
-    if (!id) return this.msg(p, 'They have nothing for you right now.');
+    if (!id || (p.save.quests[id]?.stage === 2 && SHOPS[giver])) { if (SHOPS[giver]) return this.setUi(p, 'shop', giver); return this.msg(p, 'They have nothing for you right now.'); }
     this.setUi(p, 'quest', id);
   }
   private questReady(p: Player, id: string) {
@@ -472,13 +492,16 @@ export class Game {
       if (p.path.length) return;
       if (cheb(p.x, p.y, o.x, o.y) !== 1) { this.pathAdj(p, o.x, o.y); return; }
       p.face = Math.sign(o.x - p.x) || p.face;
-      if (d.ui) {
+      const ui = a.alt && d.alt ? d.alt.ui : d.ui;
+      if (ui) {
         p.action = null;
-        if (d.ui === 'med') {
+        if (ui === 'pads') this.openPads(p, o);
+        else if (ui === 'shop') this.setUi(p, 'shop', o.type);
+        else if (ui === 'med') {
           if (p.save.hp >= p.maxHp) this.msg(p, 'The med pod scans you. No damage found.');
           else { p.save.hp = p.maxHp; p.dirty = true; this.msg(p, 'The med pod hums. You are fully healed.', 'g'); }
-        } else if (d.ui === 'quest') this.openQuest(p, o.type);
-        else this.setUi(p, d.ui);
+        } else if (ui === 'quest') this.openQuest(p, o.type);
+        else this.setUi(p, ui);
         return;
       }
       if (this.depleted.has(o.id)) { this.msg(p, `The ${d.name.toLowerCase()} has been picked clean.`); p.action = null; p.anim = null; return; }
@@ -561,7 +584,7 @@ export class Game {
       if (e.dead) {
         if (this.tk >= e.resp && !this.occupied(e.hx, e.hy)) {
           e.dead = false; e.hp = E.hp; e.x = e.hx; e.y = e.hy; e.target = null;
-          if (E.boss) this.broadcast({ t: 'msg', text: `${E.name} stirs in the south-west hollows...`, c: 'w' });
+          if (E.boss) this.broadcast({ t: 'msg', text: e.kind === 'warden' ? 'The Rift Warden wakes in the far end of the Frost Rift...' : `${E.name} stirs in the south-west hollows...`, c: 'w' });
         }
         continue;
       }
@@ -606,8 +629,8 @@ export class Game {
     // the Hollow Queen's every third attack is a spore burst that hits everyone close by
     if (E.boss && e.hits % 3 === 0) {
       for (const q of [...this.players.values()].filter(q => cheb(q.x, q.y, e.x, e.y) <= 2)) {
-        this.msg(q, 'The Hollow Queen bursts, showering everyone in spores!', 'w');
-        this.damage(q, e, 2 + Math.floor(Math.random() * 9));
+        this.msg(q, e.kind === 'warden' ? 'The Rift Warden slams the ground. A wave of frost rolls out!' : 'The Hollow Queen bursts, showering everyone in spores!', 'w');
+        this.damage(q, e, (e.kind === 'warden' ? 4 : 2) + Math.floor(Math.random() * (e.kind === 'warden' ? 13 : 9)));
       }
       return;
     }

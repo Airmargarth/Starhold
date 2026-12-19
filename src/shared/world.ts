@@ -1,8 +1,8 @@
 // The map. It is generated from a fixed seed, so the server and every client build the same world.
 import type { EnemyKind, ObjType } from './data.ts';
 
-export const W = 80, H = 60, TICK_MS = 600;
-export const VOID = 0, GROUND = 1, DECK = 2, WALL = 3, CRATER = 4, FUNGAL = 5;
+export const W = 120, H = 90, TICK_MS = 600;
+export const VOID = 0, GROUND = 1, DECK = 2, WALL = 3, CRATER = 4, FUNGAL = 5, LAVA = 6, ICE = 7;
 export const DIRS: [number, number][] = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
 
 export function hash(x: number, y: number) {
@@ -20,6 +20,8 @@ const fbm = (x: number, y: number) => vnoise(x, y) * .6 + vnoise(x * 2.1 + 7, y 
 
 export interface WorldObj { id: number; type: ObjType; x: number; y: number }
 export interface EnemySpawn { id: number; kind: EnemyKind; x: number; y: number }
+export type PadId = 'outpost' | 'bazaar' | 'ember' | 'frost';
+export const PAD_NAMES: Record<PadId, string> = { outpost: 'Haven Outpost', bazaar: 'Scrapyard Bazaar', ember: 'Ember Flats camp', frost: 'Frost Rift camp' };
 
 export class World {
   map = new Uint8Array(W * H);
@@ -27,6 +29,7 @@ export class World {
   objAt = new Int16Array(W * H).fill(-1);
   objs: WorldObj[] = [];
   spawns: EnemySpawn[] = [];
+  pads: { id: PadId; obj: WorldObj }[] = [];
   private seed = 4242;
 
   constructor() { this.generate(); }
@@ -73,9 +76,51 @@ export class World {
     this.cluster('silkweed', 18, 18, 4, 3); this.cluster('silkweed', 11, 15, 3, 3);
     this.carve(73, 32, 4); this.corridor([[66, 40], [73, 32]]);
     this.cluster('titanium', 73, 32, 5, 4); this.spawn('golem', 73, 33, 4, 4);
+    this.expansion();
   }
+  /** The map grew from 80×60 to 120×90: the Bazaar to the south, Ember Flats to the east, the Frost Rift to the south-east. */
+  private expansion() {
+    const m = this.map;
+    // a transit pad inside Haven Outpost
+    this.addPad('outpost', 16, 32);
+    // ---- Scrapyard Bazaar: an open-air market south of the wreck field ----
+    this.corridor([[30, 50], [36, 58], [44, 64]]); this.corridor([[14, 40], [20, 56], [36, 66]]);
+    for (let y = 63; y <= 76; y++) for (let x = 35; x <= 53; x++) this.setT(x, y, GROUND);
+    for (let y = 65; y <= 74; y++) for (let x = 37; x <= 51; x++) m[y * W + x] = DECK;
+    // stall counters
+    for (const [x0, y0] of [[38, 66], [43, 66], [48, 66]] as [number, number][]) for (let x = x0; x < x0 + 3; x++) m[y0 * W + x] = WALL;
+    for (const [t, x, y] of [['kade', 39, 67], ['rho', 44, 67], ['fen', 49, 67], ['locker', 38, 73], ['galley', 50, 73]] as [ObjType, number, number][]) this.addObj(t, x, y);
+    this.addPad('bazaar', 44, 72);
+    // the aurium quarry and its rats
+    this.corridor([[40, 76], [34, 81]]); this.carve(33, 81, 5, CRATER);
+    this.cluster('aurium', 33, 81, 7, 4); this.spawn('rat', 34, 80, 6, 5);
+    this.cluster('glowcap', 55, 70, 3, 3); this.cluster('silkweed', 56, 66, 3, 3);
+    // ---- the eastern road: crawler craters -> Iridium Shelf -> Ember Flats ----
+    this.corridor([[64, 46], [78, 46], [90, 48]]); this.carve(91, 48, 5);
+    this.cluster('iridium', 91, 48, 6, 4); this.spawn('sentinel', 92, 48, 3, 4);
+    this.corridor([[77, 32], [86, 28]]); this.corridor([[90, 44], [90, 30]]);
+    // Ember Flats: scorched ground broken up by lava pools
+    this.carve(97, 20, 9);
+    for (let y = 10; y <= 30; y++) for (let x = 87; x <= 107; x++) {
+      if ((x - 97) ** 2 + (y - 20) ** 2 > 81) continue;
+      const h = hash(x * 7 + 3, y * 11 + 5), edge = Math.hypot(x - 97, y - 20);
+      if (h < .16 && edge > 2.5 && Math.abs(x - 97) + Math.abs(y - 20) > 3) m[y * W + x] = LAVA;
+    }
+    for (let y = 26; y <= 30; y++) for (let x = 84; x <= 89; x++) m[y * W + x] = DECK;
+    this.addObj('tal', 86, 27); this.addPad('ember', 88, 29);
+    this.cluster('emberite', 98, 18, 7, 6); this.cluster('emberroot', 92, 16, 4, 3);
+    this.spawn('hound', 98, 19, 6, 6);
+    // ---- Frost Rift: ice fields to the south-east ----
+    this.corridor([[52, 72], [70, 72], [86, 70]]); this.corridor([[91, 52], [92, 62], [94, 68]]);
+    this.carve(101, 75, 10, ICE); this.carve(110, 82, 5, ICE);
+    for (let y = 66; y <= 71; y++) for (let x = 84; x <= 90; x++) m[y * W + x] = DECK;
+    this.addObj('iska', 86, 67); this.addPad('frost', 88, 70);
+    this.cluster('cryonite', 102, 76, 7, 6); this.cluster('frostberry', 95, 73, 5, 4);
+    this.spawn('wraith', 101, 76, 6, 6); this.spawn('warden', 110, 82, 1, 0);
+  }
+  private addPad(id: PadId, x: number, y: number) { this.addObj('pad', x, y); this.pads.push({ id, obj: this.objs[this.objs.length - 1] }); }
   private addObj(type: ObjType, x: number, y: number) { const id = this.objs.length; this.objAt[y * W + x] = id; this.objs.push({ id, type, x, y }); }
-  walkable(x: number, y: number) { const t = this.tile(x, y); return t === GROUND || t === DECK || t === CRATER || t === FUNGAL; }
+  walkable(x: number, y: number) { const t = this.tile(x, y); return t === GROUND || t === DECK || t === CRATER || t === FUNGAL || t === ICE; }
   passable(x: number, y: number) { return this.walkable(x, y) && this.objAt[y * W + x] < 0; }
   private openAround(x: number, y: number) { let n = 0; for (const [dx, dy] of DIRS) if (this.passable(x + dx, y + dy)) n++; return n; }
   private cluster(type: ObjType, cx: number, cy: number, n: number, r: number) {

@@ -8,7 +8,8 @@ export type C2S =
   | { t: 'auth'; mode: 'login' | 'register' | 'token'; name: string; pass: string }
   | { t: 'logout' }
   | { t: 'walk'; x: number; y: number }
-  | { t: 'obj'; id: number }
+  | { t: 'obj'; id: number; alt?: boolean }
+  | { t: 'travel'; to: string }
   | { t: 'attack'; id: number }
   | { t: 'take'; id: number }
   | { t: 'item'; slot: number; op: ItemOp }
