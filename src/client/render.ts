@@ -4,7 +4,25 @@ import { CRATER, DECK, FUNGAL, GROUND, H, VOID, W, WALL, World, hash, type World
 import type { GroundView } from '../shared/protocol.ts';
 import { ICON } from './icons.ts';
 
-export const T = 36;
+export const T = 36;         // size the character and object drawings were made for
+export const TW = 72, TH = 36; // isometric tile: diamond width and height
+const WALLH = 34;              // how tall outpost walls stand
+const SPR = 1.35;              // sprites were drawn for 36px tiles; scale them up for the iso grid
+/** Draw a sprite scaled up around the point it stands on. */
+function big(cx: number, cy: number, f: () => void) { ctx.save(); ctx.translate(cx, cy); ctx.scale(SPR, SPR); ctx.translate(-cx, -cy); f(); ctx.restore(); }
+
+/** World tile coordinates (the centre of tile x,y is x+.5, y+.5) to isometric screen space, before the camera. */
+export const isoX = (wx: number, wy: number) => (wx - wy) * TW / 2;
+export const isoY = (wx: number, wy: number) => (wx + wy) * TH / 2;
+/** Camera offset that puts an entity standing on tile (px,py) in the middle of a cw×ch view. */
+export function camFor(px: number, py: number, cw: number, ch: number) { return { x: isoX(px + .5, py + .5) - cw / 2, y: isoY(px + .5, py + .5) - ch / 2 - 10 }; }
+/** Screen point (after the camera) back to the tile under it on the ground. */
+export function screenToTile(sx: number, sy: number, camX: number, camY: number) {
+  const ix = (sx + camX) / (TW / 2), iy = (sy + camY) / (TH / 2);
+  return { x: Math.floor((ix + iy) / 2), y: Math.floor((iy - ix) / 2) };
+}
+/** Screen-space boxes of everything clickable drawn last frame, front-most last, so tall sprites can be clicked. */
+export const hitBoxes: { x0: number; y0: number; x1: number; y1: number; tx: number; ty: number; d: number }[] = [];
 
 export interface RPlayer { id: number; name: string; cb?: number; px: number; py: number; face: number; moving: boolean; walk: number; hp: number; max: number; anim: SkillId | null; animAt: number; w: ItemId | null; a: ItemId | null; h: ItemId | null; l: ItemId | null; swingAt: number; fight: boolean; me: boolean; say?: { text: string; until: number } }
 export interface REnemy { id: number; kind: EnemyKind; px: number; py: number; face: number; hp: number; fight: boolean; swingAt: number; hx: number }
@@ -19,6 +37,11 @@ export interface Scene {
 
 let ctx: CanvasRenderingContext2D;
 let S: Scene;
+/** Screen centre of something standing on tile (px,py). */
+const scr = (px: number, py: number) => [isoX(px + .5, py + .5) - S.camX, isoY(px + .5, py + .5) - S.camY] as const;
+const lastSx = new Map<string, number>(), faceOf = new Map<string, number>();
+/** Which way a sprite faces on screen, from how it last moved across the screen. */
+function screenFace(key: string, sx: number, fallback: number) { const l = lastSx.get(key); lastSx.set(key, sx); if (l !== undefined && Math.abs(sx - l) > .3) faceOf.set(key, Math.sign(sx - l)); return faceOf.get(key) ?? fallback; }
 
 const shadow = (cx: number, cy: number, rx: number, ry = rx * .4) => { ctx.fillStyle = '#0008'; ctx.beginPath(); ctx.ellipse(cx, cy, rx, ry, 0, 0, 7); ctx.fill(); };
 function blob(cx: number, cy: number, r: number, sv: number, pts = 8) {
@@ -36,19 +59,48 @@ function drawStars(cw: number, ch: number, t: number) {
     ctx.fillStyle = `rgba(220,215,255,${.35 + tw * .5})`; ctx.fillRect(x, y, s, s);
   }
 }
-function drawFloor(x: number, y: number, sx: number, sy: number) {
-  const m = S.world.map, i = y * W + x, t = m[i], sh = S.world.shade[i];
-  if (t === GROUND) { ctx.fillStyle = `hsl(270,13%,${27 + sh * 6}%)`; ctx.fillRect(sx, sy, T + 1, T + 1); ctx.fillStyle = `hsla(270,20%,${sh > .5 ? 45 : 16}%,.55)`; ctx.fillRect(sx + hash(x, y) * 30, sy + hash(y, x) * 30, 3, 3); ctx.fillRect(sx + hash(x + 5, y) * 30, sy + hash(y + 5, x) * 30, 2, 2); }
-  else if (t === CRATER) { ctx.fillStyle = `hsl(266,15%,${19 + sh * 4}%)`; ctx.fillRect(sx, sy, T + 1, T + 1); if (sh < .25) { ctx.strokeStyle = '#ffffff14'; ctx.lineWidth = 2; ctx.beginPath(); ctx.ellipse(sx + T / 2, sy + T / 2, 12, 8, 0, 3.4, 6.1); ctx.stroke(); } }
-  else if (t === FUNGAL) { ctx.fillStyle = `hsl(285,22%,${17 + sh * 5}%)`; ctx.fillRect(sx, sy, T + 1, T + 1); const h1 = hash(x, y * 3), h2 = hash(y, x * 3); ctx.fillStyle = h1 > .5 ? '#5fd4c455' : '#b07ae055'; ctx.beginPath(); ctx.arc(sx + h1 * 30 + 3, sy + h2 * 30 + 3, 1.5 + h2 * 1.5, 0, 7); ctx.fill(); }
-  else if (t === DECK) { ctx.fillStyle = '#26323a'; ctx.fillRect(sx, sy, T + 1, T + 1); ctx.strokeStyle = '#364750'; ctx.lineWidth = 1; ctx.strokeRect(sx + 2.5, sy + 2.5, T - 5, T - 5); if ((x + y) % 5 === 0) { ctx.fillStyle = '#5fd4c430'; ctx.fillRect(sx + 6, sy + T / 2 - 1, T - 12, 2); } }
-  if (t !== VOID && t !== WALL && y + 1 < H && m[i + W] === VOID) { const g = ctx.createLinearGradient(0, sy + T, 0, sy + T + 16); g.addColorStop(0, '#2c2438'); g.addColorStop(1, '#2c243800'); ctx.fillStyle = g; ctx.fillRect(sx, sy + T, T + 1, 16); }
+function diamond(cx: number, cy: number, w = TW / 2, h = TH / 2) { ctx.beginPath(); ctx.moveTo(cx, cy - h); ctx.lineTo(cx + w, cy); ctx.lineTo(cx, cy + h); ctx.lineTo(cx - w, cy); ctx.closePath(); }
+const at = (x: number, y: number) => S.world.tile(x, y);
+function drawFloor(x: number, y: number, cx: number, cy: number) {
+  const i = y * W + x, t = S.world.map[i], sh = S.world.shade[i];
+  // cliff faces where the ground drops into a chasm, on the two edges that face the viewer
+  if (t !== WALL) {
+    const D = 22;
+    if (at(x, y + 1) === VOID) { ctx.fillStyle = '#211b2b'; ctx.beginPath(); ctx.moveTo(cx - TW / 2, cy); ctx.lineTo(cx, cy + TH / 2); ctx.lineTo(cx, cy + TH / 2 + D); ctx.lineTo(cx - TW / 2, cy + D); ctx.fill(); }
+    if (at(x + 1, y) === VOID) { ctx.fillStyle = '#2c2438'; ctx.beginPath(); ctx.moveTo(cx, cy + TH / 2); ctx.lineTo(cx + TW / 2, cy); ctx.lineTo(cx + TW / 2, cy + D); ctx.lineTo(cx, cy + TH / 2 + D); ctx.fill(); }
+  }
+  if (t === GROUND) ctx.fillStyle = `hsl(270,13%,${27 + sh * 6}%)`;
+  else if (t === CRATER) ctx.fillStyle = `hsl(266,15%,${19 + sh * 4}%)`;
+  else if (t === FUNGAL) ctx.fillStyle = `hsl(285,22%,${17 + sh * 5}%)`;
+  else ctx.fillStyle = '#26323a';
+  diamond(cx, cy, TW / 2 + .6, TH / 2 + .4); ctx.fill();
+  // light from the top-left: brighten the upper edges a touch
+  ctx.strokeStyle = '#ffffff0c'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(cx - TW / 2, cy); ctx.lineTo(cx, cy - TH / 2); ctx.lineTo(cx + TW / 2, cy); ctx.stroke();
+  const u = hash(x, y) - .5, v = hash(y, x) - .5, u2 = hash(x + 5, y) - .5, v2 = hash(y + 5, x) - .5;
+  if (t === GROUND) {
+    ctx.fillStyle = `hsla(270,20%,${sh > .5 ? 45 : 16}%,.55)`;
+    ctx.fillRect(cx + (u - v) * TW / 2 * .8, cy + (u + v) * TH / 2 * .8, 3, 2); ctx.fillRect(cx + (u2 - v2) * TW / 2 * .8, cy + (u2 + v2) * TH / 2 * .8, 2, 2);
+  } else if (t === CRATER) {
+    if (sh < .3) { ctx.strokeStyle = '#ffffff16'; ctx.lineWidth = 2; ctx.beginPath(); ctx.ellipse(cx, cy, 18, 8, 0, 3.4, 6.1); ctx.stroke(); }
+  } else if (t === FUNGAL) {
+    ctx.fillStyle = u > 0 ? '#5fd4c455' : '#b07ae055'; ctx.beginPath(); ctx.ellipse(cx + (u - v) * TW * .35, cy + (u + v) * TH * .35, 2 + v2 * 2 + 1, 1.2 + v2 + .5, 0, 0, 7); ctx.fill();
+  } else if (t === DECK) {
+    ctx.strokeStyle = '#364750'; diamond(cx, cy, TW / 2 - 5, TH / 2 - 2.5); ctx.stroke();
+    if ((x + y) % 5 === 0) { ctx.fillStyle = '#5fd4c430'; diamond(cx, cy, 8, 4); ctx.fill(); }
+  }
 }
-function drawWall(x: number, sx: number, sy: number) {
-  ctx.fillStyle = '#141c21'; ctx.fillRect(sx, sy + T - 12, T + 1, 12);
-  ctx.fillStyle = '#43595f'; ctx.fillRect(sx, sy - 12, T + 1, T);
-  ctx.fillStyle = '#55707a'; ctx.fillRect(sx, sy - 12, T + 1, 3);
-  if (x % 3 === 0) { ctx.fillStyle = '#5fd4c4aa'; ctx.fillRect(sx + T / 2 - 5, sy + T - 8, 10, 3); }
+function drawWall(x: number, y: number, cx: number, cy: number, fade: boolean) {
+  const top = cy - WALLH;
+  if (fade) ctx.globalAlpha = .28;
+  // left (south-west) face, right (south-east) face, then the top
+  const leftOpen = at(x, y + 1) !== WALL, rightOpen = at(x + 1, y) !== WALL;
+  if (leftOpen) { ctx.fillStyle = '#1b252a'; ctx.beginPath(); ctx.moveTo(cx - TW / 2, cy); ctx.lineTo(cx, cy + TH / 2); ctx.lineTo(cx, top + TH / 2); ctx.lineTo(cx - TW / 2, top); ctx.fill(); }
+  if (rightOpen) { ctx.fillStyle = '#2a3940'; ctx.beginPath(); ctx.moveTo(cx, cy + TH / 2); ctx.lineTo(cx + TW / 2, cy); ctx.lineTo(cx + TW / 2, top); ctx.lineTo(cx, top + TH / 2); ctx.fill(); }
+  if (leftOpen && (x + y) % 3 === 0) { ctx.fillStyle = '#5fd4c4aa'; ctx.beginPath(); ctx.moveTo(cx - TW / 2 + 10, cy - 12); ctx.lineTo(cx - 10, cy + TH / 2 - 7); ctx.lineTo(cx - 10, cy + TH / 2 - 10); ctx.lineTo(cx - TW / 2 + 10, cy - 15); ctx.fill(); }
+  if (rightOpen && (x + y) % 3 === 1) { ctx.fillStyle = '#5fd4c4aa'; ctx.beginPath(); ctx.moveTo(cx + 10, cy + TH / 2 - 7); ctx.lineTo(cx + TW / 2 - 10, cy - 12); ctx.lineTo(cx + TW / 2 - 10, cy - 15); ctx.lineTo(cx + 10, cy + TH / 2 - 10); ctx.fill(); }
+  ctx.fillStyle = '#4a636a'; diamond(cx, top, TW / 2 + .5, TH / 2 + .3); ctx.fill();
+  ctx.strokeStyle = '#6a8a92'; ctx.lineWidth = 1; diamond(cx, top, TW / 2 - 3, TH / 2 - 1.5); ctx.stroke();
+  ctx.globalAlpha = 1;
 }
 function drawObj(o: WorldObj, sx: number, sy: number, t: number) {
   const cx = sx + T / 2, cy = sy + T / 2, d = OBJ[o.type], dep = S.dep.has(o.id);
@@ -137,14 +189,15 @@ function drawHuman(cx: number, cy: number, suit: string, visor: string, face: nu
 }
 const SUITS = ['#e8e4f0', '#ffd2a8', '#c8e8ff', '#e6c8ff', '#d4f5c8', '#ffc8d6'];
 function drawPlayer(p: RPlayer, t: number, now: number) {
-  const cx = p.px * T - S.camX + T / 2, cy = p.py * T - S.camY + T / 2;
+  const [cx, cy] = scr(p.px, p.py);
+  p = { ...p, face: screenFace('p' + p.id, cx + S.camX, p.face) };
   const w = p.w ? ITEMS[p.w] : null, ar = p.a ? ITEMS[p.a] : null, hm = p.h ? ITEMS[p.h] : null, lg = p.l ? ITEMS[p.l] : null;
   let tool: Tool | null = null;
   if (p.anim) { const slow = p.anim === 'forage' || p.anim === 'cook' || p.anim === 'tailor'; tool = { c: p.anim === 'mining' ? '#ffd25a' : p.anim === 'forage' ? '#5fd4c4' : p.anim === 'tailor' ? '#e8dcb0' : p.anim === 'cook' || p.anim === 'fab' || p.anim === 'refine' ? '#c8c2d6' : '#ff6b4a', w: 3, l: 12, a: Math.sin(t * (slow ? 6 : 20)) * (p.anim === 'forage' ? .6 : .15) }; }
   else if (w) { const sw = Math.max(0, 1 - (now - p.swingAt) / 300), sh = w.icon[0]; tool = sh === 'gun' ? { c: w.icon[1], w: 5, l: 12, a: .25 - sw * .5 } : { c: w.icon[1], w: sh === 'lance' ? 3 : sh === 'maul' ? 6 : 4, l: sh === 'lance' ? 20 : sh === 'maul' ? 16 : 14, a: -.6 + sw * 1.6 }; }
   drawHuman(cx, cy, ar ? ar.icon[1] : SUITS[p.id % SUITS.length], p.me ? '#5fd4c4' : '#ffd25a', p.face, p.moving ? p.walk : 0, tool, hm?.icon[1], lg?.icon[1]);
   if (p.anim && p.animAt >= 0) {
-    const o = S.world.objs[p.animAt]; if (o) { const tx = o.x * T - S.camX + T / 2, ty = o.y * T - S.camY + T / 2;
+    const o = S.world.objs[p.animAt]; if (o) { const [tx, ty] = scr(o.x, o.y);
       for (let k = 0; k < 3; k++) { ctx.fillStyle = k % 2 ? '#ffd25a' : '#ff6b4a'; ctx.fillRect(tx - (tx - cx) * .35 + (Math.random() - .5) * 12, ty - (ty - cy) * .35 + (Math.random() - .5) * 12, 2, 2); } }
   }
   if (p.fight || p.hp < p.max) bar(cx, cy - 32, p.hp / p.max);
@@ -155,7 +208,7 @@ function drawPlayer(p: RPlayer, t: number, now: number) {
   }
 }
 function drawEnemy(e: REnemy, t: number, now: number) {
-  const cx = e.px * T - S.camX + T / 2, cy = e.py * T - S.camY + T / 2, sw = Math.max(0, 1 - (now - e.swingAt) / 300), f = e.face || 1;
+  const [cx, cy] = scr(e.px, e.py), sw = Math.max(0, 1 - (now - e.swingAt) / 300), f = screenFace('e' + e.id, cx + S.camX, e.face || 1);
   if (e.kind === 'drone') {
     const b = Math.sin(t * 3 + e.hx) * 3; shadow(cx, cy + 12, 10);
     ctx.fillStyle = '#8f95a3'; ctx.beginPath(); ctx.ellipse(cx, cy - 6 + b, 13, 7, 0, 0, 7); ctx.fill();
@@ -213,30 +266,58 @@ export function render(c: CanvasRenderingContext2D, scene: Scene, cw: number, ch
   const now = performance.now(), { camX, camY, world } = S;
   ctx.fillStyle = '#04060b'; ctx.fillRect(0, 0, cw, ch);
   drawStars(cw, ch, t);
-  const x0 = Math.max(0, Math.floor(camX / T) - 1), x1 = Math.min(W - 1, Math.ceil((camX + cw) / T) + 1);
-  const y0 = Math.max(0, Math.floor(camY / T) - 1), y1 = Math.min(H - 1, Math.ceil((camY + ch) / T) + 2);
-  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (world.map[y * W + x] !== VOID) drawFloor(x, y, x * T - camX, y * T - camY);
-  if (S.hover) { ctx.strokeStyle = '#ffd25a88'; ctx.lineWidth = 1.5; ctx.strokeRect(S.hover.x * T - camX + 1.5, S.hover.y * T - camY + 1.5, T - 3, T - 3); }
-  if (S.marker) { const a = 1 - (now - S.marker.t) / 700; if (a > 0) { const mx = S.marker.x * T - camX + T / 2, my = S.marker.y * T - camY + T / 2; ctx.strokeStyle = `rgba(255,107,74,${a})`; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(mx - 6, my - 6); ctx.lineTo(mx + 6, my + 6); ctx.moveTo(mx + 6, my - 6); ctx.lineTo(mx - 6, my + 6); ctx.stroke(); } }
-  // y-sorted pass: walls, ground items, objects and characters row by row
-  const rows: Record<number, (() => void)[]> = {};
-  const put = (y: number, f: () => void) => (rows[y] ||= []).push(f);
-  for (const e of S.enemies) put(Math.round(e.py), () => drawEnemy(e, t, now));
-  for (const p of S.players) put(Math.round(p.py), () => drawPlayer(p, t, now));
-  for (let y = y0; y <= y1; y++) {
-    for (let x = x0; x <= x1; x++) if (world.map[y * W + x] === WALL) drawWall(x, x * T - camX, y * T - camY);
-    for (const g of S.ground) if (g.y === y) { ctx.globalAlpha = g.mine ? 1 : .45; ctx.drawImage(ICON[g.item].c, g.x * T - camX + 8, y * T - camY + 10, 20, 20); ctx.globalAlpha = 1; }
-    for (let x = x0; x <= x1; x++) { const k = world.objAt[y * W + x]; if (k >= 0) drawObj(world.objs[k], x * T - camX, y * T - camY, t); }
-    rows[y]?.forEach(f => f());
+  // tiles that can show up on screen: invert the four corners, with a margin for tall things
+  const corners = [[0, 0], [cw, 0], [0, ch], [cw, ch]].map(([a, b]) => screenToTile(a, b, camX, camY));
+  const x0 = Math.max(0, Math.min(...corners.map(c => c.x)) - 2), x1 = Math.min(W - 1, Math.max(...corners.map(c => c.x)) + 3);
+  const y0 = Math.max(0, Math.min(...corners.map(c => c.y)) - 2), y1 = Math.min(H - 1, Math.max(...corners.map(c => c.y)) + 3);
+  const vis = (cx: number, cy: number) => cx > -TW && cx < cw + TW && cy > -TH * 2 && cy < ch + WALLH + TH * 2;
+  // ground, back to front
+  for (let d = x0 + y0; d <= x1 + y1; d++) for (let x = Math.max(x0, d - y1); x <= Math.min(x1, d - y0); x++) {
+    const y = d - x, tt = world.map[y * W + x]; if (tt === VOID || tt === WALL) continue;
+    const [cx, cy] = scr(x, y); if (vis(cx, cy)) drawFloor(x, y, cx, cy);
   }
+  if (S.hover) { const [hx, hy] = scr(S.hover.x, S.hover.y); ctx.strokeStyle = '#ffd25aaa'; ctx.lineWidth = 1.5; diamond(hx, hy, TW / 2 - 2, TH / 2 - 1); ctx.stroke(); }
+  if (S.marker) { const a = 1 - (now - S.marker.t) / 700; if (a > 0) { const [mx, my] = scr(S.marker.x, S.marker.y); ctx.strokeStyle = `rgba(255,107,74,${a})`; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(mx - 8, my - 4); ctx.lineTo(mx + 8, my + 4); ctx.moveTo(mx + 8, my - 4); ctx.lineTo(mx - 8, my + 4); ctx.stroke(); } }
+  // everything with height, sorted by depth (x+y) so nearer things cover farther ones
+  const me = S.players.find(p => p.me);
+  const [mex, mey] = me ? scr(me.px, me.py) : [-1e4, -1e4];
+  const items: [number, () => void][] = [];
+  hitBoxes.length = 0;
+  for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) {
+    const i = y * W + x, [cx, cy] = scr(x, y); if (!vis(cx, cy)) continue;
+    if (world.map[i] === WALL) {
+      // walls between you and the camera turn see-through so you never lose your pilot behind them
+      const fade = !!me && x + y > me.px + me.py && Math.abs(cx - mex) < TW * 1.6 && cy - mey > -10 && cy - mey < TH * 4;
+      items.push([x + y, () => drawWall(x, y, cx, cy, fade)]);
+    }
+    const k = world.objAt[i];
+    if (k >= 0) { const o = world.objs[k]; items.push([x + y + .01, () => big(cx, cy, () => drawObj(o, cx - T / 2, cy - T / 2 + 2, t))]); hitBoxes.push({ x0: cx - 26, y0: cy - 46, x1: cx + 26, y1: cy + 16, tx: x, ty: y, d: x + y }); }
+  }
+  for (const g of S.ground) { const [cx, cy] = scr(g.x, g.y); items.push([g.x + g.y - .2, () => { ctx.globalAlpha = g.mine ? 1 : .45; ctx.drawImage(ICON[g.item].c, cx - 10, cy - 12, 20, 20); ctx.globalAlpha = 1; }]); }
+  for (const e of S.enemies) {
+    const [cx, cy] = scr(e.px, e.py), bigE = e.kind === 'queen', big2 = big;
+    items.push([e.px + e.py + .02, () => big2(cx, cy, () => drawEnemy(e, t, now))]);
+    hitBoxes.push({ x0: cx - (bigE ? 54 : 24), y0: cy - (bigE ? 70 : 48), x1: cx + (bigE ? 54 : 24), y1: cy + 18, tx: Math.round(e.px), ty: Math.round(e.py), d: e.px + e.py + .02 });
+  }
+  for (const p of S.players) {
+    const [cx, cy] = scr(p.px, p.py);
+    items.push([p.px + p.py + .03, () => big(cx, cy, () => drawPlayer(p, t, now))]);
+    if (!p.me) hitBoxes.push({ x0: cx - 16, y0: cy - 42, x1: cx + 16, y1: cy + 18, tx: Math.round(p.px), ty: Math.round(p.py), d: p.px + p.py + .03 });
+  }
+  items.sort((a, b) => a[0] - b[0]).forEach(([, f]) => f());
+  hitBoxes.sort((a, b) => a.d - b.d);
   for (const b of S.bolts) {
-    const k = Math.min(1, (now - b.t) / 220), x0 = b.x0 * T - camX + T / 2, y0 = b.y0 * T - camY + T / 2 - 6, x1 = b.x1 * T - camX + T / 2, y1 = b.y1 * T - camY + T / 2 - 6;
+    const [ax, ay] = scr(b.x0, b.y0), [bx, by] = scr(b.x1, b.y1), k = Math.min(1, (now - b.t) / 220);
+    const x0 = ax, y0 = ay - 10, x1 = bx, y1 = by - 10;
     const hx = x0 + (x1 - x0) * k, hy = y0 + (y1 - y0) * k, tx = x0 + (x1 - x0) * Math.max(0, k - .25), ty = y0 + (y1 - y0) * Math.max(0, k - .25);
     ctx.save(); ctx.shadowColor = b.c; ctx.shadowBlur = 10; ctx.strokeStyle = b.c; ctx.lineWidth = 3; ctx.lineCap = 'round';
     ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(hx, hy); ctx.stroke(); ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(hx, hy, 2, 0, 7); ctx.fill(); ctx.restore();
   }
   ctx.font = '700 13px "Chakra Petch",sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  for (const s of S.splats) { const sx = s.x * T - camX + T / 2, sy = s.y * T - camY - 4; ctx.fillStyle = s.d ? '#c8202a' : '#2e64c8'; ctx.beginPath(); ctx.arc(sx, sy, 10, 0, 7); ctx.fill(); ctx.fillStyle = '#fff'; ctx.fillText(String(s.d), sx, sy + 1); }
+  for (const s of S.splats) { const [sx, sy0] = scr(s.x, s.y), sy = sy0 - 22 - (now - s.t) / 60; ctx.fillStyle = s.d ? '#c8202a' : '#2e64c8'; ctx.beginPath(); ctx.arc(sx, sy, 10, 0, 7); ctx.fill(); ctx.fillStyle = '#fff'; ctx.fillText(String(s.d), sx, sy + 1); }
+  // soft vignette for depth
+  const vg = ctx.createRadialGradient(cw / 2, ch / 2, Math.min(cw, ch) * .35, cw / 2, ch / 2, Math.max(cw, ch) * .75);
+  vg.addColorStop(0, '#00000000'); vg.addColorStop(1, '#0000008a'); ctx.fillStyle = vg; ctx.fillRect(0, 0, cw, ch);
   const fl = 1 - (now - S.flash) / 1500; if (fl > 0) { ctx.fillStyle = `rgba(95,212,196,${fl * .5})`; ctx.fillRect(0, 0, cw, ch); }
 }
 

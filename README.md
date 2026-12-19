@@ -78,7 +78,7 @@ src/server/   main.ts      HTTP + WebSocket server, login, flood protection, aut
               game.ts      the simulation: 600 ms ticks, movement, skilling, combat, AI, loot
               store.ts     accounts (scrypt-hashed passwords) and saves in a JSON file
 src/client/   main.ts      login, networking, input, side panel and windows
-              render.ts    canvas drawing of the world, characters and minimap
+              render.ts    isometric canvas drawing of the world, characters and minimap
               icons.ts     item icons
 ```
 
@@ -109,4 +109,5 @@ Most new content is data in `src/shared/data.ts`:
 - [x] Stay logged in, auto-reconnect after deploys, sell all, withdraw 1/5/10/all, quick eat, zoom, keyboard shortcuts
 - [ ] More skills: piloting, research
 - [ ] More zones, quests and bosses
+- [x] 2.5D isometric view: raised walls, cliff edges, see-through walls, depth sorting
 - [ ] Proper sprite art, sound and animation

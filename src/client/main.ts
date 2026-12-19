@@ -7,7 +7,7 @@ import {
 import { TICK_MS, W, World, los } from '../shared/world.ts';
 import type { C2S, GroundView, ItemOp, S2C, TradeView } from '../shared/protocol.ts';
 import { ICON } from './icons.ts';
-import { T, drawMini, render, type RBolt, type REnemy, type RPlayer, type RSplat, type Scene } from './render.ts';
+import { camFor, drawMini, hitBoxes, render, screenToTile, type RBolt, type REnemy, type RPlayer, type RSplat, type Scene } from './render.ts';
 
 const $ = <E extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as E;
 const cv = $<HTMLCanvasElement>('c'), ctx = cv.getContext('2d')!, view = $('view'), logEl = $('log');
@@ -184,8 +184,7 @@ function frame(now: number) {
   for (const e of enemies.values()) lerp(e);
   splats = splats.filter(s => now - s.t < 1000); bolts = bolts.filter(b => now - b.t < 300);
   const m = me(), cw = view.clientWidth / zoom, ch = view.clientHeight / zoom;
-  if (m) { camX = m.px * T + T / 2 - cw / 2; camY = m.py * T + T / 2 - ch / 2; }
-  else { camX = 14 * T - cw / 2; camY = 30 * T - ch / 2; }
+  const cam = m ? camFor(m.px, m.py, cw, ch) : camFor(14, 30, cw, ch); camX = cam.x; camY = cam.y;
   ctx.save(); ctx.scale(zoom, zoom);
   render(ctx, { world, camX, camY, players: [...players.values()], enemies: [...enemies.values()], ground, dep, hover, marker, splats, bolts, flash }, cw, ch, now / 1000);
   ctx.restore();
@@ -215,7 +214,12 @@ function optionsAt(x: number, y: number): Opt[] {
   for (const g of ground) if (g.x === x && g.y === y) o.push({ v: 'Examine', n: name(g.item), f: () => msg(ITEMS[g.item].examine) });
   return o;
 }
-function tileOf(e: { clientX: number; clientY: number }) { const r = cv.getBoundingClientRect(); return { x: Math.floor(((e.clientX - r.left) / zoom + camX) / T), y: Math.floor(((e.clientY - r.top) / zoom + camY) / T) }; }
+/** The tile under the pointer: a tall sprite (enemy, rock, person) wins over the ground behind it. */
+function tileOf(e: { clientX: number; clientY: number }) {
+  const r = cv.getBoundingClientRect(), sx = (e.clientX - r.left) / zoom, sy = (e.clientY - r.top) / zoom;
+  for (let i = hitBoxes.length - 1; i >= 0; i--) { const b = hitBoxes[i]; if (sx >= b.x0 && sx <= b.x1 && sy >= b.y0 && sy <= b.y1) return { x: b.tx, y: b.ty }; }
+  return screenToTile(sx, sy, camX, camY);
+}
 function setHover(o: Opt[]) {
   const h = $('hover'); h.textContent = ''; if (!o.length) return;
   h.append(o[0].v + ' '); if (o[0].n) { const s = document.createElement('span'); s.textContent = o[0].n; h.append(s); }
