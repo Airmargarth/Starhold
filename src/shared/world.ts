@@ -1,9 +1,17 @@
-// The map. It is generated from a fixed seed, so the server and every client build the same world.
+// The maps. Each world is generated from a fixed seed, so the server and every client build the same one.
 import type { EnemyKind, ObjType } from './data.ts';
 
-export const W = 120, H = 90, TICK_MS = 600;
-export const VOID = 0, GROUND = 1, DECK = 2, WALL = 3, CRATER = 4, FUNGAL = 5, LAVA = 6, ICE = 7;
+export const W = 150, H = 110, TICK_MS = 600;
+export const VOID = 0, GROUND = 1, DECK = 2, WALL = 3, CRATER = 4, FUNGAL = 5, LAVA = 6, ICE = 7, MOSS = 8, WATER = 9, GLASS = 10, PLASMA = 11;
 export const DIRS: [number, number][] = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
+
+export type WorldId = 'kessra' | 'vesper' | 'zenith';
+export const WORLDS: Record<WorldId, { name: string; blurb: string; levels: string }> = {
+  kessra: { name: 'Kessra', blurb: 'The dusty moon where every pilot starts.', levels: 'levels 1–60' },
+  vesper: { name: 'Vesper', blurb: 'A glowing jungle moon, thick with life and danger.', levels: 'levels 60–80' },
+  zenith: { name: 'Zenith', blurb: 'A shattered crystal world at the edge of known space.', levels: 'levels 80–99' },
+};
+export const WORLD_ORDER: WorldId[] = ['kessra', 'vesper', 'zenith'];
 
 export function hash(x: number, y: number) {
   let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263)) | 0;
@@ -20,8 +28,12 @@ const fbm = (x: number, y: number) => vnoise(x, y) * .6 + vnoise(x * 2.1 + 7, y 
 
 export interface WorldObj { id: number; type: ObjType; x: number; y: number }
 export interface EnemySpawn { id: number; kind: EnemyKind; x: number; y: number }
-export type PadId = 'outpost' | 'bazaar' | 'ember' | 'frost';
-export const PAD_NAMES: Record<PadId, string> = { outpost: 'Haven Outpost', bazaar: 'Scrapyard Bazaar', ember: 'Ember Flats camp', frost: 'Frost Rift camp' };
+export type PadId = 'outpost' | 'bazaar' | 'ember' | 'frost' | 'landing' | 'grove' | 'spire' | 'rim';
+export const PAD_NAMES: Record<PadId, string> = {
+  outpost: 'Haven Outpost', bazaar: 'Scrapyard Bazaar', ember: 'Ember Flats camp', frost: 'Frost Rift camp',
+  landing: 'Verdant Landing', grove: 'Lumen Grove camp', spire: 'Zenith Spire', rim: 'Starcore Rim camp',
+};
+export const PAD_WORLD: Record<PadId, WorldId> = { outpost: 'kessra', bazaar: 'kessra', ember: 'kessra', frost: 'kessra', landing: 'vesper', grove: 'vesper', spire: 'zenith', rim: 'zenith' };
 
 export class World {
   map = new Uint8Array(W * H);
@@ -30,9 +42,15 @@ export class World {
   objs: WorldObj[] = [];
   spawns: EnemySpawn[] = [];
   pads: { id: PadId; obj: WorldObj }[] = [];
+  /** Where pilots arriving by stargate appear: next to this world's gate. */
+  gate: WorldObj | null = null;
   private seed = 4242;
 
-  constructor() { this.generate(); }
+  constructor(public id: WorldId = 'kessra') {
+    if (id === 'vesper') { this.seed = 9137; this.vesper(); }
+    else if (id === 'zenith') { this.seed = 31337; this.zenith(); }
+    else this.kessra();
+  }
 
   private rnd() { this.seed = (Math.imul(this.seed, 1664525) + 1013904223) >>> 0; return this.seed / 4294967296; }
   tile(x: number, y: number) { return x < 0 || y < 0 || x >= W || y >= H ? VOID : this.map[y * W + x]; }
@@ -41,19 +59,39 @@ export class World {
     for (let y = Math.floor(cy - r); y <= cy + r; y++) for (let x = Math.floor(cx - r); x <= cx + r; x++)
       if ((x - cx) ** 2 + (y - cy) ** 2 <= r * r) this.setT(x, y, t);
   }
-  private corridor(pts: [number, number][]) {
+  private corridor(pts: [number, number][], t = GROUND) {
     for (let i = 0; i < pts.length - 1; i++) {
       const [ax, ay] = pts[i], [bx, by] = pts[i + 1], n = Math.ceil(Math.hypot(bx - ax, by - ay));
-      for (let s = 0; s <= n; s++) { const t = s / n, w = Math.sin(t * Math.PI * 2) * 2; this.carve(ax + (bx - ax) * t + w * .3, ay + (by - ay) * t + w * .3, 1.6); }
+      for (let s = 0; s <= n; s++) { const k = s / n, w = Math.sin(k * Math.PI * 2) * 2; this.carve(ax + (bx - ax) * k + w * .3, ay + (by - ay) * k + w * .3, 1.6, t); }
     }
   }
-  private generate() {
+  /** Fill the map from noise: hole where it is low, the rough tile where it is high. */
+  private base(hole: number, rough: number, holeT: number, groundT: number, roughT: number, off = 0) {
     const m = this.map;
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-      const i = y * W + x; this.shade[i] = hash(x * 3 + 1, y * 5 + 2);
+      const i = y * W + x; this.shade[i] = hash(x * 3 + 1 + off, y * 5 + 2);
       if (x < 2 || y < 2 || x > W - 3 || y > H - 3) { m[i] = VOID; continue; }
-      const n = fbm(x / 9, y / 9); m[i] = n < .32 ? VOID : n > .68 ? CRATER : GROUND;
+      const n = fbm(x / 9 + off, y / 9 + off * .7); m[i] = n < hole ? holeT : n > rough ? roughT : groundT;
     }
+  }
+  /** A walled building with openings. */
+  private building(x0: number, y0: number, x1: number, y1: number, doors: [number, number][]) {
+    const m = this.map;
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) m[y * W + x] = (x === x0 || x === x1 || y === y0 || y === y1) ? WALL : DECK;
+    for (const [x, y] of doors) m[y * W + x] = DECK;
+  }
+  /** Scatter impassable pools (lava, water, plasma) inside a circle, keeping its middle and a ring around it clear. */
+  private pools(cx: number, cy: number, r: number, t: number, density: number, salt: number) {
+    for (let y = cy - r; y <= cy + r; y++) for (let x = cx - r; x <= cx + r; x++) {
+      const d = Math.hypot(x - cx, y - cy); if (d > r || d < 2.5) continue;
+      if (hash(x * 7 + salt, y * 11 + salt) < density) this.map[y * W + x] = t;
+    }
+  }
+
+  // ======================================================================== Kessra
+  private kessra() {
+    const m = this.map;
+    this.base(.32, .68, VOID, GROUND, CRATER);
     for (let y = 21; y <= 39; y++) for (let x = 3; x <= 25; x++) this.setT(x, y, GROUND);
     this.corridor([[23, 30], [32, 28], [50, 20], [68, 10]]);
     this.corridor([[14, 38], [30, 48], [60, 46], [50, 20]]);
@@ -66,61 +104,102 @@ export class World {
     this.cluster('ferrite', 32, 28, 9, 5); this.cluster('cobalt', 50, 20, 7, 5); this.cluster('xenite', 68, 10, 5, 4);
     this.cluster('wreck', 30, 48, 7, 6); this.cluster('hulk', 60, 46, 4, 5); this.cluster('ferrite', 24, 12, 3, 3);
     this.spawn('drone', 30, 48, 7, 6); this.spawn('crawler', 60, 46, 6, 6); this.spawn('sentinel', 68, 10, 3, 5);
-    // Added later: the glowcap meadow, the Fungal Caverns (north-west) and the Hollow Queen's lair (south-west).
-    // New areas go at the end so the rest of the map keeps its layout.
+    // the glowcap meadow, the Fungal Caverns (north-west) and the Hollow Queen's lair (south-west)
     this.carve(15, 19, 3); this.corridor([[14, 22], [8, 12]]); this.carve(8, 12, 6, FUNGAL);
     this.corridor([[14, 38], [11, 51]]); this.carve(11, 51, 5, CRATER);
     this.cluster('glowcap', 16, 19, 4, 3); this.cluster('glowcap', 9, 13, 3, 5); this.cluster('sporepod', 6, 10, 5, 4);
     this.spawn('stalker', 8, 12, 5, 5); this.spawn('queen', 11, 51, 1, 0);
-    // Added later: silkweed near the meadow and caverns, and Titan Ridge east of the crawler craters.
+    // silkweed, and Titan Ridge east of the crawler craters
     this.cluster('silkweed', 18, 18, 4, 3); this.cluster('silkweed', 11, 15, 3, 3);
     this.carve(73, 32, 4); this.corridor([[66, 40], [73, 32]]);
     this.cluster('titanium', 73, 32, 5, 4); this.spawn('golem', 73, 33, 4, 4);
-    this.expansion();
-  }
-  /** The map grew from 80×60 to 120×90: the Bazaar to the south, Ember Flats to the east, the Frost Rift to the south-east. */
-  private expansion() {
-    const m = this.map;
-    // a transit pad inside Haven Outpost
     this.addPad('outpost', 16, 32);
-    // ---- Scrapyard Bazaar: an open-air market south of the wreck field ----
-    this.corridor([[30, 50], [36, 58], [44, 64]]); this.corridor([[14, 40], [20, 56], [36, 66]]);
-    for (let y = 63; y <= 76; y++) for (let x = 35; x <= 53; x++) this.setT(x, y, GROUND);
-    for (let y = 65; y <= 74; y++) for (let x = 37; x <= 51; x++) m[y * W + x] = DECK;
-    // stall counters
-    for (const [x0, y0] of [[38, 66], [43, 66], [48, 66]] as [number, number][]) for (let x = x0; x < x0 + 3; x++) m[y0 * W + x] = WALL;
-    for (const [t, x, y] of [['kade', 39, 67], ['rho', 44, 67], ['fen', 49, 67], ['locker', 38, 73], ['galley', 50, 73]] as [ObjType, number, number][]) this.addObj(t, x, y);
-    this.addPad('bazaar', 44, 72);
-    // the aurium quarry and its rats
-    this.corridor([[40, 76], [34, 81]]); this.carve(33, 81, 5, CRATER);
-    this.cluster('aurium', 33, 81, 7, 4); this.spawn('rat', 34, 80, 6, 5);
-    this.cluster('glowcap', 55, 70, 3, 3); this.cluster('silkweed', 56, 66, 3, 3);
-    // ---- the eastern road: crawler craters -> Iridium Shelf -> Ember Flats ----
-    this.corridor([[64, 46], [78, 46], [90, 48]]); this.carve(91, 48, 5);
-    this.cluster('iridium', 91, 48, 6, 4); this.spawn('sentinel', 92, 48, 3, 4);
-    this.corridor([[77, 32], [86, 28]]); this.corridor([[90, 44], [90, 30]]);
-    // Ember Flats: scorched ground broken up by lava pools
-    this.carve(97, 20, 9);
-    for (let y = 10; y <= 30; y++) for (let x = 87; x <= 107; x++) {
-      if ((x - 97) ** 2 + (y - 20) ** 2 > 81) continue;
-      const h = hash(x * 7 + 3, y * 11 + 5), edge = Math.hypot(x - 97, y - 20);
-      if (h < .16 && edge > 2.5 && Math.abs(x - 97) + Math.abs(y - 20) > 3) m[y * W + x] = LAVA;
-    }
-    for (let y = 26; y <= 30; y++) for (let x = 84; x <= 89; x++) m[y * W + x] = DECK;
-    this.addObj('tal', 86, 27); this.addPad('ember', 88, 29);
-    this.cluster('emberite', 98, 18, 7, 6); this.cluster('emberroot', 92, 16, 4, 3);
-    this.spawn('hound', 98, 19, 6, 6);
-    // ---- Frost Rift: ice fields to the south-east ----
-    this.corridor([[52, 72], [70, 72], [86, 70]]); this.corridor([[91, 52], [92, 62], [94, 68]]);
-    this.carve(101, 75, 10, ICE); this.carve(110, 82, 5, ICE);
-    for (let y = 66; y <= 71; y++) for (let x = 84; x <= 90; x++) m[y * W + x] = DECK;
-    this.addObj('iska', 86, 67); this.addPad('frost', 88, 70);
-    this.cluster('cryonite', 102, 76, 7, 6); this.cluster('frostberry', 95, 73, 5, 4);
-    this.spawn('wraith', 101, 76, 6, 6); this.spawn('warden', 110, 82, 1, 0);
+    // the Stargate stands on a plateau just south-east of the outpost
+    this.corridor([[22, 31], [30, 37]]); this.carve(33, 39, 3.5, CRATER); this.addGate('stargate', 33, 39);
+    // ---- Scrapyard Bazaar, far to the south ----
+    this.corridor([[30, 50], [36, 66], [44, 82]]); this.corridor([[14, 40], [20, 62], [36, 84]]);
+    for (let y = 81; y <= 95; y++) for (let x = 35; x <= 53; x++) this.setT(x, y, GROUND);
+    for (let y = 83; y <= 93; y++) for (let x = 37; x <= 51; x++) m[y * W + x] = DECK;
+    for (const [x0, y0] of [[38, 84], [43, 84], [48, 84]] as [number, number][]) for (let x = x0; x < x0 + 3; x++) m[y0 * W + x] = WALL;
+    for (const [t, x, y] of [['kade', 39, 85], ['rho', 44, 85], ['fen', 49, 85], ['locker', 38, 92], ['galley', 50, 92]] as [ObjType, number, number][]) this.addObj(t, x, y);
+    this.addPad('bazaar', 44, 91);
+    this.corridor([[40, 95], [30, 100]]); this.carve(28, 101, 5, CRATER);
+    this.cluster('aurium', 28, 101, 7, 4); this.spawn('rat', 29, 100, 6, 5);
+    this.cluster('glowcap', 57, 90, 3, 3); this.cluster('silkweed', 58, 85, 3, 3);
+    // ---- the long eastern road: crawler craters -> Iridium Shelf -> Ember Flats ----
+    this.corridor([[64, 46], [82, 50], [99, 56]]); this.carve(100, 56, 5);
+    this.cluster('iridium', 100, 56, 6, 4); this.spawn('sentinel', 101, 56, 3, 4);
+    this.corridor([[77, 32], [96, 26], [112, 26]]); this.corridor([[100, 51], [108, 38], [114, 29]]);
+    // Ember Flats: scorched ground broken up by lava pools, far to the east
+    this.carve(128, 20, 9); this.pools(128, 20, 9, LAVA, .16, 3);
+    for (let y = 25; y <= 30; y++) for (let x = 111; x <= 117; x++) m[y * W + x] = DECK;
+    this.addObj('tal', 113, 26); this.addPad('ember', 115, 29);
+    this.cluster('emberite', 129, 18, 7, 6); this.cluster('emberroot', 122, 15, 4, 3);
+    this.spawn('hound', 129, 19, 6, 6);
+    // ---- Frost Rift: ice fields in the far south-east ----
+    this.corridor([[52, 90], [80, 94], [104, 88]]); this.corridor([[100, 61], [106, 76], [108, 84]]);
+    for (let y = 83; y <= 89; y++) for (let x = 103; x <= 110; x++) m[y * W + x] = DECK;
+    this.addObj('iska', 105, 84); this.addPad('frost', 108, 88);
+    this.corridor([[110, 87], [118, 90]], ICE); this.carve(125, 92, 9, ICE); this.carve(139, 100, 5, ICE); this.corridor([[130, 95], [137, 99]], ICE);
+    this.cluster('cryonite', 126, 93, 7, 6); this.cluster('frostberry', 117, 90, 5, 3);
+    this.spawn('wraith', 126, 93, 6, 6); this.spawn('warden', 139, 100, 1, 0);
   }
+
+  // ======================================================================== Vesper (mid game)
+  private vesper() {
+    this.base(.3, .7, WATER, MOSS, FUNGAL, 500);
+    // Verdant Landing: a walled hub with the stargate just north of it
+    for (let y = 40; y <= 70; y++) for (let x = 4; x <= 34; x++) this.setT(x, y, MOSS);
+    this.building(8, 46, 30, 64, [[30, 54], [30, 55], [30, 56], [19, 64], [20, 64], [19, 46], [20, 46]]);
+    for (const [t, x, y] of [['locker', 10, 48], ['locker', 10, 50], ['fab', 10, 54], ['refinery', 10, 58], ['loom', 10, 62], ['galley', 28, 62], ['med', 28, 48], ['oro', 24, 50], ['lyss', 24, 60]] as [ObjType, number, number][]) this.addObj(t, x, y);
+    this.addPad('landing', 19, 58);
+    this.carve(19, 38, 3.5, CRATER); this.addGate('stargate', 19, 37);
+    // Viridium jungle (east of the landing)
+    this.corridor([[30, 55], [44, 48], [56, 40]]); this.carve(58, 40, 8);
+    this.cluster('viridium', 58, 40, 8, 6); this.cluster('glowfruit', 62, 48, 5, 4); this.spawn('stinger', 58, 41, 7, 7);
+    // Lumen Grove (south) with a small camp
+    this.corridor([[20, 64], [30, 80], [46, 86]]); this.carve(56, 86, 8, FUNGAL);
+    for (let y = 82; y <= 87; y++) for (let x = 40; x <= 46; x++) this.map[y * W + x] = DECK;
+    this.addPad('grove', 43, 85);
+    this.cluster('lumen', 57, 86, 7, 6); this.spawn('brute', 57, 87, 6, 6); this.cluster('glowfruit', 48, 92, 3, 3);
+    // Solarite Highlands (north-east)
+    this.corridor([[58, 34], [78, 26], [96, 28]]); this.carve(98, 28, 8, CRATER);
+    this.cluster('solarite', 98, 28, 7, 6); this.spawn('shade', 98, 29, 6, 6);
+    // the Hydra's swamp (south-east)
+    this.corridor([[64, 88], [90, 84], [108, 80]]); this.corridor([[98, 36], [104, 60], [110, 76]]);
+    this.carve(114, 80, 8); this.pools(114, 80, 8, WATER, .2, 17); this.spawn('hydra', 114, 80, 1, 0);
+    // the Super Stargate site, far east
+    this.corridor([[104, 30], [124, 40], [134, 54]]); this.corridor([[116, 74], [134, 58]]);
+    this.carve(136, 55, 5, CRATER); this.addObj('supergate', 136, 55);
+  }
+
+  // ======================================================================== Zenith (late game)
+  private zenith() {
+    this.base(.34, .74, VOID, GLASS, CRATER, 900);
+    // Zenith Spire: the hub, with the gate below it
+    for (let y = 8; y <= 40; y++) for (let x = 4; x <= 36; x++) this.setT(x, y, GLASS);
+    this.building(8, 10, 30, 28, [[30, 18], [30, 19], [30, 20], [19, 28], [20, 28]]);
+    for (const [t, x, y] of [['locker', 10, 12], ['locker', 10, 14], ['fab', 10, 18], ['refinery', 10, 22], ['loom', 10, 26], ['galley', 28, 26], ['med', 28, 12], ['quill', 24, 14], ['nyx', 24, 24]] as [ObjType, number, number][]) this.addObj(t, x, y);
+    this.addPad('spire', 19, 22);
+    this.carve(19, 34, 3.5, CRATER); this.addGate('stargate', 19, 35);
+    // Voidsteel fields
+    this.corridor([[30, 19], [46, 26], [60, 32]]); this.carve(62, 32, 8);
+    this.cluster('voidsteel', 62, 32, 8, 6); this.cluster('starbloom', 52, 42, 5, 3); this.spawn('seraph', 62, 33, 7, 7);
+    this.corridor([[19, 38], [36, 46], [50, 44]]);
+    // the Starcore Rim (south-east) with a camp
+    this.corridor([[66, 38], [84, 56], [96, 66]]); this.carve(104, 70, 8); this.pools(104, 70, 8, PLASMA, .14, 29);
+    for (let y = 60; y <= 65; y++) for (let x = 86; x <= 92; x++) this.map[y * W + x] = DECK;
+    this.addPad('rim', 89, 63);
+    this.cluster('starcore', 105, 71, 7, 6); this.spawn('devourer', 105, 72, 7, 7); this.cluster('starbloom', 94, 74, 3, 3);
+    // the Sovereign's throne, ringed with plasma
+    this.corridor([[110, 76], [124, 88], [130, 94]]); this.carve(132, 96, 7, GLASS); this.pools(132, 96, 7, PLASMA, .12, 41);
+    this.spawn('sovereign', 132, 96, 1, 0);
+  }
+
+  private addGate(type: ObjType, x: number, y: number) { this.addObj(type, x, y); this.gate = this.objs[this.objs.length - 1]; }
   private addPad(id: PadId, x: number, y: number) { this.addObj('pad', x, y); this.pads.push({ id, obj: this.objs[this.objs.length - 1] }); }
   private addObj(type: ObjType, x: number, y: number) { const id = this.objs.length; this.objAt[y * W + x] = id; this.objs.push({ id, type, x, y }); }
-  walkable(x: number, y: number) { const t = this.tile(x, y); return t === GROUND || t === DECK || t === CRATER || t === FUNGAL || t === ICE; }
+  walkable(x: number, y: number) { const t = this.tile(x, y); return t === GROUND || t === DECK || t === CRATER || t === FUNGAL || t === ICE || t === MOSS || t === GLASS; }
   passable(x: number, y: number) { return this.walkable(x, y) && this.objAt[y * W + x] < 0; }
   private openAround(x: number, y: number) { let n = 0; for (const [dx, dy] of DIRS) if (this.passable(x + dx, y + dy)) n++; return n; }
   private cluster(type: ObjType, cx: number, cy: number, n: number, r: number) {
@@ -135,6 +214,11 @@ export class World {
       if (this.passable(x, y) && !this.spawns.some(s => s.x === x && s.y === y)) { this.spawns.push({ id: this.spawns.length, kind, x, y }); k++; }
     }
   }
+  /** A free tile next to an object, for arrivals. */
+  spotNear(o: WorldObj): [number, number] {
+    for (let r = 1; r <= 3; r++) for (const [dx, dy] of DIRS) { const x = o.x + dx * r, y = o.y + dy * r; if (this.passable(x, y)) return [x, y]; }
+    return [o.x, o.y + 1];
+  }
 
   /** A* over the tile grid with 8-way movement and no corner cutting. Returns the steps after the start, or null. */
   findPath(sx: number, sy: number, goal: (x: number, y: number) => boolean, hx: number, hy: number): [number, number][] | null {
@@ -145,7 +229,7 @@ export class World {
     const pop = () => { const top = heap[0], last = heap.pop()!; if (heap.length) { heap[0] = last; let k = 0; for (;;) { const l = 2 * k + 1, r = l + 1; let m = k; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === k) break; [heap[m], heap[k]] = [heap[k], heap[m]]; k = m; } } return top; };
     const h = (x: number, y: number) => { const dx = Math.abs(x - hx), dy = Math.abs(y - hy); return Math.max(dx, dy) + .414 * Math.min(dx, dy); };
     const s = sy * W + sx; g[s] = 0; push(h(sx, sy), s); let n = 0;
-    while (heap.length && n++ < 9000) {
+    while (heap.length && n++ < 20000) {
       const i = pop()[1]; if (closed[i]) continue; closed[i] = 1;
       const x = i % W, y = (i / W) | 0;
       if (goal(x, y)) { const out: [number, number][] = []; let c = i; while (c !== s) { out.push([c % W, (c / W) | 0]); c = from[c]; } return out.reverse(); }

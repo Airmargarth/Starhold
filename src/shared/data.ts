@@ -40,6 +40,15 @@ const BASE_ITEMS: Record<string, ItemDef> = {
   aurium: { name: 'Aurium ore', value: 14, icon: ['ore', '#e8c25a'], examine: 'Soft golden ore from the Bazaar quarry.' },
   iridium: { name: 'Iridium ore', value: 48, icon: ['ore', '#b8a8ff'], examine: 'Violet and dense. Found on the Iridium Shelf.' },
   emberite: { name: 'Emberite shard', value: 140, icon: ['crystal', '#ff7a3a'], examine: 'Still warm from the lava. Do not lick.' },
+  viridium: { name: 'Viridium ore', value: 280, icon: ['ore', '#4fe08a'], examine: 'Green ore that pulses faintly, like a heartbeat.' },
+  solarite: { name: 'Solarite crystal', value: 400, icon: ['crystal', '#ffd25a'], examine: 'Holds sunlight. Warm in the hand.' },
+  voidsteel: { name: 'Voidsteel ore', value: 620, icon: ['ore', '#8a7ab8'], examine: 'Darker than it should be. It swallows the light.' },
+  starcore: { name: 'Starcore fragment', value: 900, icon: ['crystal', '#ff9ad8'], examine: 'A splinter of a dead star.' },
+  lumen_silk: { name: 'Lumen silk', value: 120, icon: ['weed', '#a8fff0'], examine: 'Glowing threads from the Lumen Grove.' },
+  glowfruit: { name: 'Glowfruit', value: 90, icon: ['pod', '#7dffb0'], examine: 'Sweet, bright and very messy.' },
+  brute_meat: { name: 'Brute meat', value: 110, icon: ['meat', '#7a8a5a'], examine: 'Tough. Needs a lot of cooking.' },
+  starbloom: { name: 'Starbloom', value: 200, icon: ['mushroom', '#ff9ad8'], examine: 'A flower that only opens in starlight.' },
+  hydra_heart: { name: 'Hydra heart', value: 1, icon: ['gel', '#7dffb0'], examine: 'Still beating. Lyss needs this for the Super Stargate.' },
   cryonite: { name: 'Cryonite shard', value: 210, icon: ['crystal', '#9ee8ff'], examine: 'So cold it smokes in the air.' },
   scrap: { name: 'Scrap metal', value: 4, icon: ['scrap', '#9aa0ad'], examine: 'Twisted plating. Someone can use it.' },
   circuit: { name: 'Circuit board', value: 28, icon: ['chip', '#4cc46a'], examine: 'Still works. Mostly.' },
@@ -54,6 +63,11 @@ const BASE_ITEMS: Record<string, ItemDef> = {
   aurium_ingot: { name: 'Aurium ingot', value: 32, icon: ['ingot', '#e8c25a'], examine: 'A gleaming bar of refined aurium.' },
   iridium_ingot: { name: 'Iridium ingot', value: 105, icon: ['ingot', '#b8a8ff'], examine: 'A bar of refined iridium.' },
   emberite_ingot: { name: 'Emberite ingot', value: 320, icon: ['ingot', '#ff7a3a'], examine: 'Glows orange even after it cools.' },
+  viridium_ingot: { name: 'Viridium ingot', value: 620, icon: ['ingot', '#4fe08a'], examine: 'A bar of refined viridium.' },
+  solarite_core: { name: 'Solarite core', value: 880, icon: ['ingot', '#ffd25a'], examine: 'A core of bottled sunlight.' },
+  voidsteel_ingot: { name: 'Voidsteel ingot', value: 1350, icon: ['ingot', '#8a7ab8'], examine: 'Heavy. Cold. Almost alive.' },
+  starcore_ingot: { name: 'Starcore ingot', value: 1900, icon: ['ingot', '#ff9ad8'], examine: 'Forged from the heart of a star.' },
+  lumen_thread: { name: 'Lumen thread', value: 280, icon: ['spool', '#a8fff0'], examine: 'Glowing thread for the finest suits.' },
   cryonite_core: { name: 'Cryonite core', value: 470, icon: ['ingot', '#9ee8ff'], examine: 'A frozen core that never thaws.' },
   fiber_spool: { name: 'Fibre spool', value: 18, icon: ['spool', '#e8dcb0'], examine: 'Silkweed spun into thread.' },
   mesh_liner: { name: 'Mesh liner', value: 60, icon: ['fabric', '#b8c8d8'], examine: 'Woven padding that goes under high-tier armour.' },
@@ -70,9 +84,14 @@ const BASE_ITEMS: Record<string, ItemDef> = {
   frostberry: { name: 'Frostberry', value: 30, icon: ['pod', '#9ee8ff'], examine: 'Crunchy little berries that crackle with frost.' },
   roast_emberroot: { name: 'Roast emberroot', value: 40, heal: 15, icon: ['meat', '#ff8f3a'], examine: 'Restores 15 health. Clears the sinuses.' },
   frostberry_tart: { name: 'Frostberry tart', value: 80, heal: 24, icon: ['pie', '#9ee8ff'], examine: 'Restores 24 health. The best food on Kessra.' },
+  glowfruit_salad: { name: 'Glowfruit salad', value: 160, heal: 30, icon: ['bowl', '#7dffb0'], examine: 'Restores 30 health. Your teeth glow for an hour.' },
+  brute_roast: { name: 'Brute roast', value: 210, heal: 36, icon: ['meat', '#a8784a'], examine: 'Restores 36 health. Worth the chewing.' },
+  starbloom_tea: { name: 'Starbloom tea', value: 330, heal: 44, icon: ['bowl', '#ff9ad8'], examine: 'Restores 44 health. Tastes like a sunrise.' },
   burnt_food: { name: 'Burnt food', value: 0, icon: ['burnt', '#3a3036'], examine: 'Charcoal, mostly.' },
   // unique gear
   plasma_cutter: { name: 'Plasma cutter', value: 120, slot: 'weapon', acc: 12, pow: 6, spd: 3, req: ['attack', 5], icon: ['cutter', '#ff6b4a'], examine: 'A mining tool. Also a weapon, if you are brave.' },
+  sovereign_blade: { name: 'Sovereign blade', value: 40000, slot: 'weapon', acc: 124, pow: 80, spd: 4, req: ['attack', 95], icon: ['blade', '#ffffff'], examine: 'The Sovereign\'s own sword. It hums with starlight.' },
+  sovereign_crown: { name: 'Sovereign crown', value: 40000, slot: 'head', def: 150, req: ['defence', 95], icon: ['helmet', '#ffe08a'], examine: 'The crown of a dead empire. Defence +150.' },
   warden_edge: { name: "Warden's edge", value: 6000, slot: 'weapon', acc: 72, pow: 46, spd: 4, req: ['attack', 55], icon: ['blade', '#dff6ff'], examine: 'A blade of living ice from the Rift Warden.' },
   queen_carapace: { name: "Queen's carapace", value: 2400, slot: 'body', def: 64, req: ['defence', 35], icon: ['plate', '#b07ae0'], examine: 'Chitin from the Hollow Queen. Light as foam, hard as hull plate.' },
   credits: { name: 'Credits', value: 1, icon: ['coin', '#ffd25a'], examine: 'Outpost scrip.' },
@@ -92,11 +111,16 @@ export const CRAFT: Record<Station, Recipe[]> = {
     { out: 'iridium_ingot', need: { iridium: 1 }, lvl: 25, xp: 44 },
     { out: 'emberite_ingot', need: { emberite: 1, scrap: 1 }, lvl: 45, xp: 96 },
     { out: 'cryonite_core', need: { cryonite: 1, circuit: 1 }, lvl: 55, xp: 125 },
+    { out: 'viridium_ingot', need: { viridium: 1 }, lvl: 60, xp: 160 },
+    { out: 'solarite_core', need: { solarite: 1, circuit: 1 }, lvl: 70, xp: 205 },
+    { out: 'voidsteel_ingot', need: { voidsteel: 1, scrap: 2 }, lvl: 80, xp: 260 },
+    { out: 'starcore_ingot', need: { starcore: 1, reactor_cell: 1 }, lvl: 90, xp: 330 },
   ],
   fab: [{ out: 'medgel', need: { scrap: 2, circuit: 1 }, lvl: 10, xp: 32 }],
   loom: [
     { out: 'fiber_spool', need: { silkweed: 2 }, lvl: 1, xp: 14 },
     { out: 'mesh_liner', need: { fiber_spool: 2, scrap: 1 }, lvl: 12, xp: 38 },
+    { out: 'lumen_thread', need: { lumen_silk: 2 }, lvl: 60, xp: 95 },
   ],
   galley: [
     { out: 'glowcap_stew', need: { glowcap: 1 }, lvl: 1, xp: 22 },
@@ -104,6 +128,9 @@ export const CRAFT: Record<Station, Recipe[]> = {
     { out: 'spore_pie', need: { spore_pod: 1, glowcap: 1 }, lvl: 25, xp: 85 },
     { out: 'roast_emberroot', need: { emberroot: 1 }, lvl: 32, xp: 100 },
     { out: 'frostberry_tart', need: { frostberry: 2, glowcap: 1 }, lvl: 45, xp: 150 },
+    { out: 'glowfruit_salad', need: { glowfruit: 2 }, lvl: 62, xp: 190 },
+    { out: 'brute_roast', need: { brute_meat: 1 }, lvl: 72, xp: 240 },
+    { out: 'starbloom_tea', need: { starbloom: 1, glowfruit: 1 }, lvl: 85, xp: 320 },
   ],
 };
 export const burnChance = (lvl: number, req: number) => Math.max(.03, .45 - (lvl - req) * .035);
@@ -166,6 +193,29 @@ const TIERS: Tier[] = [
     extra: { body: { mesh_liner: 2, reactor_cell: 2 }, legs: { mesh_liner: 2, reactor_cell: 1 }, head: { mesh_liner: 1, reactor_cell: 1 } },
     weapon: { id: 'cryonite_lance', name: 'Cryonite lance', icon: 'lance', acc: 68, pow: 44, spd: 4, examine: 'Every hit freezes a little deeper.', extra: { reactor_cell: 2, circuit: 3 } },
     gun: { id: 'cryonite_rifle', name: 'Cryonite rifle', acc: 70, pow: 38, spd: 5, range: 8, examine: 'Its shots hang in the air like frost.', extra: { reactor_cell: 2, circuit: 4 } } },
+  { id: 'viridium', name: 'Viridium', color: '#4fe08a', lvl: 60, total: 265, mat: 'viridium_ingot', xpPer: 210, station: 'fab',
+    names: { head: 'Viridium helm', body: 'Viridium plating', legs: 'Viridium legplates', hands: 'Viridium gauntlets', feet: 'Viridium boots' },
+    extra: { body: { mesh_liner: 2, reactor_cell: 1 }, legs: { mesh_liner: 1 } },
+    weapon: { id: 'viridium_blade', name: 'Viridium blade', icon: 'blade', acc: 80, pow: 51, spd: 4, examine: 'Grows a fresh edge overnight.', extra: { reactor_cell: 1, circuit: 2 } },
+    gun: { id: 'viridium_rifle', name: 'Viridium rifle', acc: 82, pow: 45, spd: 4, range: 7, examine: 'Spits green bolts that hiss on impact.', extra: { reactor_cell: 1, circuit: 3 } } },
+  { id: 'lumen', name: 'Lumen', color: '#a8fff0', lvl: 65, total: 280, mat: 'lumen_thread', xpPer: 220, station: 'loom',
+    names: { head: 'Lumen hood', body: 'Lumen robe', legs: 'Lumen leggings', hands: 'Lumen gloves', feet: 'Lumen boots' },
+    extra: { body: { mesh_liner: 2 }, legs: { mesh_liner: 1 }, head: { chitin: 2 } } },
+  { id: 'solarite', name: 'Solarite', color: '#ffd25a', lvl: 70, total: 305, mat: 'solarite_core', xpPer: 260, station: 'fab',
+    names: { head: 'Solarite crown', body: 'Solarite plating', legs: 'Solarite legplates', hands: 'Solarite gauntlets', feet: 'Solarite boots' },
+    extra: { body: { mesh_liner: 2, reactor_cell: 2 }, legs: { mesh_liner: 1, reactor_cell: 1 }, head: { reactor_cell: 1 } },
+    weapon: { id: 'solarite_lance', name: 'Solarite lance', icon: 'lance', acc: 88, pow: 56, spd: 4, examine: 'Bright enough to blind.', extra: { reactor_cell: 2, circuit: 3 } },
+    gun: { id: 'solarite_cannon', name: 'Solarite cannon', acc: 90, pow: 50, spd: 5, range: 8, examine: 'Fires a beam of captured sunlight.', extra: { reactor_cell: 2, circuit: 4 } } },
+  { id: 'voidsteel', name: 'Voidsteel', color: '#8a7ab8', lvl: 80, total: 350, mat: 'voidsteel_ingot', xpPer: 320, station: 'fab',
+    names: { head: 'Voidsteel helm', body: 'Voidsteel plating', legs: 'Voidsteel legplates', hands: 'Voidsteel gauntlets', feet: 'Voidsteel boots' },
+    extra: { body: { lumen_thread: 2, reactor_cell: 2 }, legs: { lumen_thread: 1, reactor_cell: 1 }, head: { lumen_thread: 1 } },
+    weapon: { id: 'voidsteel_maul', name: 'Voidsteel maul', icon: 'maul', acc: 96, pow: 62, spd: 5, examine: 'Things it hits are briefly not there.', extra: { reactor_cell: 2, circuit: 4 } },
+    gun: { id: 'voidsteel_railgun', name: 'Voidsteel railgun', acc: 98, pow: 55, spd: 5, range: 9, examine: 'The slug arrives before the sound.', extra: { reactor_cell: 2, circuit: 5 } } },
+  { id: 'starcore', name: 'Starcore', color: '#ff9ad8', lvl: 90, total: 400, mat: 'starcore_ingot', xpPer: 400, station: 'fab',
+    names: { head: 'Starcore visor', body: 'Starcore shell', legs: 'Starcore legplates', hands: 'Starcore gauntlets', feet: 'Starcore boots' },
+    extra: { body: { lumen_thread: 3, reactor_cell: 3 }, legs: { lumen_thread: 2, reactor_cell: 2 }, head: { lumen_thread: 1, reactor_cell: 1 } },
+    weapon: { id: 'starcore_sword', name: 'Starcore sword', icon: 'blade', acc: 106, pow: 69, spd: 4, examine: 'Burns white at the edge.', extra: { reactor_cell: 3, circuit: 5 } },
+    gun: { id: 'starcore_lance', name: 'Starcore beam', acc: 108, pow: 61, spd: 4, range: 9, examine: 'A thin line of starfire.', extra: { reactor_cell: 3, circuit: 6 } } },
 ];
 export const GEAR_SETS: { id: string; name: string; lvl: number; color: string; pieces: ItemId[] }[] = [];
 for (const t of TIERS) {
@@ -197,10 +247,11 @@ export const ITEMS: Record<ItemId, ItemDef> = BASE_ITEMS;
 export const isItem = (id: unknown): id is ItemId => typeof id === 'string' && Object.prototype.hasOwnProperty.call(ITEMS, id);
 
 // ---- World objects ----
-export type ObjType = 'ferrite' | 'cobalt' | 'xenite' | 'titanium' | 'aurium' | 'iridium' | 'emberite' | 'cryonite' | 'wreck' | 'hulk'
-  | 'glowcap' | 'sporepod' | 'silkweed' | 'emberroot' | 'frostberry'
-  | 'locker' | 'fab' | 'refinery' | 'loom' | 'med' | 'galley' | 'pad' | 'trader' | 'vale' | 'marrow' | 'kade' | 'rho' | 'fen' | 'tal' | 'iska';
-export type UiKind = 'bank' | 'med' | 'shop' | 'quest' | 'trade' | 'pads' | Station;
+export type ObjType = 'ferrite' | 'cobalt' | 'xenite' | 'titanium' | 'aurium' | 'iridium' | 'emberite' | 'cryonite' | 'viridium' | 'solarite' | 'voidsteel' | 'starcore' | 'wreck' | 'hulk'
+  | 'glowcap' | 'sporepod' | 'silkweed' | 'emberroot' | 'frostberry' | 'lumen' | 'glowfruit' | 'starbloom'
+  | 'locker' | 'fab' | 'refinery' | 'loom' | 'med' | 'galley' | 'pad' | 'stargate' | 'supergate'
+  | 'trader' | 'vale' | 'marrow' | 'kade' | 'rho' | 'fen' | 'tal' | 'iska' | 'oro' | 'lyss' | 'quill' | 'nyx';
+export type UiKind = 'bank' | 'med' | 'shop' | 'quest' | 'trade' | 'pads' | 'gate' | Station;
 export interface ObjDef {
   name: string; act: string; examine: string;
   skill?: SkillId; lvl?: number; xp?: number; loot?: [ItemId, number][]; dep?: number; resp?: number;
@@ -216,6 +267,10 @@ export const OBJ: Record<ObjType, ObjDef> = {
   iridium: { name: 'Iridium outcrop', act: 'Mine', skill: 'mining', lvl: 25, xp: 66, loot: [['iridium', 1]], dep: .6, resp: 15, examine: 'Violet crystals pushing out of the rock.' },
   emberite: { name: 'Emberite vent', act: 'Mine', skill: 'mining', lvl: 45, xp: 150, loot: [['emberite', 1]], dep: .7, resp: 28, examine: 'Glowing shards crusted around a hot vent.' },
   cryonite: { name: 'Cryonite spire', act: 'Mine', skill: 'mining', lvl: 55, xp: 190, loot: [['cryonite', 1]], dep: .75, resp: 32, examine: 'A spire of blue ice harder than steel.' },
+  viridium: { name: 'Viridium node', act: 'Mine', skill: 'mining', lvl: 60, xp: 220, loot: [['viridium', 1]], dep: .7, resp: 30, examine: 'Green ore laced through the jungle floor.' },
+  solarite: { name: 'Solarite cluster', act: 'Mine', skill: 'mining', lvl: 70, xp: 270, loot: [['solarite', 1]], dep: .75, resp: 34, examine: 'Golden crystals that store sunlight.' },
+  voidsteel: { name: 'Voidsteel seam', act: 'Mine', skill: 'mining', lvl: 80, xp: 340, loot: [['voidsteel', 1]], dep: .75, resp: 38, examine: 'A seam of metal darker than the sky.' },
+  starcore: { name: 'Starcore cluster', act: 'Mine', skill: 'mining', lvl: 90, xp: 420, loot: [['starcore', 1]], dep: .8, resp: 44, examine: 'Shards of a fallen star.' },
   titanium: { name: 'Titanium vein', act: 'Mine', skill: 'mining', lvl: 40, xp: 125, loot: [['titanium', 1]], dep: .7, resp: 26, examine: 'Pale metal threaded through black rock.' },
   wreck: { name: 'Drone wreck', act: 'Salvage', skill: 'salvage', lvl: 1, xp: 20, loot: [['scrap', .8], ['circuit', .2]], dep: .4, resp: 8, examine: 'What is left of a patrol drone.' },
   hulk: { name: 'Freighter hulk', act: 'Salvage', skill: 'salvage', lvl: 20, xp: 55, loot: [['scrap', .47], ['circuit', .35], ['medgel', .14], ['reactor_cell', .04]], dep: .3, resp: 18, examine: 'A cargo hauler that never made it home.' },
@@ -224,6 +279,9 @@ export const OBJ: Record<ObjType, ObjDef> = {
   sporepod: { name: 'Spore pod cluster', act: 'Forage', skill: 'forage', lvl: 18, xp: 44, loot: [['spore_pod', 1]], dep: .5, resp: 15, examine: 'The pods twitch when you get close.' },
   emberroot: { name: 'Emberroot plant', act: 'Forage', skill: 'forage', lvl: 30, xp: 70, loot: [['emberroot', 1]], dep: .45, resp: 14, examine: 'Red roots poking out of warm ash.' },
   frostberry: { name: 'Frostberry bush', act: 'Forage', skill: 'forage', lvl: 40, xp: 95, loot: [['frostberry', 1]], dep: .5, resp: 16, examine: 'Pale berries hanging in frozen clusters.' },
+  lumen: { name: 'Lumen silk tree', act: 'Forage', skill: 'forage', lvl: 60, xp: 160, loot: [['lumen_silk', 1]], dep: .5, resp: 18, examine: 'Glowing threads hang from every branch.' },
+  glowfruit: { name: 'Glowfruit bush', act: 'Forage', skill: 'forage', lvl: 62, xp: 170, loot: [['glowfruit', 1]], dep: .5, resp: 18, examine: 'Fruit that lights up the jungle at night.' },
+  starbloom: { name: 'Starbloom', act: 'Forage', skill: 'forage', lvl: 82, xp: 290, loot: [['starbloom', 1]], dep: .6, resp: 24, examine: 'A crystal flower that only opens in starlight.' },
   locker: { name: 'Storage locker', act: 'Open', ui: 'bank', examine: 'Your personal storage. Nobody else has the code.' },
   fab: { name: 'Fabricator', act: 'Use', ui: 'fab', examine: 'Turns ingots into armour and weapons.' },
   refinery: { name: 'Refinery', act: 'Refine-at', ui: 'refinery', examine: 'Melts ore down into clean ingots.' },
@@ -231,6 +289,8 @@ export const OBJ: Record<ObjType, ObjDef> = {
   med: { name: 'Med pod', act: 'Heal', ui: 'med', examine: 'Patches you up, no questions asked.' },
   galley: { name: 'Galley stove', act: 'Cook-at', ui: 'galley', examine: 'Induction burners, scorched by a thousand meals.' },
   pad: { name: 'Transit pad', act: 'Travel', ui: 'pads', examine: 'Step on, pick a destination, hold your breath.' },
+  stargate: { name: 'Stargate', act: 'Use', ui: 'gate', examine: 'A ring of old alien metal, taller than a building.' },
+  supergate: { name: 'Super Stargate', act: 'Use', ui: 'gate', examine: 'A gate big enough to reach the edge of known space.' },
   trader: { name: 'Quartermaster Ibo', act: 'Trade', ui: 'shop', npc: '#e0a040', examine: 'Sells supplies. Buys almost anything.', where: 'in Haven Outpost' },
   vale: { name: 'Commander Vale', act: 'Talk-to', ui: 'quest', npc: '#5fd4c4', examine: 'Runs Haven Outpost. Always busy.', where: 'in Haven Outpost' },
   marrow: { name: 'Cook Marrow', act: 'Talk-to', ui: 'quest', npc: '#ff8f6b', examine: 'Feeds the whole outpost. Hates waste.', where: 'in Haven Outpost' },
@@ -238,13 +298,20 @@ export const OBJ: Record<ObjType, ObjDef> = {
   rho: { name: 'Gunsmith Rho', act: 'Talk-to', ui: 'quest', alt: { act: 'Trade', ui: 'shop' }, npc: '#ff6b4a', examine: 'Sells guns, circuits and power cells.', where: 'in the Scrapyard Bazaar' },
   fen: { name: 'Botanist Fen', act: 'Talk-to', ui: 'quest', alt: { act: 'Trade', ui: 'shop' }, npc: '#7dd87a', examine: 'Sells seeds, fibre and food. Talks to plants.', where: 'in the Scrapyard Bazaar' },
   tal: { name: 'Forgemaster Tal', act: 'Talk-to', ui: 'quest', alt: { act: 'Trade', ui: 'shop' }, npc: '#ff8f3a', examine: 'Runs the Ember Flats camp. Eyebrows long gone.', where: 'at the Ember Flats camp' },
+  oro: { name: 'Quartermaster Oro', act: 'Talk-to', ui: 'quest', alt: { act: 'Trade', ui: 'shop' }, npc: '#4fe08a', examine: 'Runs Verdant Landing. Smells of jungle.', where: 'at Verdant Landing on Vesper' },
+  lyss: { name: 'Scientist Lyss', act: 'Talk-to', ui: 'quest', npc: '#a8fff0', examine: 'Studies the gates. Rarely sleeps.', where: 'at Verdant Landing on Vesper' },
+  quill: { name: 'Archivist Quill', act: 'Talk-to', ui: 'quest', alt: { act: 'Trade', ui: 'shop' }, npc: '#ff9ad8', examine: 'Keeps the records of Zenith. Very old.', where: 'at Zenith Spire' },
+  nyx: { name: 'Warden Nyx', act: 'Talk-to', ui: 'quest', npc: '#8a7ab8', examine: 'Guards the Spire. Does not smile.', where: 'at Zenith Spire' },
   iska: { name: 'Ranger Iska', act: 'Talk-to', ui: 'quest', alt: { act: 'Trade', ui: 'shop' }, npc: '#9ee8ff', examine: 'Keeps the Frost Rift camp running.', where: 'at the Frost Rift camp' },
 };
 
 // ---- Enemies ----
-export type EnemyKind = 'drone' | 'rat' | 'crawler' | 'sentinel' | 'stalker' | 'golem' | 'hound' | 'wraith' | 'queen' | 'warden';
+export type EnemyKind = 'drone' | 'rat' | 'crawler' | 'sentinel' | 'stalker' | 'golem' | 'hound' | 'wraith' | 'queen' | 'warden'
+  | 'stinger' | 'brute' | 'shade' | 'hydra' | 'seraph' | 'devourer' | 'sovereign';
 export interface EnemyDef {
   boss?: boolean; leash?: number;
+  /** Bosses: every third attack hits everyone within 2 tiles for min..max. */
+  aoe?: [number, number, string]; wake?: string;
   name: string; lvl: number; hp: number; att: number; def: number; max: number; spd: number; aggro: number; resp: number;
   drops: [ItemId, number, number, number][]; examine: string;
 }
@@ -254,11 +321,18 @@ export const ENEMY: Record<EnemyKind, EnemyDef> = {
   stalker: { name: 'Spore stalker', lvl: 14, hp: 30, att: 13, def: 11, max: 5, spd: 4, aggro: 3, resp: 30, drops: [['credits', 25, 60, 1], ['chitin', 1, 2, .6], ['spore_pod', 1, 1, .4], ['silkweed', 1, 2, .4], ['glowcap', 1, 2, .5]], examine: 'It moves like it is being pulled on strings.' },
   sentinel: { name: 'Sentinel Mk II', lvl: 24, hp: 48, att: 22, def: 22, max: 8, spd: 5, aggro: 4, resp: 40, drops: [['credits', 60, 140, 1], ['circuit', 1, 2, .6], ['xenite', 1, 1, .3], ['reactor_cell', 1, 1, .08]], examine: 'An old war machine, still guarding something.' },
   golem: { name: 'Ridge golem', lvl: 34, hp: 75, att: 30, def: 34, max: 9, spd: 5, aggro: 3, resp: 40, drops: [['credits', 80, 160, 1], ['titanium', 1, 2, .6], ['scrap', 2, 3, .5], ['reactor_cell', 1, 1, .18]], examine: 'A slab of living rock with a titanium heart.' },
+  stinger: { name: 'Vesper stinger', lvl: 62, hp: 140, att: 58, def: 56, max: 16, spd: 4, aggro: 4, resp: 35, drops: [['credits', 200, 380, 1], ['viridium', 1, 1, .45], ['glowfruit', 1, 2, .4], ['reactor_cell', 1, 1, .06]], examine: 'A wasp the size of a dog. With a dog\'s attitude.' },
+  brute: { name: 'Moss brute', lvl: 70, hp: 190, att: 66, def: 64, max: 19, spd: 5, aggro: 3, resp: 40, drops: [['credits', 260, 480, 1], ['brute_meat', 1, 1, .7], ['lumen_silk', 1, 2, .5], ['solarite', 1, 1, .2]], examine: 'Mostly moss. Partly fists.' },
+  shade: { name: 'Jungle shade', lvl: 76, hp: 210, att: 72, def: 70, max: 21, spd: 4, aggro: 4, resp: 40, drops: [['credits', 320, 560, 1], ['solarite', 1, 1, .45], ['reactor_cell', 1, 1, .1]], examine: 'A darkness with eyes, drifting between the trees.' },
+  hydra: { name: 'The Vesper Hydra', boss: true, leash: 9, aoe: [6, 22, 'The Hydra spits a wave of acid across the swamp!'], wake: 'The Vesper Hydra rises from the swamp...', lvl: 88, hp: 3600, att: 84, def: 82, max: 28, spd: 5, aggro: 5, resp: 420, drops: [['credits', 6000, 10000, 1], ['hydra_heart', 1, 1, 1], ['solarite', 4, 6, 1], ['reactor_cell', 2, 3, 1], ['glowfruit_salad', 3, 5, 1]], examine: 'Five heads, one temper.' },
+  seraph: { name: 'Glass seraph', lvl: 84, hp: 260, att: 80, def: 80, max: 24, spd: 4, aggro: 4, resp: 40, drops: [['credits', 450, 800, 1], ['voidsteel', 1, 1, .45], ['starbloom', 1, 1, .4], ['reactor_cell', 1, 1, .1]], examine: 'Wings of glass. A song like breaking windows.' },
+  devourer: { name: 'Void devourer', lvl: 92, hp: 320, att: 88, def: 88, max: 27, spd: 5, aggro: 4, resp: 45, drops: [['credits', 600, 1100, 1], ['starcore', 1, 1, .4], ['reactor_cell', 1, 1, .15]], examine: 'A mouth in the shape of a hole in space.' },
+  sovereign: { name: 'The Zenith Sovereign', boss: true, leash: 9, aoe: [8, 28, 'The Sovereign raises its blade. Starfire rains down!'], wake: 'The Zenith Sovereign takes its throne once more...', lvl: 110, hp: 8000, att: 102, def: 100, max: 34, spd: 5, aggro: 5, resp: 600, drops: [['credits', 20000, 40000, 1], ['starcore', 6, 10, 1], ['reactor_cell', 3, 5, 1], ['starbloom_tea', 3, 5, 1], ['sovereign_crown', 1, 1, .3], ['sovereign_blade', 1, 1, .3]], examine: 'The last ruler of a shattered empire.' },
   rat: { name: 'Scrap rat', lvl: 4, hp: 9, att: 4, def: 3, max: 2, spd: 4, aggro: 0, resp: 15, drops: [['credits', 8, 20, 1], ['scrap', 1, 1, .4], ['aurium', 1, 1, .25]], examine: 'Chews cables for fun.' },
   hound: { name: 'Magma hound', lvl: 38, hp: 80, att: 34, def: 30, max: 10, spd: 4, aggro: 4, resp: 35, drops: [['credits', 90, 180, 1], ['emberite', 1, 1, .45], ['emberroot', 1, 2, .35], ['chitin', 1, 2, .4], ['reactor_cell', 1, 1, .05]], examine: 'Its breath is literally on fire.' },
   wraith: { name: 'Rime wraith', lvl: 50, hp: 110, att: 46, def: 44, max: 13, spd: 5, aggro: 4, resp: 40, drops: [['credits', 140, 260, 1], ['cryonite', 1, 1, .45], ['frostberry', 1, 2, .5], ['reactor_cell', 1, 1, .1]], examine: 'A shape of frost that hates warmth.' },
-  warden: { name: 'The Rift Warden', boss: true, leash: 9, lvl: 62, hp: 1500, att: 56, def: 54, max: 18, spd: 5, aggro: 5, resp: 360, drops: [['credits', 1500, 3000, 1], ['cryonite', 4, 7, 1], ['reactor_cell', 1, 2, 1], ['frostberry_tart', 2, 4, 1], ['warden_edge', 1, 1, .3]], examine: 'An ancient guardian of ice and old machinery.' },
-  queen: { name: 'The Hollow Queen', boss: true, leash: 9, lvl: 45, hp: 650, att: 42, def: 40, max: 14, spd: 5, aggro: 5, resp: 300, drops: [['credits', 400, 800, 1], ['xenite', 2, 4, 1], ['circuit', 3, 5, 1], ['chitin', 4, 6, 1], ['spore_pie', 2, 3, 1], ['reactor_cell', 1, 1, .5], ['queen_carapace', 1, 1, .25]], examine: 'The fungus remembers what it ate. All of it.' },
+  warden: { name: 'The Rift Warden', boss: true, leash: 9, aoe: [4, 16, 'The Rift Warden slams the ground. A wave of frost rolls out!'], wake: 'The Rift Warden wakes at the far end of the Frost Rift...', lvl: 62, hp: 1500, att: 56, def: 54, max: 18, spd: 5, aggro: 5, resp: 360, drops: [['credits', 1500, 3000, 1], ['cryonite', 4, 7, 1], ['reactor_cell', 1, 2, 1], ['frostberry_tart', 2, 4, 1], ['warden_edge', 1, 1, .3]], examine: 'An ancient guardian of ice and old machinery.' },
+  queen: { name: 'The Hollow Queen', boss: true, leash: 9, aoe: [2, 10, 'The Hollow Queen bursts, showering everyone in spores!'], wake: 'The Hollow Queen stirs in the south-west hollows...', lvl: 45, hp: 650, att: 42, def: 40, max: 14, spd: 5, aggro: 5, resp: 300, drops: [['credits', 400, 800, 1], ['xenite', 2, 4, 1], ['circuit', 3, 5, 1], ['chitin', 4, 6, 1], ['spore_pie', 2, 3, 1], ['reactor_cell', 1, 1, .5], ['queen_carapace', 1, 1, .25]], examine: 'The fungus remembers what it ate. All of it.' },
 };
 
 export interface ShopDef { title: string; greeting: string; stock: [ItemId, number][] }
@@ -268,6 +342,8 @@ export const SHOPS: Partial<Record<ObjType, ShopDef>> = {
   rho: { title: 'Gunsmith Rho', greeting: 'Point the shiny end away from me.', stock: [['ferrite_pistol', 110], ['aurium_revolver', 260], ['cobalt_carbine', 850], ['circuit', 65], ['reactor_cell', 1400]] },
   fen: { title: 'Botanist Fen', greeting: 'Everything here was grown with love. And fertiliser.', stock: [['glowcap', 12], ['silkweed', 16], ['spore_pod', 45], ['glowcap_stew', 28], ['crawler_steak', 65], ['spore_pie', 120]] },
   tal: { title: 'Forgemaster Tal', greeting: 'If it melts, I sell it. If it does not, I sell it for more.', stock: [['titan_ingot', 560], ['mesh_liner', 150], ['medgel', 55], ['roast_emberroot', 90], ['reactor_cell', 1300]] },
+  oro: { title: 'Quartermaster Oro', greeting: 'Welcome to Vesper. Everything here wants to eat you, so buy food.', stock: [['viridium_ingot', 1100], ['lumen_thread', 520], ['mesh_liner', 160], ['reactor_cell', 1250], ['glowfruit_salad', 280], ['frostberry_tart', 170]] },
+  quill: { title: 'Archivist Quill', greeting: 'The archives trade in knowledge. And, regrettably, credits.', stock: [['voidsteel_ingot', 2600], ['lumen_thread', 540], ['reactor_cell', 1200], ['starbloom_tea', 520], ['brute_roast', 340]] },
   iska: { title: 'Ranger Iska', greeting: 'Out here, food is armour. Buy plenty.', stock: [['frostberry_tart', 170], ['roast_emberroot', 85], ['medgel', 55], ['spore_pie', 110]] },
 };
 
@@ -277,6 +353,7 @@ export interface QuestDef {
   items?: Record<ItemId, number>;             // handed over at the end
   kills?: Partial<Record<EnemyKind, number>>; // counted while the quest is active
   reward: { credits: number; xp: [SkillId, number][]; items: ItemId[] };
+  unlocks?: 'vesper' | 'zenith';             // finishing it opens a stargate route
   intro: string; nag: string; thanks: string; summary: string;
 }
 export const QUESTS: Record<string, QuestDef> = {
@@ -352,6 +429,73 @@ export const QUESTS: Record<string, QuestDef> = {
     thanks: 'The rift is quiet for the first time in years. This blade was frozen into its chest. It is yours.',
     summary: 'You and your crew shattered the Rift Warden.',
   },
+  // ---------- Vesper ----------
+  vlanding: {
+    name: 'Hostile Landing', giver: 'oro', kills: { stinger: 8 },
+    reward: { credits: 6000, xp: [['attack', 8000], ['strength', 8000], ['ranged', 8000]], items: ['viridium_ingot', 'viridium_ingot', 'viridium_ingot'] },
+    intro: 'Welcome to Vesper. The stingers in the jungle east of here keep swarming the landing. Thin them out: eight should get the message across.',
+    nag: 'Eight stingers. The jungle starts just east of the landing.',
+    thanks: 'Quiet at last. Take some viridium; you will want armour that can keep up.',
+    summary: 'You cleared the stingers from Verdant Landing.',
+  },
+  canopy: {
+    name: 'Under the Canopy', giver: 'oro', items: { lumen_thread: 6, glowfruit_salad: 4 },
+    reward: { credits: 9000, xp: [['tailor', 15000], ['cook', 12000], ['forage', 10000]], items: ['lumen_head'] },
+    intro: 'The crew needs proper suits and proper food. Lumen silk grows in the grove to the south; the brutes there will not like you picking it. Spin six lumen threads, and make four glowfruit salads.',
+    nag: 'Six lumen threads and four glowfruit salads. The grove is south of the landing.',
+    thanks: 'Beautiful work. Here, a hood woven from the same thread.',
+    summary: 'You kitted out the Vesper crew and got a lumen hood.',
+  },
+  solar: {
+    name: 'Stored Sunlight', giver: 'lyss', items: { solarite_core: 5 },
+    reward: { credits: 12000, xp: [['refine', 20000], ['mining', 20000]], items: ['reactor_cell', 'reactor_cell'] },
+    intro: 'The Super Stargate will need enormous power. Solarite stores sunlight; refined into cores, it might be enough. Mine it in the highlands north-east of here, watch for the shades, and bring me five cores.',
+    nag: 'Five solarite cores. The highlands are north-east, past the jungle.',
+    thanks: 'They are humming. Perfect. Take these cells; I have plenty now.',
+    summary: 'You powered Lyss\'s experiments with solarite.',
+  },
+  hydra: {
+    name: 'The Vesper Hydra', giver: 'lyss', requires: ['solar'], kills: { hydra: 1 },
+    reward: { credits: 20000, xp: [['attack', 15000], ['strength', 15000], ['defence', 15000], ['ranged', 15000], ['hull', 8000]], items: ['solarite_body'] },
+    intro: 'The gate needs a living heart to stabilise it. The only one big enough belongs to the Hydra in the south-east swamp. Take your best crew and plenty of food.',
+    nag: 'The Hydra lives in the swamp to the south-east. Its acid hits everyone nearby, so spread out.',
+    thanks: 'The heart is still beating. Incredible. Take this armour, you earned it.',
+    summary: 'You and your crew brought down the Vesper Hydra.',
+  },
+  superstargate: {
+    name: 'The Super Stargate', giver: 'lyss', requires: ['hydra', 'canopy'], unlocks: 'zenith',
+    items: { solarite_core: 8, viridium_ingot: 10, lumen_thread: 10, reactor_cell: 6, hydra_heart: 1 },
+    reward: { credits: 30000, xp: [['fab', 40000], ['refine', 30000], ['tailor', 30000]], items: [] },
+    intro: 'This is it. The Super Stargate on the far eastern plateau can reach Zenith, the edge of known space. To wake it I need eight solarite cores, ten viridium ingots, ten lumen threads, six reactor cells and the Hydra\'s heart.',
+    nag: 'Eight solarite cores, ten viridium ingots, ten lumen threads, six reactor cells and the Hydra\'s heart.',
+    thanks: 'The Super Stargate is awake. Zenith is waiting. Be careful out there.',
+    summary: 'You powered the Super Stargate. Zenith is open.',
+  },
+  // ---------- Zenith ----------
+  shards: {
+    name: 'Broken Glass', giver: 'quill', kills: { seraph: 10 },
+    reward: { credits: 25000, xp: [['attack', 20000], ['strength', 20000], ['ranged', 20000]], items: ['voidsteel_ingot', 'voidsteel_ingot', 'voidsteel_ingot'] },
+    intro: 'The glass seraphs in the voidsteel fields east of the Spire attack anyone who mines there. Break ten of them and the archive will reward you.',
+    nag: 'Ten glass seraphs, in the voidsteel fields east of the Spire.',
+    thanks: 'The archive notes your service. Take some voidsteel.',
+    summary: 'You shattered ten glass seraphs.',
+  },
+  archive: {
+    name: 'The Archive', giver: 'quill', items: { starbloom_tea: 6, voidsteel_ingot: 6 },
+    reward: { credits: 35000, xp: [['cook', 30000], ['refine', 30000], ['forage', 30000]], items: ['reactor_cell', 'reactor_cell', 'reactor_cell'] },
+    intro: 'The archive keepers need supplies: six starbloom teas, and six voidsteel ingots for new shelving. Starbloom only grows in a few places. Look near the fields and the rim.',
+    nag: 'Six starbloom teas and six voidsteel ingots.',
+    thanks: 'The archive will stand another thousand years. Thank you.',
+    summary: 'You resupplied the Zenith archive.',
+  },
+  sovereign: {
+    name: 'The Zenith Sovereign', giver: 'nyx', requires: ['shards'], kills: { sovereign: 1 },
+    reward: { credits: 100000, xp: [['attack', 50000], ['strength', 50000], ['defence', 50000], ['ranged', 50000], ['hull', 30000]], items: ['sovereign_crown'] },
+    intro: 'The Sovereign sits on a throne of plasma at the far end of Zenith. It has outlived its empire by ten thousand years. It will not outlive you. Bring everyone.',
+    nag: 'The Sovereign\'s throne is in the far south-east, ringed with plasma. Spread out when it raises its blade.',
+    thanks: 'It is over. Wear the crown, pilot. You have earned the stars.',
+    summary: 'You defeated the Zenith Sovereign. The stars are yours.',
+  },
   queen: {
     name: 'The Hollow Queen', giver: 'vale', requires: ['lanes'], kills: { queen: 1 },
     reward: { credits: 1500, xp: [['attack', 2000], ['strength', 2000], ['ranged', 2000], ['defence', 3000], ['hull', 1500]], items: ['xenite_shell'] },
@@ -368,6 +512,15 @@ export const QUESTS: Record<string, QuestDef> = {
     thanks: 'Titanium. Finally. Take these reactor cells; you will need them for the top-tier gear.',
     summary: 'You opened Titan Ridge and earned two reactor cells.',
   },
+  stargate: {
+    name: 'The Stargate', giver: 'vale', requires: ['ridge', 'warden', 'flats'], unlocks: 'vesper',
+    items: { titan_ingot: 8, emberite_ingot: 5, cryonite_core: 4, reactor_cell: 4, mesh_liner: 6 },
+    reward: { credits: 10000, xp: [['fab', 20000], ['refine', 20000], ['mining', 10000]], items: [] },
+    intro: 'You have seen the ring on the plateau south-east of the outpost. It is a stargate, and it is dead. Our engineers think it can be woken. We need eight titanium ingots, five emberite ingots, four cryonite cores, four reactor cells and six mesh liners. If it works, it leads to Vesper.',
+    nag: 'Eight titanium ingots, five emberite ingots, four cryonite cores, four reactor cells and six mesh liners.',
+    thanks: 'Listen to that hum. The gate is alive. Vesper is waiting on the other side. Use the gate whenever you are ready.',
+    summary: 'You powered the Stargate. Vesper is open.',
+  },
 };
 export interface QuestState { stage: number; kills: Partial<Record<EnemyKind, number>> }
 /** The quest a giver offers right now: the first one not finished whose requirements are met. */
@@ -381,7 +534,7 @@ export function questFor(giver: ObjType, quests: Record<string, QuestState>): st
 }
 
 // ---- XP ----
-export const MAX_LEVEL = 60;
+export const MAX_LEVEL = 99;
 export const xpFor = (L: number) => Math.floor(25 * Math.pow(L - 1, 2.1));
 export function levelOf(xp: number) { let L = 1; while (L < MAX_LEVEL && xp >= xpFor(L + 1)) L++; return L; }
 /** Defence and Health count for everyone; then the better of melee (Attack + Strength) or Ranged. */
@@ -419,6 +572,8 @@ export interface PlayerSave {
   quests: Record<string, QuestState>;
   friends: string[];
   pads: string[];
+  world: 'kessra' | 'vesper' | 'zenith';
+  gates: string[];
   style: Style;
   pos: [number, number];
   hp: number;
@@ -430,6 +585,6 @@ export function freshSave(): PlayerSave {
     xp: { attack: 0, strength: 0, defence: 0, ranged: 0, hull: xpFor(10), mining: 0, salvage: 0, forage: 0, refine: 0, fab: 0, tailor: 0, cook: 0 },
     inv: ['ration', 'ration', 'ration', ...Array(INV_SIZE - 3).fill(null)], bank: {},
     eq: { weapon: null, head: null, body: null, legs: null, hands: null, feet: null },
-    credits: 25, quests: {}, friends: [], pads: ['outpost'], style: 'attack', pos: [...START], hp: 10,
+    credits: 25, quests: {}, friends: [], pads: ['outpost'], world: 'kessra', gates: [], style: 'attack', pos: [...START], hp: 10,
   };
 }

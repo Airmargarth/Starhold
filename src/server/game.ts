@@ -5,7 +5,7 @@ import {
   CRAFT, ENEMY, EQUIP_SLOTS, INV_SIZE, ITEMS, accuracy, maxHit, OBJ, QUESTS, SHOPS, SKILL_NAME, STATION_SKILL, START, armourTotal, burnChance, combatLevel, isItem, levelOf, questFor,
   type EnemyKind, type EquipSlot, type ItemId, type ObjType, type PlayerSave, type QuestState, type SkillId, type Station, type UiKind,
 } from '../shared/data.ts';
-import { DIRS, PAD_NAMES, World, cheb, los, type PadId, type WorldObj } from '../shared/world.ts';
+import { DIRS, PAD_NAMES, WORLDS, WORLD_ORDER, World, cheb, los, type PadId, type WorldId, type WorldObj } from '../shared/world.ts';
 import type { C2S, EnemyView, GroundView, PlayerView, S2C, Splat, TradeView } from '../shared/protocol.ts';
 import { accountName, store } from './store.ts';
 
@@ -40,18 +40,30 @@ export class Player {
   quest(id: string): QuestState { return this.save.quests[id] ||= { stage: 0, kills: {} }; }
 }
 
+/** What a single world's Game needs from the rest of the universe: everyone online, and moving between worlds. */
+export interface Hub {
+  all(): Iterable<Player>;
+  broadcastAll(m: S2C): void;
+  sendOnline(): void;
+  transfer(p: Player, to: WorldId): void;
+}
+let nextPlayer = 1; // ids are unique across all worlds
+
 export class Game {
-  world = new World();
+  world: World;
+  hub: Hub;
   players = new Map<number, Player>();
   enemies: Enemy[];
   depleted = new Map<number, number>(); // object id -> respawn tick
   ground: Ground[] = [];
   splats: Splat[] = [];
   tk = 0;
-  private nextPlayer = 1;
   private nextGround = 1;
 
-  constructor() {
+  constructor(worldId: WorldId = 'kessra', hub?: Hub) {
+    this.world = new World(worldId);
+    // on its own (as in the tests) a Game is its own little universe
+    this.hub = hub ?? { all: () => this.players.values(), broadcastAll: m => this.broadcast(m), sendOnline: () => this.broadcast({ t: 'online', names: [...this.players.values()].map(p => p.name) }), transfer: () => {} };
     this.enemies = this.world.spawns.map(s => ({ id: s.id, kind: s.kind, x: s.x, y: s.y, hx: s.x, hy: s.y, hp: ENEMY[s.kind].hp, cd: 0, dead: false, resp: 0, target: null, face: 1, swing: false, dmg: new Map(), hits: 0 }));
   }
 
@@ -61,14 +73,34 @@ export class Game {
       this.send(p, { t: 'kicked', reason: 'You logged in from another window or device.' });
       this.leave(p); p.ws.close();
     }
-    if (!this.world.walkable(save.pos[0], save.pos[1])) save.pos = [...START];
+    save.world = this.world.id;
+    if (!this.world.walkable(save.pos[0], save.pos[1])) save.pos = this.respawnPoint();
     save.hp = Math.max(1, Math.min(levelOf(save.xp.hull), save.hp | 0));
-    const p = new Player(this.nextPlayer++, name, save, ws);
+    const p = new Player(nextPlayer++, name, save, ws);
     this.players.set(p.id, p);
     this.send(p, { t: 'welcome', id: p.id, name, save: p.save, token, version: VERSION });
-    this.broadcast({ t: 'msg', text: `${name} has landed at Haven Outpost.`, c: 'g' });
-    this.sendOnline();
+    this.hub.broadcastAll({ t: 'msg', text: `${name} has landed on ${WORLDS[this.world.id].name}.`, c: 'g' });
+    this.hub.sendOnline();
     return p;
+  }
+  /** Where pilots appear after being knocked out, or if their saved spot is no longer walkable. */
+  respawnPoint(): [number, number] {
+    if (this.world.id === 'kessra') return [...START];
+    const pad = this.world.pads[0]; return pad ? this.world.spotNear(pad.obj) : [...START];
+  }
+  /** Take a pilot out of this world quietly, to send them through a stargate. */
+  release(p: Player) {
+    this.cancelTrade(p, `${p.name} stepped through the stargate.`);
+    this.players.delete(p.id);
+    for (const e of this.enemies) if (e.target === p.id) e.target = null;
+  }
+  /** Receive a pilot from another world, next to this world's stargate. */
+  receive(p: Player) {
+    p.save.world = this.world.id; p.path = []; p.action = null; p.anim = null; p.ui = null; p.uiQuest = null; p.cd = 0;
+    [p.x, p.y] = this.world.gate ? this.world.spotNear(this.world.gate) : this.respawnPoint();
+    this.players.set(p.id, p);
+    this.send(p, { t: 'world', id: this.world.id, save: p.save });
+    this.msg(p, `You step through the stargate and arrive on ${WORLDS[this.world.id].name}.`, 'y');
   }
   leave(p: Player) {
     if (!this.players.has(p.id)) return;
@@ -76,8 +108,8 @@ export class Game {
     this.persist(p);
     this.players.delete(p.id);
     for (const e of this.enemies) if (e.target === p.id) e.target = null;
-    this.broadcast({ t: 'msg', text: `${p.name} has left.` });
-    this.sendOnline();
+    this.hub.broadcastAll({ t: 'msg', text: `${p.name} has left.` });
+    this.hub.sendOnline();
   }
   persist(p: Player) { p.save.pos = [p.x, p.y]; store(p.name, p.save); }
   persistAll() { for (const p of this.players.values()) this.persist(p); }
@@ -85,8 +117,8 @@ export class Game {
   send(p: Player, m: S2C) { if (p.ws.readyState === WebSocket.OPEN) p.ws.send(JSON.stringify(m)); }
   broadcast(m: S2C) { const s = JSON.stringify(m); for (const p of this.players.values()) if (p.ws.readyState === WebSocket.OPEN) p.ws.send(s); }
   msg(p: Player, text: string, c?: 'g' | 'w' | 'y') { this.send(p, { t: 'msg', text, c }); }
-  sendOnline() { this.broadcast({ t: 'online', names: [...this.players.values()].map(p => p.name) }); }
-  private byName(name: string) { const n = name.toLowerCase(); for (const p of this.players.values()) if (p.name.toLowerCase() === n) return p; return undefined; }
+  sendOnline() { this.hub.sendOnline(); }
+  private byName(name: string) { const n = name.toLowerCase(); for (const p of this.hub.all()) if (p.name.toLowerCase() === n) return p; return undefined; }
 
   // ---------- input ----------
   handle(p: Player, m: C2S) {
@@ -95,6 +127,7 @@ export class Game {
       case 'walk': if (int(m.x, 0, 999) && int(m.y, 0, 999)) this.walk(p, m.x, m.y); break;
       case 'obj': if (int(m.id, 0, this.world.objs.length - 1)) this.useObj(p, this.world.objs[m.id], !!m.alt); break;
       case 'travel': if (p.ui === 'pads' && typeof m.to === 'string') this.travel(p, m.to as PadId); break;
+      case 'gate': if (p.ui === 'gate' && WORLD_ORDER.includes(m.to as WorldId)) this.useGate(p, m.to as WorldId); break;
       case 'attack': { const e = this.enemies.find(e => e.id === m.id && !e.dead); if (e) this.attack(p, e); break; }
       case 'take': { const g = this.ground.find(g => g.id === m.id); if (g) this.take(p, g); break; }
       case 'item': if (int(m.slot, 0, INV_SIZE - 1)) this.itemOp(p, m.slot, m.op); break;
@@ -263,6 +296,15 @@ export class Game {
     p.anim = skill; p.animAt = a.obj.id; p.face = Math.sign(a.obj.x - p.x) || p.face;
   }
 
+  // ---------- stargates ----------
+  private useGate(p: Player, to: WorldId) {
+    if (to === this.world.id) return;
+    if (to !== 'kessra' && !p.save.gates.includes(to)) return this.msg(p, 'That route is not powered yet.', 'w');
+    if (p.trade) return;
+    this.setUi(p, null);
+    this.hub.transfer(p, to);
+  }
+
   // ---------- transit pads ----------
   private openPads(p: Player, o: WorldObj) {
     const pad = this.world.pads.find(x => x.obj === o); if (!pad) return;
@@ -303,7 +345,8 @@ export class Game {
       for (const [s, x] of d.reward.xp) this.gainXp(p, s, x);
       for (const it of d.reward.items) this.giveOrBank(p, it);
       this.msg(p, `Quest complete: ${d.name}! You receive ${d.reward.credits} credits${d.reward.items.length ? ' and ' + d.reward.items.map(i => ITEMS[i].name.toLowerCase()).join(', ') : ''}.`, 'y');
-      this.broadcast({ t: 'msg', text: `${p.name} has completed ${d.name}!`, c: 'y' });
+      this.hub.broadcastAll({ t: 'msg', text: `${p.name} has completed ${d.name}!`, c: 'y' });
+      if (d.unlocks && !p.save.gates.includes(d.unlocks)) { p.save.gates.push(d.unlocks); this.msg(p, `The way to ${WORLDS[d.unlocks].name} is open. Use a stargate to travel there.`, 'y'); this.hub.broadcastAll({ t: 'msg', text: `${p.name} has opened the stargate to ${WORLDS[d.unlocks].name}!`, c: 'y' }); }
       p.dirty = true;
       this.send(p, { t: 'ui', kind: 'quest', q: id }); // redraw with the "done" text
     }
@@ -314,7 +357,7 @@ export class Game {
   private spam(p: Player) { const now = Date.now(); if (now - p.lastChat < 700) return true; p.lastChat = now; return false; }
   private chat(p: Player, text: unknown) {
     const t = this.clean(text); if (!t || this.spam(p)) return;
-    this.broadcast({ t: 'chat', id: p.id, name: p.name, text: t });
+    this.hub.broadcastAll({ t: 'chat', id: p.id, name: p.name, text: t });
   }
   private pm(p: Player, to: unknown, text: unknown) {
     const t = this.clean(text); if (!t || typeof to !== 'string' || this.spam(p)) return;
@@ -432,7 +475,7 @@ export class Game {
       if (s === 'hull') p.save.hp += L - before;
       this.send(p, { t: 'lvl', skill: s, level: L, note: unlockText(s, L) });
       this.msg(p, `Level up! Your ${SKILL_NAME[s]} level is now ${L}.`, 'g');
-      if (L % 10 === 0) this.broadcast({ t: 'msg', text: `${p.name} just reached ${SKILL_NAME[s]} level ${L}!`, c: 'y' });
+      if (L % 10 === 0 || L === 99) this.hub.broadcastAll({ t: 'msg', text: `${p.name} just reached ${SKILL_NAME[s]} level ${L}!`, c: 'y' });
     }
   }
 
@@ -496,6 +539,7 @@ export class Game {
       if (ui) {
         p.action = null;
         if (ui === 'pads') this.openPads(p, o);
+        else if (ui === 'gate') this.setUi(p, 'gate', this.world.id);
         else if (ui === 'shop') this.setUi(p, 'shop', o.type);
         else if (ui === 'med') {
           if (p.save.hp >= p.maxHp) this.msg(p, 'The med pod scans you. No damage found.');
@@ -568,7 +612,7 @@ export class Game {
         this.msg(p, `${d.name}: ${q.kills[e.kind]}/${need} ${E.name.replace(/^The /, '').toLowerCase()} destroyed.`, 'g');
       }
     }
-    if (E.boss) this.broadcast({ t: 'msg', text: `${crew.join(', ')} destroyed ${E.name}! The loot goes to ${this.players.get(top)?.name ?? killer.name}.`, c: 'y' });
+    if (E.boss) this.hub.broadcastAll({ t: 'msg', text: `${crew.join(', ')} destroyed ${E.name}! The loot goes to ${this.players.get(top)?.name ?? killer.name}.`, c: 'y' });
     e.dmg.clear(); e.hits = 0;
   }
 
@@ -584,7 +628,7 @@ export class Game {
       if (e.dead) {
         if (this.tk >= e.resp && !this.occupied(e.hx, e.hy)) {
           e.dead = false; e.hp = E.hp; e.x = e.hx; e.y = e.hy; e.target = null;
-          if (E.boss) this.broadcast({ t: 'msg', text: e.kind === 'warden' ? 'The Rift Warden wakes in the far end of the Frost Rift...' : `${E.name} stirs in the south-west hollows...`, c: 'w' });
+          if (E.boss && E.wake) this.broadcast({ t: 'msg', text: E.wake, c: 'w' });
         }
         continue;
       }
@@ -626,12 +670,10 @@ export class Game {
   private enemyHit(e: Enemy, p: Player) {
     const E = ENEMY[e.kind];
     e.swing = true; e.hits++;
-    // the Hollow Queen's every third attack is a spore burst that hits everyone close by
-    if (E.boss && e.hits % 3 === 0) {
-      for (const q of [...this.players.values()].filter(q => cheb(q.x, q.y, e.x, e.y) <= 2)) {
-        this.msg(q, e.kind === 'warden' ? 'The Rift Warden slams the ground. A wave of frost rolls out!' : 'The Hollow Queen bursts, showering everyone in spores!', 'w');
-        this.damage(q, e, (e.kind === 'warden' ? 4 : 2) + Math.floor(Math.random() * (e.kind === 'warden' ? 13 : 9)));
-      }
+    // a boss's every third attack hits everyone close by
+    if (E.aoe && e.hits % 3 === 0) {
+      const [lo, hi, text] = E.aoe;
+      for (const q of [...this.players.values()].filter(q => cheb(q.x, q.y, e.x, e.y) <= 2)) { this.msg(q, text, 'w'); this.damage(q, e, lo + Math.floor(Math.random() * (hi - lo + 1))); }
       return;
     }
     const hit = Math.random() < hitChance((E.att + 8) * 64, (p.lvl('defence') + 8) * (64 + armourTotal(p.save.eq)));
@@ -644,9 +686,9 @@ export class Game {
     if (p.save.hp <= 0) this.die(p);
   }
   private die(p: Player) {
-    this.msg(p, 'Your suit beacon fires and pulls you back to Haven Outpost.', 'w');
+    this.msg(p, this.world.id === 'kessra' ? 'Your suit beacon fires and pulls you back to Haven Outpost.' : 'Your suit beacon fires and pulls you back to base.', 'w');
     this.broadcast({ t: 'msg', text: `${p.name} was knocked out and beamed home.` });
-    p.save.hp = p.maxHp; [p.x, p.y] = START; p.path = []; this.stop(p);
+    p.save.hp = p.maxHp; [p.x, p.y] = this.respawnPoint(); p.path = []; this.stop(p);
     for (const e of this.enemies) if (e.target === p.id) e.target = null;
   }
 
@@ -679,4 +721,33 @@ function unlockText(s: SkillId, L: number) {
   }
   for (const it of Object.values(ITEMS)) if (it.req && it.req[0] === s && it.req[1] === L && L > 1) return `You can now equip ${it.name.toLowerCase()}.`;
   return 'Keep going.';
+}
+
+/** All three worlds on one server. Players live in exactly one world at a time; chat and friends span them all. */
+export class Universe implements Hub {
+  games: Record<WorldId, Game>;
+  constructor() {
+    this.games = { kessra: new Game('kessra', this), vesper: new Game('vesper', this), zenith: new Game('zenith', this) };
+  }
+  *all() { for (const g of Object.values(this.games)) yield* g.players.values(); }
+  gameOf(p: Player) { return this.games[p.save.world] ?? this.games.kessra; }
+  broadcastAll(m: S2C) { const s = JSON.stringify(m); for (const p of this.all()) if (p.ws.readyState === WebSocket.OPEN) p.ws.send(s); }
+  sendOnline() { this.broadcastAll({ t: 'online', names: [...this.all()].map(p => p.name) }); }
+  join(ws: WebSocket, name: string, save: PlayerSave, token = '') {
+    for (const g of Object.values(this.games)) for (const p of g.players.values()) if (p.name.toLowerCase() === name.toLowerCase()) {
+      g.send(p, { t: 'kicked', reason: 'You logged in from another window or device.' });
+      g.leave(p); p.ws.close();
+    }
+    const world = WORLD_ORDER.includes(save.world) ? save.world : 'kessra';
+    return this.games[world].join(ws, name, save, token);
+  }
+  leave(p: Player) { this.gameOf(p).leave(p); }
+  handle(p: Player, m: C2S) { this.gameOf(p).handle(p, m); }
+  transfer(p: Player, to: WorldId) {
+    const from = this.gameOf(p); from.release(p);
+    this.games[to].receive(p);
+  }
+  tick() { for (const g of Object.values(this.games)) g.tick(); }
+  persistAll() { for (const g of Object.values(this.games)) g.persistAll(); }
+  get tk() { return this.games.kessra.tk; }
 }

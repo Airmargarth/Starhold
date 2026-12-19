@@ -10,6 +10,7 @@ export type C2S =
   | { t: 'walk'; x: number; y: number }
   | { t: 'obj'; id: number; alt?: boolean }
   | { t: 'travel'; to: string }
+  | { t: 'gate'; to: string }
   | { t: 'attack'; id: number }
   | { t: 'take'; id: number }
   | { t: 'item'; slot: number; op: ItemOp }
@@ -57,4 +58,5 @@ export type S2C =
   | { t: 'xp'; skill: SkillId; amt: number }
   | { t: 'lvl'; skill: SkillId; level: number; note: string }
   | { t: 'online'; names: string[] }
-  | { t: 'kicked'; reason: string };
+  | { t: 'kicked'; reason: string }
+  | { t: 'world'; id: 'kessra' | 'vesper' | 'zenith'; save: PlayerSave };

@@ -135,3 +135,5 @@ header p{margin:0;color:var(--dim);font-size:14px}
 #hud2 #clock{font:600 13px 'Chakra Petch',sans-serif;color:var(--dim);background:#1a1525cc;border:1px solid var(--edge);border-radius:8px;padding:6px 10px}
 #hud2 button{min-height:34px;padding:0 10px;border-radius:8px;border:1px solid var(--edge);background:#1a1525cc;font-size:12.5px;color:var(--dim)}
 #hud2 button.on{color:var(--tech);border-color:var(--tech)}
+.qw{font-size:13px!important;color:var(--accent);margin:12px 0 2px;text-transform:none}
+#mini{aspect-ratio:auto}

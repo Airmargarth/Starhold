@@ -5,7 +5,7 @@ import { extname, join, normalize, sep } from 'node:path';
 import { WebSocketServer, WebSocket } from 'ws';
 import { TICK_MS } from '../shared/world.ts';
 import type { C2S } from '../shared/protocol.ts';
-import { Game, type Player } from './game.ts';
+import { Universe, type Player } from './game.ts';
 import { flushStore, issueToken, loadStore, login, loginToken, register, revokeToken } from './store.ts';
 
 const PORT = Number(process.env.PORT) || 2567;
@@ -13,7 +13,7 @@ const DIST = join(process.cwd(), 'dist');
 const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json', '.woff2': 'font/woff2' };
 
 loadStore();
-const game = new Game();
+const game = new Universe();
 
 const http = createServer(async (req, res) => {
   try {

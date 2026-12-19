@@ -13,6 +13,18 @@ A sci-fi, tick-based multiplayer RPG that runs in the browser. It's built for a 
 - **Eleven quests**, including two group bosses: the Hollow Queen and the Rift Warden.
 - **Playing together:** chat, whispers (`/w name: message`, `/r message`), a friends list with online status, and two-step player trading for items and credits.
 
+## Worlds
+
+Starhold has three worlds, all hosted by one server. Chat, whispers and the friends list work across all of them.
+
+| World | Levels | How to get there |
+|---|---|---|
+| Kessra | 1–60 | Where every pilot starts. |
+| Vesper | 60–80 | Finish Commander Vale's last quest, **The Stargate**, then use the stargate north-west of the Outpost. |
+| Zenith | 80–99 | Finish Lyss's last quest on Vesper, **The Super Stargate**, then use the supergate at the far east of Vesper. |
+
+Each world has its own transit pads, vendor, locker and crafting stations. Vesper's boss is the Hydra; Zenith's is the Sovereign. Skills now go up to level 99.
+
 ## What you need
 
 - [Node.js](https://nodejs.org) 20.19 or newer (the LTS version is fine)
@@ -67,7 +79,8 @@ npx tsx scripts/social-test.ts # with the server running: two bots test friends,
 npx tsx scripts/craft-test.ts  # with the server running: refining, fabricating, equipping, old-save migration
 npx tsx scripts/boss-sim.ts    # offline: a three-pilot crew fights the Hollow Queen
 npx tsx scripts/ranged-sim.ts  # offline: Strength, guns, line of sight, save migration
-npx tsx scripts/expansion-sim.ts # offline: vendors, transit pads, new quests, the Rift Warden
+npx tsx scripts/expansion-sim.ts
+npx tsx scripts/worlds-sim.ts # offline: vendors, transit pads, new quests, the Rift Warden
 ```
 
 ## How it's built

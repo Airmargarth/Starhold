@@ -4,18 +4,27 @@ import {
   CRAFT, ENEMY, EQUIP_SLOTS, INV_SIZE, ITEMS, accuracy, isRanged, maxHit, reqText, type Style, MAX_LEVEL, OBJ, QUESTS, SHOPS, SKILLS, SKILL_NAME, SLOT_NAME, STATION_SKILL, armourTotal, burnChance, combatLevel, levelOf, xpFor,
   type EquipSlot, type ItemId, type PlayerSave, type Station, type UiKind,
 } from '../shared/data.ts';
-import { TICK_MS, W, World, los } from '../shared/world.ts';
+import { TICK_MS, W, WORLDS, WORLD_ORDER, World, los, type WorldId } from '../shared/world.ts';
 import type { C2S, GroundView, ItemOp, S2C, TradeView } from '../shared/protocol.ts';
 import { ICON } from './icons.ts';
 import { fx, updateParticles, nightness, timeLabel } from './fx.ts';
 import { audioSettings, initAudio, setMood, setMusic, setSfx, sfx } from './audio.ts';
-import { CRATER, FUNGAL, H, PAD_NAMES, type PadId } from '../shared/world.ts';
-import { camFor, drawMini, getRot, hitBoxes, northAngle, render, screenToTile, setRot, type RBolt, type REnemy, type RPlayer, type RSplat, type Scene } from './render.ts';
+import { CRATER, FUNGAL, H, PAD_NAMES, PAD_WORLD, type PadId } from '../shared/world.ts';
+import { camFor, drawMini, resetMini, getRot, hitBoxes, northAngle, render, screenToTile, setRot, type RBolt, type REnemy, type RPlayer, type RSplat, type Scene } from './render.ts';
 
 const $ = <E extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as E;
 const cv = $<HTMLCanvasElement>('c'), ctx = cv.getContext('2d')!, view = $('view'), logEl = $('log');
 const mini = $<HTMLCanvasElement>('mini'), mctx = mini.getContext('2d')!;
-const world = new World();
+let world = new World('kessra');
+const worldCache: Partial<Record<WorldId, World>> = { kessra: world };
+/** Switch the map we draw and predict on. Worlds are built once and kept. */
+function enterWorld(id: WorldId) {
+  if (world.id === id) return;
+  world = worldCache[id] ??= new World(id);
+  players.clear(); enemies.clear(); ground = []; dep = new Set(); pred = null; resetMini();
+  const e = $('lvl'); e.textContent = WORLDS[id].name; const sm = document.createElement('small'); sm.textContent = WORLDS[id].blurb; e.append(sm); e.classList.add('on'); clearTimeout(lvlTimer); lvlTimer = window.setTimeout(() => e.classList.remove('on'), 3500);
+  renderQuest();
+}
 
 // ---------- client-side view of the game ----------
 interface Lerp { fx: number; fy: number; tx: number; ty: number; t0: number }
@@ -83,7 +92,7 @@ function onMessage(m: S2C) {
     case 'welcome':
       if (serverVersion && serverVersion !== m.version) { location.reload(); return; } // a new version was deployed
       serverVersion = m.version; saveToken({ name: m.name, token: m.token }); $('conn').style.display = 'none'; retries = 0;
-      myId = m.id; myName = m.name; save = m.save; pred = null; players.clear(); enemies.clear(); ui = null; trade = null;
+      enterWorld(m.save.world); myId = m.id; myName = m.name; save = m.save; pred = null; players.clear(); enemies.clear(); ui = null; trade = null;
       $('login').style.display = 'none';
       try { localStorage.setItem('starhold-name', m.name); } catch { /* private mode */ }
       if (everIn) { msg('Reconnected.', 'g'); renderAll(); break; }
@@ -115,6 +124,7 @@ function onMessage(m: S2C) {
     case 'xp': { const n = document.createElement('div'); n.className = 'xp'; n.textContent = `+${m.amt} ${SKILL_NAME[m.skill]}`; $('drops').append(n); setTimeout(() => n.remove(), 1700); break; }
     case 'lvl': { sfx.level(); const mm = me(); if (mm) fx.ring(mm.px, mm.py, '#ffd25a'); const e = $('lvl'); e.textContent = `${SKILL_NAME[m.skill]} level ${m.level}`; const s = document.createElement('small'); s.textContent = m.note; e.append(s); e.classList.add('on'); clearTimeout(lvlTimer); lvlTimer = window.setTimeout(() => e.classList.remove('on'), 2600); break; }
     case 'kicked': kickedFor = m.reason; break;
+    case 'world': save = m.save; ui = null; trade = null; win.style.display = 'none'; enterWorld(m.id); flash = performance.now(); sfx.level(); renderAll(); break;
     case 'online': online = m.names; $('online').textContent = `${m.names.length} online: ${m.names.join(', ')}`; renderFriends(); break;
   }
 }
@@ -160,9 +170,9 @@ function onTick(m: Extract<S2C, { t: 'tick' }>) {
     const o = world.objs[p.animAt]; if (!o) continue;
     const mine = p.id === myId;
     switch (p.anim) {
-      case 'mining': fx.sparks(o.x, o.y, ({ cobalt: '#9cc0ff', xenite: '#6ff0c8', titanium: '#eef2ff', aurium: '#ffe08a', iridium: '#d8ccff', emberite: '#ff7a3a', cryonite: '#dff6ff' } as Record<string, string>)[o.type] ?? '#ffb35a', 5); if (mine) sfx.mine(); break;
+      case 'mining': fx.sparks(o.x, o.y, ({ viridium: '#7dffb0', solarite: '#ffd25a', voidsteel: '#b8a8ff', starcore: '#ff9ad8', cobalt: '#9cc0ff', xenite: '#6ff0c8', titanium: '#eef2ff', aurium: '#ffe08a', iridium: '#d8ccff', emberite: '#ff7a3a', cryonite: '#dff6ff' } as Record<string, string>)[o.type] ?? '#ffb35a', 5); if (mine) sfx.mine(); break;
       case 'salvage': fx.sparks(o.x, o.y, Math.random() < .5 ? '#ff6b4a' : '#9cc0ff', 6); if (mine) sfx.salvage(); break;
-      case 'forage': fx.motes(o.x, o.y, ({ sporepod: '#c89aff', silkweed: '#f4ead0', emberroot: '#ff8f3a', frostberry: '#dff6ff' } as Record<string, string>)[o.type] ?? '#5fd4c4', 3); if (mine) sfx.forage(); break;
+      case 'forage': fx.motes(o.x, o.y, ({ lumen: '#a8fff0', glowfruit: '#7dffb0', starbloom: '#ff9ad8', sporepod: '#c89aff', silkweed: '#f4ead0', emberroot: '#ff8f3a', frostberry: '#dff6ff' } as Record<string, string>)[o.type] ?? '#5fd4c4', 3); if (mine) sfx.forage(); break;
       case 'cook': fx.steam(o.x, o.y, 2); if (mine) sfx.cook(); break;
       case 'refine': fx.sparks(o.x, o.y, '#ff8f3a', 4, 24); fx.steam(o.x, o.y, 1); if (mine) sfx.refine(); break;
       default: fx.sparks(o.x, o.y, '#ffd25a', 3, 18); if (mine) sfx.craft();
@@ -216,8 +226,8 @@ function frame(now: number) {
   updateParticles(dt);
   // how dark it is: the time of day, plus extra gloom in the caverns and the Queen's hollow
   const mp = me(), tile = mp ? world.tile(Math.round(mp.px), Math.round(mp.py)) : 0;
-  const cavern = tile === FUNGAL || (tile === CRATER && mp && Math.hypot(mp.px - 11, mp.py - 51) < 7) ? .32 : 0;
-  const target = Math.min(.85, .06 + .58 * nightness() + cavern);
+  const cavern = world.id === 'kessra' && (tile === FUNGAL || (tile === CRATER && mp && Math.hypot(mp.px - 11, mp.py - 51) < 7)) ? .32 : world.id === 'vesper' && tile === FUNGAL ? .2 : 0;
+  const target = Math.min(.88, (world.id === 'zenith' ? .3 : world.id === 'vesper' ? .14 : .06) + .58 * nightness() + cavern);
   dark += (target - dark) * Math.min(1, dt * 1.5);
   setMood(target > .4 ? 1 : 0);
   if (mp && cavern && Math.random() < dt * 8) fx.spore(mp.px + (Math.random() - .5) * 14, mp.py + (Math.random() - .5) * 14);
@@ -225,7 +235,7 @@ function frame(now: number) {
   const m = me(), cw = view.clientWidth / zoom, ch = view.clientHeight / zoom;
   const cam = m ? camFor(m.px, m.py, cw, ch) : camFor(14, 30, cw, ch); camX = cam.x; camY = cam.y;
   ctx.save(); ctx.scale(zoom, zoom);
-  render(ctx, { world, camX, camY, players: [...players.values()], enemies: [...enemies.values()], ground, dep, hover, marker, splats, bolts, flash, dark }, cw, ch, now / 1000);
+  render(ctx, { world, camX, camY, players: [...players.values()], enemies: [...enemies.values()], ground, dep, hover, marker, splats, bolts, flash, dark, gateLit: world.id !== 'kessra' || !!save?.gates.length, superLit: !!save?.gates.includes('zenith') }, cw, ch, now / 1000);
   ctx.restore();
   if (marker && now - marker.t > 700) marker = null;
   requestAnimationFrame(frame);
@@ -429,12 +439,15 @@ function questSteps(id: string) {
 function renderQuest() {
   if (!save) return;
   const giverName = (id: string) => OBJ[QUESTS[id].giver].name;
-  $('quest').innerHTML = Object.keys(QUESTS).map(id => {
+  const GIVER_WORLD: Record<string, WorldId> = { oro: 'vesper', lyss: 'vesper', quill: 'zenith', nyx: 'zenith' };
+  const qworld = (id: string) => GIVER_WORLD[QUESTS[id].giver] ?? 'kessra';
+  const order = [world.id, ...WORLD_ORDER.filter(w => w !== world.id)];
+  $('quest').innerHTML = order.map(wid => `<h3 class="qw">${esc(WORLDS[wid].name)}</h3>` + Object.keys(QUESTS).filter(id => qworld(id) === wid).map(id => {
     const d = QUESTS[id], st = save!.quests[id]?.stage ?? 0;
     const locked = (d.requires || []).some(r => (save!.quests[r]?.stage ?? 0) < 2);
     const body = st === 0 ? `<p class="cap">${locked ? 'Finish ' + d.requires!.map(r => QUESTS[r].name).join(', ') + ' first.' : `Talk to ${giverName(id)} ${OBJ[QUESTS[id].giver].where ?? ''}.`}</p>` : st === 1 ? questSteps(id) : `<p class="cap done">Complete. ${esc(d.summary)}</p>`;
     return `<div class="q"><h3>${esc(d.name)}${st === 2 ? ' ✓' : ''}</h3>${body}</div>`;
-  }).join('') + `<h3 style="margin-top:14px">How to play</h3><ul><li>Click the ground to walk. Click rocks, wrecks, patches, people or enemies to use them.</li><li>Right-click (or long-press) for every option, including trading with other players.</li><li>Press Enter to chat. Type /w name: message to whisper, /r to reply.</li><li>Shortcuts: I cargo, K skills, G gear, Q quests, F friends, E eat, + and − (or the mouse wheel) to zoom, ← and → to rotate the camera, Esc to close. Click the compass to face north again.</li><li>Ferrite is east, drone wrecks south, glowcaps just north of the outpost.</li><li>Refine ore into ingots at the refinery, then fabricate armour and weapons. Spin silkweed at the loom for suits.</li><li>There are six gear slots: weapon, head, body, legs, hands and feet. Weapons need Attack (melee) or Ranged (guns); armour needs Defence.</li><li>Guns shoot from a distance. Walls block shots. Fabricate a scrap pistol to start training Ranged.</li><li>Cook at the galley stove. Higher Cooking means less burnt food.</li><li>Crawlers live south-east, stalkers in the north-west caverns, sentinels far north-east.</li><li>The Hollow Queen waits south-west. Bring a crew.</li><li>Titanium is on Titan Ridge, east of the crawler craters, guarded by golems.</li><li>South of the wreck field is the Scrapyard Bazaar: three vendors, an aurium quarry and a transit pad. Further out are the Iridium Shelf, the Ember Flats and the Frost Rift.</li><li>Transit pads link Haven Outpost, the Bazaar and the two camps. Use each pad once to link it.</li></ul>`;
+  }).join('')).join('') + `<h3 style="margin-top:14px">How to play</h3><ul><li>Click the ground to walk. Click rocks, wrecks, patches, people or enemies to use them.</li><li>Right-click (or long-press) for every option, including trading with other players.</li><li>Press Enter to chat. Type /w name: message to whisper, /r to reply.</li><li>Shortcuts: I cargo, K skills, G gear, Q quests, F friends, E eat, + and − (or the mouse wheel) to zoom, ← and → to rotate the camera, Esc to close. Click the compass to face north again.</li><li>Ferrite is east, drone wrecks south, glowcaps just north of the outpost.</li><li>Refine ore into ingots at the refinery, then fabricate armour and weapons. Spin silkweed at the loom for suits.</li><li>There are six gear slots: weapon, head, body, legs, hands and feet. Weapons need Attack (melee) or Ranged (guns); armour needs Defence.</li><li>Guns shoot from a distance. Walls block shots. Fabricate a scrap pistol to start training Ranged.</li><li>Cook at the galley stove. Higher Cooking means less burnt food.</li><li>Crawlers live south-east, stalkers in the north-west caverns, sentinels far north-east.</li><li>The Hollow Queen waits south-west. Bring a crew.</li><li>Titanium is on Titan Ridge, east of the crawler craters, guarded by golems.</li><li>South of the wreck field is the Scrapyard Bazaar: three vendors, an aurium quarry and a transit pad. Further out are the Iridium Shelf, the Ember Flats and the Frost Rift.</li><li>Transit pads link Haven Outpost, the Bazaar and the two camps. Use each pad once to link it.</li><li>The stargate south-east of the outpost leads to Vesper (mid game) once Commander Vale's final quest powers it. On Vesper, the Super Stargate leads to Zenith (late game).</li></ul>`;
 }
 function renderFriends() {
   if (!save) return; const el = $('friends');
@@ -485,8 +498,13 @@ function drawWin() {
     const shop = SHOPS[(uiQuest || 'trader') as keyof typeof SHOPS] ?? SHOPS.trader!;
     h = `<h2>${esc(shop.title)}</h2><p class="say">"${esc(shop.greeting)}"</p>${shop.stock.map(([id, p]) => `<div class="row"><img src="${ICON[id].u}" alt=""><div class="t">${esc(name(id))}<small>${esc(ITEMS[id].examine)}${ITEMS[id].req ? ' ' + esc(reqText(id)) + '.' : ''}</small></div><button class="btn ${save!.credits < p ? 'off' : ''}" data-b="${id}">${p.toLocaleString()} cr</button></div>`).join('')}<p>Click cargo to sell one. Right-click to sell all of a kind.</p>${(() => { const v = save!.inv.reduce((a, id) => a + (id ? ITEMS[id].value : 0), 0); const armed = Date.now() - sellConfirm < 4000; return v ? `<button class="btn ${armed ? '' : 'alt'}" id="sellcargo">${armed ? `Click again to sell everything for ${v.toLocaleString()} cr` : `Sell all cargo (${v.toLocaleString()} cr)`}</button>` : ''; })()}`;
   }
+  if (ui === 'gate') {
+    const here = world.id, open = (id: WorldId) => id === 'kessra' || save!.gates.includes(id);
+    const rows = WORLD_ORDER.filter(id => id !== here).map(id => `<div class="row ${open(id) ? '' : 'locked'}"><div class="t">${esc(WORLDS[id].name)} <small>${esc(WORLDS[id].blurb)} ${esc(WORLDS[id].levels)}. ${open(id) ? 'Ready to travel.' : id === 'vesper' ? 'Dormant: Commander Vale knows how to power it.' : 'Dormant: the Super Stargate on Vesper must be powered first.'}</small></div><button class="btn ${open(id) ? '' : 'off'}" data-gate="${id}" ${open(id) ? '' : 'disabled'}>Travel</button></div>`).join('');
+    h = `<h2>Stargate</h2><p>You are on ${esc(WORLDS[here].name)}. Gate travel is free once a route is powered.</p>${rows}`;
+  }
   if (ui === 'pads') {
-    const all = Object.keys(PAD_NAMES) as PadId[], here = uiQuest as PadId;
+    const all = (Object.keys(PAD_NAMES) as PadId[]).filter(id => PAD_WORLD[id] === world.id), here = uiQuest as PadId;
     h = `<h2>Transit pad</h2><p>${esc(PAD_NAMES[here] ?? '')}. Each jump costs 15 credits. Use a pad once to link it.</p>${all.filter(id => id !== here).map(id => { const ok = save!.pads.includes(id); return `<div class="row ${ok ? '' : 'locked'}"><div class="t">${esc(PAD_NAMES[id])}<small>${ok ? 'Linked' : 'Not linked yet: visit this pad first'}</small></div><button class="btn ${ok && save!.credits >= 15 ? '' : 'off'}" data-go="${id}" ${ok ? '' : 'disabled'}>Travel</button></div>`; }).join('')}`;
   }
   if (ui && ui in CRAFT) {
@@ -523,6 +541,7 @@ function drawWin() {
   });
   win.querySelector<HTMLButtonElement>('#depall')?.addEventListener('click', () => send({ t: 'depositAll' }));
   win.querySelectorAll<HTMLButtonElement>('[data-b]').forEach(b => b.onclick = () => send({ t: 'buy', item: b.dataset.b as ItemId }));
+  win.querySelectorAll<HTMLButtonElement>('[data-gate]').forEach(b => b.onclick = () => send({ t: 'gate', to: b.dataset.gate! }));
   win.querySelectorAll<HTMLButtonElement>('[data-go]').forEach(b => b.onclick = () => { send({ t: 'travel', to: b.dataset.go! }); sfx.level(); });
   win.querySelectorAll<HTMLButtonElement>('[data-m]').forEach(b => b.onclick = () => send({ t: 'craft', station: ui as Station, idx: Number(b.dataset.m), n: Number(b.dataset.n) }));
   win.querySelector<HTMLInputElement>('#onlycan')?.addEventListener('change', e => { onlyCan = (e.target as HTMLInputElement).checked; drawWin(); });

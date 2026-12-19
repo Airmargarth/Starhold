@@ -97,6 +97,8 @@ function repair(s: Partial<PlayerSave> & { quest?: { stage: number; kills: numbe
   for (const k of Object.keys(out.bank)) if (!isItem(k)) delete out.bank[k];
   if (!Array.isArray(out.friends)) out.friends = [];
   if (!Array.isArray(out.pads)) out.pads = ['outpost'];
+  if (!Array.isArray(out.gates)) out.gates = [];
+  if (!['kessra', 'vesper', 'zenith'].includes(out.world)) out.world = 'kessra';
   if (!Array.isArray(out.inv)) out.inv = f.inv;
   out.inv = Array.from({ length: INV_SIZE }, (_, i) => isItem(out.inv[i]) ? out.inv[i] : null);
   if (!Array.isArray(out.pos)) out.pos = [...START];
