@@ -12,7 +12,7 @@ const queen = game.enemies.find(e => e.kind === 'queen')!;
 const crew = ['Ash', 'Bex', 'Cy'].map((n, i) => {
   const s = freshSave();
   s.xp.attack = s.xp.defence = xpFor(32); s.xp.hull = xpFor(40); s.hp = 40;
-  s.eq = { weapon: 'xenite_lance', armor: 'xenite_shell' };
+  s.eq = { ...s.eq, weapon: 'xenite_lance', body: 'xenite_shell' };
   s.inv = Array(28).fill(null).map((_, k) => k < 12 ? 'spore_pie' : null);
   s.quests.queen = { stage: 1, kills: {} };
   s.pos = [queen.x - 2 + i, queen.y - 2];
@@ -36,7 +36,7 @@ if (!queen.dead || crew.some(p => p.save.quests.queen.kills.queen !== 1)) { cons
 const before = log.length;
 // a lone level-20 pilot should not be able to solo her
 const g2 = new Game(); const q2 = g2.enemies.find(e => e.kind === 'queen')!;
-const s = freshSave(); s.xp.attack = s.xp.defence = xpFor(20); s.xp.hull = xpFor(20); s.hp = 20; s.eq = { weapon: 'cobalt_blade', armor: 'cobalt_plate' }; s.pos = [q2.x - 1, q2.y];
+const s = freshSave(); s.xp.attack = s.xp.defence = xpFor(20); s.xp.hull = xpFor(20); s.hp = 20; s.eq = { ...s.eq, weapon: 'cobalt_blade', body: 'cobalt_plate' }; s.pos = [q2.x - 1, q2.y];
 const solo = g2.join(fake('Solo'), 'Solo', s); g2.handle(solo, { t: 'attack', id: q2.id });
 let died = false; for (let k = 0; k < 400 && !died; k++) { g2.tick(); if (solo.x === 14 && solo.y === 30) died = true; }
 console.log(`Solo level-20 pilot beamed home: ${died}, queen hp left ${q2.hp}`);

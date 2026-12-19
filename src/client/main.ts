@@ -1,8 +1,8 @@
 // Starhold browser client: logs in, sends what the player clicks, and draws what the server says is happening.
 import './style.css';
 import {
-  COOKING, ENEMY, INV_SIZE, ITEMS, MAX_LEVEL, OBJ, QUESTS, RECIPES, SHOP, SKILLS, SKILL_NAME, burnChance, combatLevel, levelOf, xpFor,
-  type ItemId, type PlayerSave, type Recipe, type UiKind,
+  CRAFT, ENEMY, EQUIP_SLOTS, INV_SIZE, ITEMS, MAX_LEVEL, OBJ, QUESTS, SHOP, SKILLS, SKILL_NAME, SLOT_NAME, STATION_SKILL, armourTotal, burnChance, combatLevel, levelOf, xpFor,
+  type EquipSlot, type ItemId, type PlayerSave, type Station, type UiKind,
 } from '../shared/data.ts';
 import { TICK_MS, W, World } from '../shared/world.ts';
 import type { C2S, GroundView, ItemOp, S2C, TradeView } from '../shared/protocol.ts';
@@ -28,6 +28,16 @@ let ui: UiKind | null = null, uiQuest: string | null = null, trade: TradeView | 
 let online: string[] = [], lastPm: string | null = null;
 let marker: Scene['marker'] = null, hover: Scene['hover'] = null, flash = 0;
 let camX = 0, camY = 0;
+// Client-side prediction: your own pilot starts walking the moment you click, along the same path the
+// server will compute, and is pulled back into line with the server's positions as each tick arrives.
+const STEPS_PER_SEC = 2 / (TICK_MS / 1000);
+let pred: { nodes: [number, number][]; prog: number; cap: number; ox: number; oy: number } | null = null;
+function predict(goal: (x: number, y: number) => boolean, hx: number, hy: number) {
+  const m = me(); if (!m) return;
+  const path = world.findPath(m.tx, m.ty, goal, hx, hy);
+  pred = path && path.length ? { nodes: [[m.tx, m.ty], ...path], prog: 0, cap: 3, ox: m.px, oy: m.py } : null;
+}
+const adj = (tx: number, ty: number) => (x: number, y: number) => Math.max(Math.abs(x - tx), Math.abs(y - ty)) === 1;
 
 const lvl = (s: keyof PlayerSave['xp']) => save ? levelOf(save.xp[s]) : 1;
 const maxHp = () => lvl('hull');
@@ -60,7 +70,7 @@ function onMessage(m: S2C) {
   switch (m.t) {
     case 'authFail': $('lerr').textContent = m.reason; break;
     case 'welcome':
-      myId = m.id; myName = m.name; save = m.save; players.clear(); enemies.clear(); ui = null; trade = null;
+      myId = m.id; myName = m.name; save = m.save; pred = null; players.clear(); enemies.clear(); ui = null; trade = null;
       $('login').style.display = 'none';
       try { localStorage.setItem('starhold-name', m.name); } catch { /* private mode */ }
       logEl.innerHTML = '';
@@ -101,11 +111,20 @@ function onTick(m: Extract<S2C, { t: 'tick' }>) {
   for (const v of m.players) {
     seenP.add(v.id);
     let p = players.get(v.id);
-    if (!p) { p = { id: v.id, name: v.name, px: v.x, py: v.y, fx: v.x, fy: v.y, tx: v.x, ty: v.y, t0: now, face: v.face, moving: false, walk: 0, hp: v.hp, max: v.max, anim: null, animAt: -1, w: null, a: null, swingAt: 0, fight: false, me: v.id === myId }; players.set(v.id, p); }
+    if (!p) { p = { id: v.id, name: v.name, px: v.x, py: v.y, fx: v.x, fy: v.y, tx: v.x, ty: v.y, t0: now, face: v.face, moving: false, walk: 0, hp: v.hp, max: v.max, anim: null, animAt: -1, w: null, a: null, h: null, l: null, swingAt: 0, fight: false, me: v.id === myId }; players.set(v.id, p); }
     const far = Math.abs(v.x - p.px) > 4 || Math.abs(v.y - p.py) > 4; // teleport (death/respawn)
     if (far && v.id === myId && p.hp > v.hp) flash = now;
+    if (v.id === myId && pred) {
+      const k = pred.nodes.findIndex(([x, y]) => x === v.x && y === v.y);
+      if (k < 0 || far) pred = null; // the server went somewhere else: fall back to its positions
+      else {
+        pred.cap = k + 3;
+        if (pred.prog < k - 1) pred.prog = k - 1;
+        if (k === pred.nodes.length - 1 && pred.prog >= k - .01) pred = null;
+      }
+    }
     p.fx = far ? v.x : p.px; p.fy = far ? v.y : p.py; p.tx = v.x; p.ty = v.y; p.t0 = now;
-    Object.assign(p, { face: v.face, hp: v.hp, max: v.max, anim: v.anim, animAt: v.animAt, w: v.w, a: v.a, fight: v.fight });
+    Object.assign(p, { face: v.face, hp: v.hp, max: v.max, anim: v.anim, animAt: v.animAt, w: v.w, a: v.a, h: v.h, l: v.l, fight: v.fight });
     if (v.swing) p.swingAt = now;
   }
   for (const id of [...players.keys()]) if (!seenP.has(id)) players.delete(id);
@@ -135,7 +154,19 @@ let last = performance.now();
 function frame(now: number) {
   const dt = Math.min(.1, (now - last) / 1000); last = now;
   const lerp = (e: PEnt | EEnt) => { const k = Math.min(1, (now - e.t0) / TICK_MS); e.px = e.fx + (e.tx - e.fx) * k; e.py = e.fy + (e.ty - e.fy) * k; return k < 1 && (e.fx !== e.tx || e.fy !== e.ty); };
-  for (const p of players.values()) { p.moving = lerp(p); if (p.moving) p.walk += dt * 11; }
+  for (const p of players.values()) {
+    if (p.id === myId && pred) {
+      const n = pred.nodes, last = n.length - 1;
+      pred.prog = Math.min(pred.prog + dt * STEPS_PER_SEC, last, pred.cap);
+      const i = Math.floor(pred.prog), f = pred.prog - i;
+      const [ax, ay] = i === 0 ? [pred.ox, pred.oy] : n[i], [bx, by] = n[Math.min(i + 1, last)];
+      const nx = i >= last ? n[last][0] : ax + (bx - ax) * f, ny = i >= last ? n[last][1] : ay + (by - ay) * f;
+      if (Math.abs(nx - p.px) > .01) p.face = Math.sign(nx - p.px);
+      p.moving = pred.prog < last; p.px = nx; p.py = ny; if (p.moving) p.walk += dt * 11;
+      continue;
+    }
+    p.moving = lerp(p); if (p.moving) p.walk += dt * 11;
+  }
   for (const e of enemies.values()) lerp(e);
   splats = splats.filter(s => now - s.t < 1000);
   const m = me(), cw = view.clientWidth, ch = view.clientHeight;
@@ -152,11 +183,11 @@ interface Opt { v: string; n: string; f: () => void }
 function whisperTo(n: string) { chatIn.value = `/w ${n}: `; chatIn.focus(); }
 function optionsAt(x: number, y: number): Opt[] {
   const o: Opt[] = [];
-  for (const e of enemies.values()) if (e.tx === x && e.ty === y) { const E = ENEMY[e.kind]; o.push({ v: 'Attack', n: `${E.name} (level ${E.lvl})`, f: () => send({ t: 'attack', id: e.id }) }); }
+  for (const e of enemies.values()) if (e.tx === x && e.ty === y) { const E = ENEMY[e.kind]; o.push({ v: 'Attack', n: `${E.name} (level ${E.lvl})`, f: () => { send({ t: 'attack', id: e.id }); predict(adj(e.tx, e.ty), e.tx, e.ty); } }); }
   const k = x >= 0 && x < W ? world.objAt[y * W + x] ?? -1 : -1;
-  if (k >= 0) { const ob = world.objs[k], d = OBJ[ob.type]; o.push({ v: d.act, n: d.name, f: () => send({ t: 'obj', id: ob.id }) }); }
-  for (const g of ground) if (g.x === x && g.y === y) o.push({ v: 'Take', n: g.item === 'credits' ? `${g.q} credits` : name(g.item), f: () => send({ t: 'take', id: g.id }) });
-  o.push({ v: 'Walk here', n: '', f: () => { send({ t: 'walk', x, y }); marker = { x, y, t: performance.now() }; } });
+  if (k >= 0) { const ob = world.objs[k], d = OBJ[ob.type]; o.push({ v: d.act, n: d.name, f: () => { send({ t: 'obj', id: ob.id }); predict(adj(ob.x, ob.y), ob.x, ob.y); } }); }
+  for (const g of ground) if (g.x === x && g.y === y) o.push({ v: 'Take', n: g.item === 'credits' ? `${g.q} credits` : name(g.item), f: () => { send({ t: 'take', id: g.id }); predict((a, b) => a === g.x && b === g.y, g.x, g.y); } });
+  o.push({ v: 'Walk here', n: '', f: () => { send({ t: 'walk', x, y }); marker = { x, y, t: performance.now() }; if (world.passable(x, y)) predict((a, b) => a === x && b === y, x, y); else pred = null; } });
   for (const p of players.values()) if (p.tx === x && p.ty === y && p.id !== myId) {
     o.push({ v: 'Trade with', n: p.name, f: () => send({ t: 'trade', op: 'request', id: p.id }) });
     o.push({ v: 'Message', n: p.name, f: () => whisperTo(p.name) });
@@ -203,7 +234,7 @@ cv.addEventListener('pointerup', e => {
   if (!lpFired && downAt && Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) <= 12) { const t = tileOf(e); optionsAt(t.x, t.y)[0].f(); }
   downAt = null;
 });
-mini.addEventListener('click', e => { const r = mini.getBoundingClientRect(); const x = Math.floor((e.clientX - r.left) / r.width * 80), y = Math.floor((e.clientY - r.top) / r.height * 60); send({ t: 'walk', x, y }); marker = { x, y, t: performance.now() }; });
+mini.addEventListener('click', e => { const r = mini.getBoundingClientRect(); const x = Math.floor((e.clientX - r.left) / r.width * 80), y = Math.floor((e.clientY - r.top) / r.height * 60); send({ t: 'walk', x, y }); marker = { x, y, t: performance.now() }; if (world.passable(x, y)) predict((a, b) => a === x && b === y, x, y); });
 
 // ---------- chat ----------
 const chatIn = $<HTMLInputElement>('chat');
@@ -270,14 +301,12 @@ function renderSkills() {
 }
 function renderGear() {
   if (!save) return;
-  const wid = save.eq.weapon, aid = save.eq.armor;
-  const w = wid ? ITEMS[wid] as { name: string; acc?: number; pow?: number; spd?: number } : null;
-  const a = aid ? ITEMS[aid] as { name: string; def?: number } : null;
-  const slot = (id: ItemId | null, lab: string, s: string) => `<button data-s="${s}">${id ? `<img src="${ICON[id].u}" alt=""><br>${esc(name(id))}<small>Click to remove</small>` : `<br>${lab}<small>Empty</small>`}</button>`;
-  $('gear').innerHTML = `<div class="gear">${slot(wid, 'Weapon', 'weapon')}${slot(aid, 'Armour', 'armor')}</div>
-  <div style="margin-top:10px"><div class="stat">Accuracy bonus <b>+${w?.acc ?? 0}</b></div><div class="stat">Power bonus <b>+${w?.pow ?? 0}</b></div><div class="stat">Attack speed <b>${((w?.spd ?? 4) * .6).toFixed(1)}s</b></div><div class="stat">Armour bonus <b>+${a?.def ?? 0}</b></div></div>
+  const eq = save.eq, w = eq.weapon ? ITEMS[eq.weapon] : null;
+  const slot = (s: EquipSlot) => { const id = eq[s]; return `<button data-s="${s}" class="${id ? 'full' : ''}">${id ? `<img src="${ICON[id].u}" alt=""><span>${esc(name(id))}</span><small>${s === 'weapon' ? 'Click to remove' : `+${ITEMS[id].def ?? 0} armour`}</small>` : `<span>${SLOT_NAME[s]}</span><small>Empty</small>`}</button>`; };
+  $('gear').innerHTML = `<div class="gear">${EQUIP_SLOTS.map(slot).join('')}</div>
+  <div style="margin-top:10px"><div class="stat">Armour bonus <b>+${armourTotal(eq)}</b></div><div class="stat">Accuracy bonus <b>+${w?.acc ?? 0}</b></div><div class="stat">Power bonus <b>+${w?.pow ?? 0}</b></div><div class="stat">Attack speed <b>${((w?.spd ?? 4) * .6).toFixed(1)}s</b></div></div>
   <div class="style"><button data-st="attack" class="${save.style === 'attack' ? 'on' : ''}">Aggressive<br><small>trains Attack</small></button><button data-st="defence" class="${save.style === 'defence' ? 'on' : ''}">Guarded<br><small>trains Defence</small></button></div>`;
-  $('gear').querySelectorAll<HTMLButtonElement>('[data-s]').forEach(b => b.onclick = () => send({ t: 'unequip', slot: b.dataset.s as 'weapon' | 'armor' }));
+  $('gear').querySelectorAll<HTMLButtonElement>('[data-s]').forEach(b => b.onclick = () => send({ t: 'unequip', slot: b.dataset.s as EquipSlot }));
   $('gear').querySelectorAll<HTMLButtonElement>('[data-st]').forEach(b => b.onclick = () => send({ t: 'style', v: b.dataset.st as 'attack' | 'defence' }));
 }
 function count(id: ItemId) { return save ? save.inv.filter(x => x === id).length : 0; }
@@ -295,7 +324,7 @@ function renderQuest() {
     const locked = (d.requires || []).some(r => (save!.quests[r]?.stage ?? 0) < 2);
     const body = st === 0 ? `<p class="cap">${locked ? 'Finish ' + d.requires!.map(r => QUESTS[r].name).join(', ') + ' first.' : `Talk to ${giverName(id)} in Haven Outpost.`}</p>` : st === 1 ? questSteps(id) : `<p class="cap done">Complete. ${esc(d.summary)}</p>`;
     return `<div class="q"><h3>${esc(d.name)}${st === 2 ? ' ✓' : ''}</h3>${body}</div>`;
-  }).join('') + `<h3 style="margin-top:14px">How to play</h3><ul><li>Click the ground to walk. Click rocks, wrecks, patches, people or enemies to use them.</li><li>Right-click (or long-press) for every option, including trading with other players.</li><li>Press Enter to chat. Type /w name: message to whisper, /r to reply.</li><li>Ferrite is east, drone wrecks south, glowcaps just north of the outpost.</li><li>Cook at the galley stove. Higher Cooking means less burnt food.</li><li>Crawlers live south-east, stalkers in the north-west caverns, sentinels far north-east.</li><li>The Hollow Queen waits south-west. Bring a crew.</li></ul>`;
+  }).join('') + `<h3 style="margin-top:14px">How to play</h3><ul><li>Click the ground to walk. Click rocks, wrecks, patches, people or enemies to use them.</li><li>Right-click (or long-press) for every option, including trading with other players.</li><li>Press Enter to chat. Type /w name: message to whisper, /r to reply.</li><li>Ferrite is east, drone wrecks south, glowcaps just north of the outpost.</li><li>Refine ore into ingots at the refinery, then fabricate armour and weapons. Spin silkweed at the loom for suits.</li><li>There are six gear slots: weapon, head, body, legs, hands and feet.</li><li>Cook at the galley stove. Higher Cooking means less burnt food.</li><li>Crawlers live south-east, stalkers in the north-west caverns, sentinels far north-east.</li><li>The Hollow Queen waits south-west. Bring a crew.</li><li>Titanium is on Titan Ridge, east of the crawler craters, guarded by golems.</li></ul>`;
 }
 function renderFriends() {
   if (!save) return; const el = $('friends');
@@ -309,13 +338,24 @@ function renderFriends() {
 
 // ---------- windows ----------
 const win = $('win'); let bankAll = false;
-function recipeRows(list: Recipe[], skill: 'fab' | 'cook', btn: string) {
-  const L = lvl(skill);
-  return list.map(([id, need, rl, xp], i) => {
-    const parts = Object.entries(need) as [ItemId, number][];
-    const ok = L >= rl && parts.every(([n, q]) => count(n) >= q);
-    const burn = skill === 'cook' && L >= rl ? ` · ${Math.round(burnChance(L, rl) * 100)}% burn` : '';
-    return `<div class="row"><img src="${ICON[id].u}" alt=""><div class="t">${esc(name(id))} <small>Level ${rl} · ${parts.map(([n, q]) => `${q} ${lc(name(n))}`).join(', ')} · ${xp} xp${burn}</small></div><button class="btn ${ok ? '' : 'off'}" data-m="${i}">${btn}</button></div>`;
+const STATION_TITLE: Record<Station, string> = { fab: 'Fabricator', refinery: 'Refinery', loom: 'Fibre loom', galley: 'Galley stove' };
+const STATION_HELP: Record<Station, string> = {
+  fab: 'Turns ingots into weapons and armour.', refinery: 'Melts ore into ingots for the fabricator.',
+  loom: 'Spins silkweed into thread, liners and suits. Chitin from crawlers and stalkers makes tougher suits.',
+  galley: 'Higher Cooking means less burnt food.',
+};
+let onlyCan = false;
+function craftRows(st: Station) {
+  const skill = STATION_SKILL[st], L = lvl(skill);
+  const rows = CRAFT[st].map((r, i) => ({ r, i, lvlOk: L >= r.lvl, matOk: Object.entries(r.need).every(([n, q]) => count(n) >= q) }))
+    .filter(x => !onlyCan || (x.lvlOk && x.matOk));
+  if (!rows.length) return '<p>Nothing you can make right now. Gather or refine more materials.</p>';
+  return rows.map(({ r, i, lvlOk, matOk }) => {
+    const ok = lvlOk && matOk, it = ITEMS[r.out];
+    const mats = Object.entries(r.need).map(([n, q]) => `<span class="${count(n) >= q ? 'have' : 'miss'}">${q} ${esc(lc(name(n)))}</span>`).join(', ');
+    const stat = it.def ? ` · +${it.def} armour` : it.pow ? ` · +${it.pow} power` : it.heal ? ` · heals ${it.heal}` : '';
+    const burn = st === 'galley' && lvlOk ? ` · ${Math.round(burnChance(L, r.lvl) * 100)}% burn` : '';
+    return `<div class="row ${lvlOk ? '' : 'locked'}"><img src="${ICON[r.out].u}" alt=""><div class="t">${esc(it.name)}<small><span class="${lvlOk ? 'have' : 'miss'}">Level ${r.lvl}</span> · ${mats} · ${r.xp} xp${stat}${burn}</small></div><button class="btn ${ok ? '' : 'off'}" data-m="${i}" data-n="1">1</button><button class="btn alt ${ok ? '' : 'off'}" data-m="${i}" data-n="28">All</button></div>`;
   }).join('');
 }
 function offerList(o: { items: ItemId[]; credits: number }, mine: boolean) {
@@ -332,8 +372,11 @@ function drawWin() {
     <div class="bank">${e.length ? e.map(([id, q]) => `<button data-w="${id}" title="${esc(name(id))}"><img src="${ICON[id].u}" alt="${esc(name(id))}"><b>${q}</b></button>`).join('') : '<p>Empty.</p>'}</div><button class="btn" id="depall">Deposit all cargo</button>`;
   }
   if (ui === 'shop') h = `<h2>Quartermaster Ibo</h2><p class="say">"Credits up front. I buy anything you haul in, at fair-ish prices."</p>${SHOP.map(([id, p]) => `<div class="row"><img src="${ICON[id].u}" alt=""><div class="t">${esc(name(id))}<small>${esc(ITEMS[id].examine)}</small></div><button class="btn ${save!.credits < p ? 'off' : ''}" data-b="${id}">${p} cr</button></div>`).join('')}<p>Click an item in your cargo to sell it.</p>`;
-  if (ui === 'fab') h = `<h2>Fabricator</h2><p>Fabrication level ${lvl('fab')}.</p>${recipeRows(RECIPES, 'fab', 'Make')}`;
-  if (ui === 'galley') h = `<h2>Galley stove</h2><p>Cooking level ${lvl('cook')}. Pick a dish and you'll keep cooking until you run out.</p>${recipeRows(COOKING, 'cook', 'Cook all')}`;
+  if (ui && ui in CRAFT) {
+    const st = ui as Station;
+    h = `<h2>${STATION_TITLE[st]}</h2><p>${SKILL_NAME[STATION_SKILL[st]]} level ${lvl(STATION_SKILL[st])}. ${STATION_HELP[st]}</p>
+    <label class="chk"><input type="checkbox" id="onlycan" ${onlyCan ? 'checked' : ''}> Only show what I can make now</label>${craftRows(st)}`;
+  }
   if (ui === 'quest' && uiQuest && QUESTS[uiQuest]) {
     const d = QUESTS[uiQuest], st = save.quests[uiQuest]?.stage ?? 0, giver = OBJ[d.giver].name;
     const ready = st === 1 && (Object.entries(d.items || {}) as [ItemId, number][]).every(([it, n]) => count(it) >= n) && (Object.entries(d.kills || {}) as [keyof typeof ENEMY, number][]).every(([k, n]) => (save!.quests[uiQuest!]?.kills[k] || 0) >= n);
@@ -356,7 +399,8 @@ function drawWin() {
   win.querySelectorAll<HTMLButtonElement>('[data-w]').forEach(b => b.onclick = () => send({ t: 'withdraw', item: b.dataset.w as ItemId, all: bankAll }));
   win.querySelector<HTMLButtonElement>('#depall')?.addEventListener('click', () => send({ t: 'depositAll' }));
   win.querySelectorAll<HTMLButtonElement>('[data-b]').forEach(b => b.onclick = () => send({ t: 'buy', item: b.dataset.b as ItemId }));
-  win.querySelectorAll<HTMLButtonElement>('[data-m]').forEach(b => b.onclick = () => send(ui === 'galley' ? { t: 'cook', idx: Number(b.dataset.m) } : { t: 'make', idx: Number(b.dataset.m) }));
+  win.querySelectorAll<HTMLButtonElement>('[data-m]').forEach(b => b.onclick = () => send({ t: 'craft', station: ui as Station, idx: Number(b.dataset.m), n: Number(b.dataset.n) }));
+  win.querySelector<HTMLInputElement>('#onlycan')?.addEventListener('change', e => { onlyCan = (e.target as HTMLInputElement).checked; drawWin(); });
   win.querySelector<HTMLButtonElement>('#qa')?.addEventListener('click', () => send({ t: 'quest', op: 'accept', q: uiQuest! }));
   win.querySelector<HTMLButtonElement>('#qd')?.addEventListener('click', () => send({ t: 'quest', op: 'turnin', q: uiQuest! }));
   win.querySelector<HTMLButtonElement>('#qn')?.addEventListener('click', () => send({ t: 'close' }));

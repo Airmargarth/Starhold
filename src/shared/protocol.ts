@@ -1,5 +1,5 @@
 // Messages between the browser and the game server, sent as JSON over one WebSocket.
-import type { EnemyKind, ItemId, PlayerSave, SkillId, UiKind } from './data.ts';
+import type { EnemyKind, EquipSlot, ItemId, PlayerSave, SkillId, Station, UiKind } from './data.ts';
 
 export type ItemOp = 'eat' | 'equip' | 'drop' | 'deposit' | 'sell' | 'offer';
 
@@ -11,12 +11,11 @@ export type C2S =
   | { t: 'attack'; id: number }
   | { t: 'take'; id: number }
   | { t: 'item'; slot: number; op: ItemOp }
-  | { t: 'unequip'; slot: 'weapon' | 'armor' }
+  | { t: 'unequip'; slot: EquipSlot }
   | { t: 'withdraw'; item: ItemId; all: boolean }
   | { t: 'depositAll' }
   | { t: 'buy'; item: ItemId }
-  | { t: 'make'; idx: number }
-  | { t: 'cook'; idx: number }
+  | { t: 'craft'; station: Station; idx: number; n: number }
   | { t: 'quest'; op: 'accept' | 'turnin'; q: string }
   | { t: 'style'; v: 'attack' | 'defence' }
   | { t: 'chat'; text: string }
@@ -32,7 +31,7 @@ export interface PlayerView {
   id: number; name: string; x: number; y: number; face: number;
   hp: number; max: number; cb: number;
   anim: SkillId | null; animAt: number;
-  w: ItemId | null; a: ItemId | null; swing: boolean; fight: boolean;
+  w: ItemId | null; a: ItemId | null; h: ItemId | null; l: ItemId | null; swing: boolean; fight: boolean;
 }
 export interface EnemyView { id: number; kind: EnemyKind; x: number; y: number; hp: number; face: number; fight: boolean; swing: boolean }
 export interface GroundView { id: number; x: number; y: number; item: ItemId; q: number; mine: boolean }

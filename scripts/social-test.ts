@@ -59,7 +59,7 @@ async function main() {
   }
   console.log('Foraged 3 glowcaps. Foraging xp', A.save.xp.forage);
   A.send({ t: 'obj', id: obj('galley')[0].id }); await A.until(() => A.ui === 'galley', 20000, 'reach galley');
-  A.send({ t: 'cook', idx: 0 });
+  A.send({ t: 'craft', station: 'galley', idx: 0, n: 28 });
   await A.until(() => A.count('glowcap') === 0, 15000, 'cook all');
   console.log('Cooked: stew', A.count('glowcap_stew'), 'burnt', A.count('burnt_food'), 'Cooking xp', A.save.xp.cook);
 

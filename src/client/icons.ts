@@ -2,7 +2,7 @@
 import { ITEMS, type ItemId } from '../shared/data.ts';
 
 export interface Icon { c: HTMLCanvasElement; u: string }
-export const ICON = {} as Record<ItemId, Icon>;
+export const ICON: Record<ItemId, Icon> = {};
 
 function makeIcon(id: ItemId): Icon {
   const c = document.createElement('canvas'); c.width = c.height = 64;
@@ -26,7 +26,18 @@ function makeIcon(id: ItemId): Icon {
   else if (sh === 'bowl') { g.fillStyle = col; g.shadowColor = col; g.shadowBlur = 6; g.beginPath(); g.ellipse(0, -1, 10, 4, 0, 0, 7); g.fill(); g.shadowBlur = 0; g.fillStyle = '#8a8f9c'; g.beginPath(); g.moveTo(-12, -1); g.quadraticCurveTo(0, 18, 12, -1); g.fill(); g.fillStyle = '#ffffff55'; g.fillRect(-4, -10, 2, 5); g.fillRect(3, -12, 2, 6); }
   else if (sh === 'pie') { g.fillStyle = '#c89a5a'; g.beginPath(); g.ellipse(0, 3, 12, 7, 0, 0, 7); g.fill(); g.fillStyle = '#e0b878'; g.beginPath(); g.ellipse(0, 0, 11, 6, 0, 0, 7); g.fill(); g.fillStyle = col; for (const x of [-5, 0, 5]) g.fillRect(x - 1, -2, 2, 3); }
   else if (sh === 'burnt') { g.fillStyle = col; g.beginPath(); g.ellipse(0, 2, 10, 7, .3, 0, 7); g.fill(); g.fillStyle = '#5a5058'; g.fillRect(-4, -1, 2, 2); g.fillRect(3, 2, 2, 2); g.fillStyle = '#ffffff33'; g.fillRect(-2, -12, 2, 6); }
+  else if (sh === 'maul') { g.save(); g.rotate(-.78); g.fillStyle = '#4a4458'; g.fillRect(-1.5, -4, 3, 18); g.fillStyle = col; g.fillRect(-8, -14, 16, 10); g.fillStyle = '#fff6'; g.fillRect(-8, -14, 16, 2); g.restore(); }
+  else if (sh === 'helmet') { g.fillStyle = col; g.beginPath(); g.arc(0, 2, 11, Math.PI, 0); g.lineTo(11, 8); g.lineTo(-11, 8); g.fill(); g.fillStyle = '#1d2a36'; g.fillRect(-7, 0, 14, 4); g.fillStyle = '#fff5'; g.fillRect(-6, -6, 4, 2); }
+  else if (sh === 'legs') { poly([[-9, -11], [9, -11], [9, -4], [7, 12], [2, 12], [0, -2], [-2, 12], [-7, 12], [-9, -4]], col); g.fillStyle = '#0003'; g.fillRect(-9, -6, 18, 2); }
+  else if (sh === 'gloves') { g.fillStyle = col; g.beginPath(); g.roundRect(-8, -4, 14, 14, 3); g.fill(); for (let k = 0; k < 4; k++) { g.beginPath(); g.roundRect(-8 + k * 3.6, -12, 3, 9, 1.5); g.fill(); } g.beginPath(); g.roundRect(5, -2, 6, 3, 1.5); g.fill(); }
+  else if (sh === 'boots') { poly([[-9, -11], [-1, -11], [-1, 4], [10, 6], [10, 11], [-9, 11]], col); g.fillStyle = '#0004'; g.fillRect(-9, 8, 19, 3); }
+  else if (sh === 'ingot') { poly([[-12, 4], [-7, -5], [12, -5], [7, 4]], col); poly([[-12, 4], [7, 4], [7, 9], [-12, 9]], '#0005'); poly([[-12, 4], [7, 4], [7, 9], [-12, 9]], col + '99'); g.fillStyle = '#fff6'; g.fillRect(-6, -4, 12, 2); }
+  else if (sh === 'spool') { g.fillStyle = '#6b4f3a'; g.fillRect(-9, -11, 18, 3); g.fillRect(-9, 8, 18, 3); g.fillStyle = col; g.fillRect(-7, -8, 14, 16); g.strokeStyle = '#0002'; for (let k = -6; k < 8; k += 3) { g.beginPath(); g.moveTo(-7, k); g.lineTo(7, k + 1); g.stroke(); } }
+  else if (sh === 'fabric') { poly([[-11, -9], [11, -11], [10, 10], [-10, 11]], col); g.strokeStyle = '#0002'; for (let k = -8; k < 10; k += 3) { g.beginPath(); g.moveTo(-10, k); g.lineTo(10, k - 1); g.stroke(); } }
+  else if (sh === 'chitin') { poly([[-11, 4], [-6, -9], [6, -9], [11, 4], [0, 10]], col); poly([[-5, -6], [5, -6], [7, 2], [0, 6], [-7, 2]], '#ffffff33'); }
+  else if (sh === 'cell') { g.fillStyle = '#4a4e5a'; g.fillRect(-6, -12, 12, 4); g.fillRect(-6, 8, 12, 4); g.shadowColor = col; g.shadowBlur = 8; g.fillStyle = col; g.fillRect(-5, -8, 10, 16); g.shadowBlur = 0; g.fillStyle = '#fff8'; g.fillRect(-3, -6, 2, 12); }
+  else if (sh === 'weed') { g.strokeStyle = col; g.lineWidth = 1.8; g.lineCap = 'round'; for (let k = 0; k < 6; k++) { g.beginPath(); g.moveTo(-6 + k * 2.4, 11); g.quadraticCurveTo(-4 + k * 3, 0, -8 + k * 4, -11 + (k % 2) * 3); g.stroke(); } }
   else if (sh === 'coin') { g.fillStyle = '#b8902a'; g.beginPath(); g.arc(1, 1, 10, 0, 7); g.fill(); g.fillStyle = col; g.beginPath(); g.arc(0, 0, 10, 0, 7); g.fill(); g.strokeStyle = '#b8902a'; g.lineWidth = 2; g.beginPath(); g.arc(0, 0, 6, 0, 7); g.stroke(); }
   return { c, u: c.toDataURL() };
 }
-for (const id of Object.keys(ITEMS) as ItemId[]) ICON[id] = makeIcon(id);
+for (const id of Object.keys(ITEMS)) ICON[id] = makeIcon(id);

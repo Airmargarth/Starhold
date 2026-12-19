@@ -60,10 +60,16 @@ export function store(name: string, save: PlayerSave) {
 /** Fill in anything missing from older saves, so new fields never break old accounts. */
 function repair(s: Partial<PlayerSave> & { quest?: { stage: number; kills: number } }): PlayerSave {
   const f = freshSave();
-  const out: PlayerSave = { ...f, ...s, xp: { ...f.xp, ...(s.xp || {}) }, eq: { ...f.eq, ...(s.eq || {}) }, quests: { ...(s.quests || {}) }, bank: { ...(s.bank || {}) } };
+  const out: PlayerSave = { ...f, ...s, xp: { ...f.xp, ...(s.xp || {}) }, quests: { ...(s.quests || {}) }, bank: { ...(s.bank || {}) } };
   // saves from before the quest system kept the first quest in "quest"
   if (s.quest && !out.quests.lanes) out.quests.lanes = { stage: s.quest.stage, kills: { drone: s.quest.kills } };
   delete (out as { quest?: unknown }).quest;
+  // saves from before armour slots kept body armour in "armor"
+  const oldEq = (s.eq || {}) as Record<string, string | null>;
+  out.eq = { ...f.eq };
+  for (const k of Object.keys(f.eq) as (keyof PlayerSave['eq'])[]) if (isItem(oldEq[k])) out.eq[k] = oldEq[k];
+  if (isItem(oldEq.armor) && !out.eq.body) out.eq.body = oldEq.armor;
+  for (const k of Object.keys(out.bank)) if (!isItem(k)) delete out.bank[k];
   if (!Array.isArray(out.friends)) out.friends = [];
   if (!Array.isArray(out.inv)) out.inv = f.inv;
   out.inv = Array.from({ length: INV_SIZE }, (_, i) => isItem(out.inv[i]) ? out.inv[i] : null);

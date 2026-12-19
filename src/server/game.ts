@@ -2,8 +2,8 @@
 // Browsers only send intentions ("walk there", "mine that"); the server decides what actually happens.
 import { WebSocket } from 'ws';
 import {
-  COOKING, ENEMY, INV_SIZE, ITEMS, OBJ, QUESTS, RECIPES, SHOP, SKILL_NAME, START, burnChance, combatLevel, isItem, levelOf, questFor,
-  type EnemyKind, type ItemId, type ObjType, type PlayerSave, type QuestState, type SkillId, type UiKind,
+  CRAFT, ENEMY, EQUIP_SLOTS, INV_SIZE, ITEMS, OBJ, QUESTS, SHOP, SKILL_NAME, STATION_SKILL, START, armourTotal, burnChance, combatLevel, isItem, levelOf, questFor,
+  type EnemyKind, type EquipSlot, type ItemId, type ObjType, type PlayerSave, type QuestState, type SkillId, type Station, type UiKind,
 } from '../shared/data.ts';
 import { DIRS, World, cheb, type WorldObj } from '../shared/world.ts';
 import type { C2S, EnemyView, GroundView, PlayerView, S2C, Splat, TradeView } from '../shared/protocol.ts';
@@ -15,7 +15,7 @@ type Action =
   | { type: 'obj'; obj: WorldObj; started: boolean }
   | { type: 'fight'; e: Enemy }
   | { type: 'take'; g: Ground }
-  | { type: 'cook'; idx: number; obj: WorldObj };
+  | { type: 'craft'; station: Station; idx: number; left: number; obj: WorldObj; next: number };
 interface Trade { a: Player; b: Player; offer: Map<number, { slots: number[]; credits: number }>; ok: Set<number>; stage: 1 | 2 }
 
 const RUN_STEPS = 2;      // tiles per tick
@@ -94,12 +94,11 @@ export class Game {
       case 'attack': { const e = this.enemies.find(e => e.id === m.id && !e.dead); if (e) this.attack(p, e); break; }
       case 'take': { const g = this.ground.find(g => g.id === m.id); if (g) this.take(p, g); break; }
       case 'item': if (int(m.slot, 0, INV_SIZE - 1)) this.itemOp(p, m.slot, m.op); break;
-      case 'unequip': if ((m.slot === 'weapon' || m.slot === 'armor') && p.ui !== 'trade') this.unequip(p, m.slot); break;
+      case 'unequip': if (EQUIP_SLOTS.includes(m.slot) && p.ui !== 'trade') this.unequip(p, m.slot); break;
       case 'withdraw': if (p.ui === 'bank' && isItem(m.item)) this.withdraw(p, m.item, !!m.all); break;
       case 'depositAll': if (p.ui === 'bank') { for (const id of p.save.inv) if (id) p.save.bank[id] = (p.save.bank[id] || 0) + 1; p.save.inv.fill(null); p.dirty = true; } break;
       case 'buy': if (p.ui === 'shop' && isItem(m.item)) this.buy(p, m.item); break;
-      case 'make': if (p.ui === 'fab' && int(m.idx, 0, RECIPES.length - 1)) this.make(p, m.idx); break;
-      case 'cook': if (p.ui === 'galley' && int(m.idx, 0, COOKING.length - 1)) this.startCooking(p, m.idx); break;
+      case 'craft': if (m.station in CRAFT && p.ui === m.station && int(m.idx, 0, CRAFT[m.station].length - 1) && int(m.n, 1, 28)) this.startCraft(p, m.station, m.idx, m.n); break;
       case 'quest': if (p.ui === 'quest' && p.uiQuest === m.q && QUESTS[m.q]) this.quest(p, m.q, m.op); break;
       case 'style': if (m.v === 'attack' || m.v === 'defence') { p.save.style = m.v; p.dirty = true; } break;
       case 'chat': this.chat(p, m.text); break;
@@ -167,7 +166,7 @@ export class Game {
   private itemOp(p: Player, slot: number, op: string) {
     const id = p.save.inv[slot]; if (!id) return;
     if (p.ui === 'trade') { if (op === 'offer') this.tradeOffer(p, slot); return; }
-    const it = ITEMS[id] as (typeof ITEMS)[ItemId] & { heal?: number; slot?: 'weapon' | 'armor'; req?: [SkillId, number] };
+    const it = ITEMS[id];
     if (op === 'eat' && it.heal) {
       if (p.save.hp >= p.maxHp) return this.msg(p, 'Your hull is already at full strength.');
       p.save.inv[slot] = null; p.save.hp = Math.min(p.maxHp, p.save.hp + it.heal); p.cd = Math.max(p.cd, 2); p.dirty = true;
@@ -186,7 +185,7 @@ export class Game {
       this.msg(p, `You sell the ${it.name.toLowerCase()} for ${it.value} credits.`);
     }
   }
-  private unequip(p: Player, slot: 'weapon' | 'armor') {
+  private unequip(p: Player, slot: EquipSlot) {
     const id = p.save.eq[slot]; if (!id) return;
     if (this.free(p) < 0) return this.msg(p, 'No room in your cargo.', 'w');
     p.save.eq[slot] = null; this.addItem(p, id);
@@ -206,24 +205,31 @@ export class Game {
     p.save.credits -= price; this.addItem(p, id);
     this.msg(p, `You buy a ${ITEMS[id].name.toLowerCase()} for ${price} credits.`);
   }
-  private hasAll(p: Player, need: Partial<Record<ItemId, number>>) { return (Object.entries(need) as [ItemId, number][]).every(([n, q]) => this.count(p, n) >= q); }
-  private make(p: Player, idx: number) {
-    const [id, need, rl, xp] = RECIPES[idx];
-    if (p.lvl('fab') < rl) return this.msg(p, `You need Fabrication level ${rl} to make that.`, 'w');
-    for (const [n, q] of Object.entries(need) as [ItemId, number][]) if (this.count(p, n) < q) return this.msg(p, `You need ${q} ${ITEMS[n].name.toLowerCase()} for that.`, 'w');
-    for (const [n, q] of Object.entries(need) as [ItemId, number][]) this.removeItem(p, n, q);
-    this.addItem(p, id); this.gainXp(p, 'fab', xp);
-    this.msg(p, `The fabricator whirs and hands you a ${ITEMS[id].name.toLowerCase()}.`);
-  }
-  private startCooking(p: Player, idx: number) {
-    const [id, need, rl] = COOKING[idx];
-    if (p.lvl('cook') < rl) return this.msg(p, `You need Cooking level ${rl} to cook that.`, 'w');
-    if (!this.hasAll(p, need)) return this.msg(p, `You don't have the ingredients for ${ITEMS[id].name.toLowerCase()}.`, 'w');
-    const stove = this.world.objs.find(o => o.type === 'galley' && cheb(o.x, o.y, p.x, p.y) === 1);
-    if (!stove) return;
+  private hasAll(p: Player, need: Record<ItemId, number>) { return Object.entries(need).every(([n, q]) => this.count(p, n) >= q); }
+  private startCraft(p: Player, station: Station, idx: number, n: number) {
+    const r = CRAFT[station][idx], skill = STATION_SKILL[station];
+    if (p.lvl(skill) < r.lvl) return this.msg(p, `You need ${SKILL_NAME[skill]} level ${r.lvl} to make that.`, 'w');
+    if (!this.hasAll(p, r.need)) return this.msg(p, `You don't have the materials for ${ITEMS[r.out].name.toLowerCase()}.`, 'w');
+    const obj = this.world.objs.find(o => o.type === station && cheb(o.x, o.y, p.x, p.y) === 1);
+    if (!obj) return;
     this.setUi(p, null);
-    p.action = { type: 'cook', idx, obj: stove };
-    this.msg(p, `You start cooking ${ITEMS[id].name.toLowerCase()}...`);
+    const a = { type: 'craft' as const, station, idx, left: n, obj, next: this.tk + 2 };
+    p.action = a;
+    this.craftOne(p, a); // the first one is made straight away
+  }
+  /** Make one item at a station. Returns false when crafting should stop. */
+  private craftOne(p: Player, a: Extract<Action, { type: 'craft' }>) {
+    const r = CRAFT[a.station][a.idx], skill = STATION_SKILL[a.station];
+    for (const [n, q] of Object.entries(r.need)) this.removeItem(p, n, q);
+    const name = ITEMS[r.out].name.toLowerCase();
+    if (a.station === 'galley' && Math.random() < burnChance(p.lvl(skill), r.lvl)) { this.addItem(p, 'burnt_food'); this.msg(p, `You burn the ${name}.`); }
+    else {
+      this.addItem(p, r.out); this.gainXp(p, skill, r.xp);
+      const an = /s$/.test(name) ? '' : /^[aeiou]/.test(name) ? 'an ' : 'a ';
+      this.msg(p, `You ${a.station === 'galley' ? 'cook' : a.station === 'refinery' ? 'refine' : 'make'} ${an}${name}.`);
+    }
+    a.left--;
+    p.anim = skill; p.animAt = a.obj.id; p.face = Math.sign(a.obj.x - p.x) || p.face;
   }
 
   // ---------- quests ----------
@@ -422,15 +428,14 @@ export class Game {
       this.msg(p, g.item === 'credits' ? `You pick up ${g.q} credits.` : `You pick up the ${ITEMS[g.item].name.toLowerCase()}.`);
       return;
     }
-    if (a.type === 'cook') {
-      const [id, need, rl, xp] = COOKING[a.idx];
-      if (cheb(p.x, p.y, a.obj.x, a.obj.y) !== 1) { p.action = null; p.anim = null; return; }
-      if (!this.hasAll(p, need)) { this.msg(p, 'You have nothing left to cook.'); p.action = null; p.anim = null; return; }
-      p.anim = 'cook'; p.animAt = a.obj.id; p.face = Math.sign(a.obj.x - p.x) || p.face;
-      if (this.tk % 2) return; // one item every two ticks
-      for (const [n, q] of Object.entries(need) as [ItemId, number][]) this.removeItem(p, n, q);
-      if (Math.random() < burnChance(p.lvl('cook'), rl)) { this.addItem(p, 'burnt_food'); this.msg(p, `You burn the ${ITEMS[id].name.toLowerCase()}.`); }
-      else { this.addItem(p, id); this.gainXp(p, 'cook', xp); this.msg(p, `You cook a ${ITEMS[id].name.toLowerCase()}.`); }
+    if (a.type === 'craft') {
+      const r = CRAFT[a.station][a.idx];
+      if (cheb(p.x, p.y, a.obj.x, a.obj.y) !== 1 || a.left <= 0) { p.action = null; p.anim = null; return; }
+      if (!this.hasAll(p, r.need)) { this.msg(p, 'You have run out of materials.'); p.action = null; p.anim = null; return; }
+      p.anim = STATION_SKILL[a.station]; p.animAt = a.obj.id;
+      if (this.tk < a.next) return;
+      a.next = this.tk + 2; // one item every two ticks
+      this.craftOne(p, a);
       return;
     }
     if (a.type === 'obj') {
@@ -573,8 +578,7 @@ export class Game {
       }
       return;
     }
-    const a = p.save.eq.armor ? ITEMS[p.save.eq.armor] as { def?: number } : null;
-    const hit = Math.random() < hitChance((E.att + 8) * 64, (p.lvl('defence') + 8) * (64 + (a?.def ?? 0)));
+    const hit = Math.random() < hitChance((E.att + 8) * 64, (p.lvl('defence') + 8) * (64 + armourTotal(p.save.eq)));
     this.damage(p, e, hit ? 1 + Math.floor(Math.random() * E.max) : 0);
   }
   private damage(p: Player, e: Enemy, dmg: number) {
@@ -594,7 +598,7 @@ export class Game {
   private broadcastState() {
     const players: PlayerView[] = [...this.players.values()].map(p => ({
       id: p.id, name: p.name, x: p.x, y: p.y, face: p.face, hp: p.save.hp, max: p.maxHp, cb: combatLevel(p.save.xp),
-      anim: p.anim, animAt: p.animAt, w: p.save.eq.weapon, a: p.save.eq.armor, swing: p.swing, fight: p.action?.type === 'fight',
+      anim: p.anim, animAt: p.animAt, w: p.save.eq.weapon, a: p.save.eq.body, h: p.save.eq.head, l: p.save.eq.legs, swing: p.swing, fight: p.action?.type === 'fight',
     }));
     const enemies: EnemyView[] = this.enemies.filter(e => !e.dead).map(e => ({ id: e.id, kind: e.kind, x: e.x, y: e.y, hp: e.hp, face: e.face, fight: e.target !== null, swing: e.swing }));
     const dep = [...this.depleted.keys()];
@@ -612,8 +616,11 @@ function hitChance(att: number, def: number) { return att > def ? 1 - (def + 2) 
 function pick(loot: [ItemId, number][]): ItemId { let r = Math.random(); for (const [id, w] of loot) { if ((r -= w) <= 0) return id; } return loot[loot.length - 1][0]; }
 function unlockText(s: SkillId, L: number) {
   for (const o of Object.values(OBJ)) if (o.skill === s && o.lvl === L) return `You can now ${o.act.toLowerCase()} ${o.name.toLowerCase()}s.`;
-  if (s === 'fab') for (const r of RECIPES) if (r[2] === L) return `You can now make ${ITEMS[r[0]].name.toLowerCase()}.`;
-  if (s === 'cook') for (const r of COOKING) if (r[2] === L) return `You can now cook ${ITEMS[r[0]].name.toLowerCase()}.`;
-  for (const it of Object.values(ITEMS) as { name: string; req?: [SkillId, number] }[]) if (it.req && it.req[0] === s && it.req[1] === L && L > 1) return `You can now equip ${it.name.toLowerCase()}.`;
+  for (const [st, list] of Object.entries(CRAFT) as [Station, (typeof CRAFT)[Station]][]) {
+    if (STATION_SKILL[st] !== s) continue;
+    const now = list.filter(r => r.lvl === L).map(r => ITEMS[r.out].name.toLowerCase());
+    if (now.length) return `You can now make ${now.slice(0, 3).join(', ')}${now.length > 3 ? ` and ${now.length - 3} more` : ''}.`;
+  }
+  for (const it of Object.values(ITEMS)) if (it.req && it.req[0] === s && it.req[1] === L && L > 1) return `You can now equip ${it.name.toLowerCase()}.`;
   return 'Keep going.';
 }

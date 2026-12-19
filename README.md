@@ -4,9 +4,11 @@ A sci-fi, tick-based multiplayer RPG that runs in the browser. It's built for a 
 
 ## What's in the game
 
-- **Eight skills:** Attack, Defence, Hull, Mining, Salvage, Fabrication, Foraging and Cooking.
-- **Zones:** Haven Outpost, the ferrite and cobalt fields, the drone wreck field, the crawler craters, the Fungal Caverns (north-west, spore stalkers), the sentinel-guarded xenite field (far north-east) and the Hollow Queen's lair (south-west).
-- **Three quests:** Clearing the Lanes, Hungry Crew, and The Hollow Queen (a group boss with a spore burst that hits everyone near her).
+- **Ten skills:** Attack, Defence, Hull, Mining, Salvage, Foraging, Refining, Fabrication, Tailoring and Cooking.
+- **Crafting chains:** ore → ingots at the refinery → weapons and armour at the fabricator; silkweed → fibre spools → mesh liners and suits at the loom; chitin from crawlers and stalkers for tougher suits.
+- **Six gear slots** (weapon, head, body, legs, hands, feet) and six sets: Fibre, Ferrite, Cobalt, Chitin, Xenite and Titanium, plus the Queen's carapace.
+- **Zones:** Haven Outpost, the ferrite and cobalt fields, the drone wreck field, the crawler craters, the Fungal Caverns (north-west, spore stalkers), the sentinel-guarded xenite field (far north-east), Titan Ridge (east, ridge golems and titanium) and the Hollow Queen's lair (south-west).
+- **Five quests:** Clearing the Lanes, Hungry Crew, Suit Up, The Hollow Queen (a group boss with a spore burst that hits everyone near her) and Titan Ridge.
 - **Playing together:** chat, whispers (`/w name: message`, `/r message`), a friends list with online status, and two-step player trading for items and credits.
 
 ## What you need
@@ -60,6 +62,7 @@ Other commands:
 npm run typecheck              # TypeScript check across client, server and shared code
 npx tsx scripts/bot-test.ts    # with the server running: a bot plays through the starter quest
 npx tsx scripts/social-test.ts # with the server running: two bots test friends, whispers, foraging, cooking and trading
+npx tsx scripts/craft-test.ts  # with the server running: refining, fabricating, equipping, old-save migration
 npx tsx scripts/boss-sim.ts    # offline: a three-pilot crew fights the Hollow Queen
 ```
 
@@ -84,7 +87,8 @@ The server has the final say on everything. The browser only sends what the play
 Most new content is data in `src/shared/data.ts`:
 
 - **New item:** add it to `ITEMS`. Set `heal` for food. For gear, set `slot` plus `acc`/`pow`/`spd` (weapons) or `def` (armour), and `req`.
-- **New recipe:** add a line to `RECIPES` (fabricator) or `COOKING` (galley): `[item, {ingredients}, level, xp]`.
+- **New recipe:** add an entry to `CRAFT` under its station (`fab`, `refinery`, `loom`, `galley`): `{ out, need, lvl, xp }`.
+- **New armour set:** add a tier to `TIERS` in `data.ts`. All five pieces (and a weapon, if you give one) and their recipes are generated.
 - **New quest:** add an entry to `QUESTS` with the giver, required items and kills, and rewards. The quest log, dialogue and kill tracking all pick it up automatically.
 - **New rock or salvage spot:** add it to `OBJ`, then place it with `cluster(...)` in `world.ts`.
 - **New enemy:** add it to `ENEMY`, place it with `spawn(...)` in `world.ts`, and add its drawing in `render.ts` (`drawEnemy`).
@@ -97,6 +101,8 @@ Most new content is data in `src/shared/data.ts`:
 - [x] Friends list and private messages
 - [x] Foraging and Cooking
 - [x] Fungal Caverns, the Hollow Queen and two new quests
+- [x] Refining, Tailoring, full armour sets, Titan Ridge
+- [x] Instant-feeling movement (client-side prediction)
 - [ ] More skills: piloting, research
 - [ ] More zones, quests and bosses
 - [ ] Proper sprite art, sound and animation

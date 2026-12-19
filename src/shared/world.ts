@@ -59,7 +59,7 @@ export class World {
     // Haven Outpost
     for (let y = 24; y <= 36; y++) for (let x = 6; x <= 22; x++) m[y * W + x] = (x === 6 || x === 22 || y === 24 || y === 36) ? WALL : DECK;
     for (const [x, y] of [[22, 29], [22, 30], [22, 31], [13, 36], [14, 36], [14, 24]]) m[y * W + x] = DECK;
-    for (const [t, x, y] of [['locker', 8, 26], ['locker', 8, 28], ['fab', 8, 31], ['med', 8, 34], ['galley', 11, 34], ['marrow', 13, 33], ['trader', 19, 26], ['vale', 19, 34]] as [ObjType, number, number][]) this.addObj(t, x, y);
+    for (const [t, x, y] of [['locker', 8, 26], ['locker', 8, 28], ['fab', 8, 31], ['med', 8, 34], ['galley', 11, 34], ['marrow', 13, 33], ['refinery', 11, 26], ['loom', 16, 26], ['trader', 19, 26], ['vale', 19, 34]] as [ObjType, number, number][]) this.addObj(t, x, y);
     this.cluster('ferrite', 32, 28, 9, 5); this.cluster('cobalt', 50, 20, 7, 5); this.cluster('xenite', 68, 10, 5, 4);
     this.cluster('wreck', 30, 48, 7, 6); this.cluster('hulk', 60, 46, 4, 5); this.cluster('ferrite', 24, 12, 3, 3);
     this.spawn('drone', 30, 48, 7, 6); this.spawn('crawler', 60, 46, 6, 6); this.spawn('sentinel', 68, 10, 3, 5);
@@ -69,6 +69,10 @@ export class World {
     this.corridor([[14, 38], [11, 51]]); this.carve(11, 51, 5, CRATER);
     this.cluster('glowcap', 16, 19, 4, 3); this.cluster('glowcap', 9, 13, 3, 5); this.cluster('sporepod', 6, 10, 5, 4);
     this.spawn('stalker', 8, 12, 5, 5); this.spawn('queen', 11, 51, 1, 0);
+    // Added later: silkweed near the meadow and caverns, and Titan Ridge east of the crawler craters.
+    this.cluster('silkweed', 18, 18, 4, 3); this.cluster('silkweed', 11, 15, 3, 3);
+    this.carve(73, 32, 4); this.corridor([[66, 40], [73, 32]]);
+    this.cluster('titanium', 73, 32, 5, 4); this.spawn('golem', 73, 33, 4, 4);
   }
   private addObj(type: ObjType, x: number, y: number) { const id = this.objs.length; this.objAt[y * W + x] = id; this.objs.push({ id, type, x, y }); }
   walkable(x: number, y: number) { const t = this.tile(x, y); return t === GROUND || t === DECK || t === CRATER || t === FUNGAL; }
