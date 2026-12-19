@@ -56,7 +56,7 @@ header p{margin:0;color:var(--dim);font-size:14px}
 
 #logbox{background:var(--panel);border:1px solid var(--edge);border-radius:12px;overflow:hidden}
 #log{height:130px;overflow-y:auto;padding:8px 12px;font-size:13.5px}
-#log div{padding:1px 0}#log .g{color:var(--tech)}#log .w{color:var(--accent)}#log .y{color:var(--gold)}#log .c b{color:var(--gold)}
+#log div{padding:1px 0}#log .g{color:var(--tech)}#log .w{color:var(--accent)}#log .y{color:var(--gold)}#log .r{color:#ffe08a;font-weight:700;text-shadow:0 0 6px #ffd25a66}#log .c b{color:var(--gold)}
 #chat{width:100%;border:0;border-top:1px solid var(--edge);background:#120e1a;color:var(--ink);font:16px Inter,sans-serif;padding:10px 12px;min-height:44px}
 
 #side{background:var(--panel);border:1px solid var(--edge);border-radius:12px;padding:12px;display:grid;gap:10px;align-content:start}
@@ -137,3 +137,7 @@ header p{margin:0;color:var(--dim);font-size:14px}
 #hud2 button.on{color:var(--tech);border-color:var(--tech)}
 .qw{font-size:13px!important;color:var(--accent);margin:12px 0 2px;text-transform:none}
 #mini{aspect-ratio:auto}
+
+#lvl.rare{border-color:var(--gold);box-shadow:0 0 24px #ffd25a55;color:#ffe08a}
+.gear button:last-child{grid-column:2}
+#inv button.rare{box-shadow:inset 0 0 0 1px #ffd25a88,0 0 8px #ffd25a44}

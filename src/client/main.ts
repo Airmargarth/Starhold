@@ -9,7 +9,7 @@ import type { C2S, GroundView, ItemOp, S2C, TradeView } from '../shared/protocol
 import { ICON } from './icons.ts';
 import { fx, updateParticles, nightness, timeLabel } from './fx.ts';
 import { audioSettings, initAudio, setMood, setMusic, setSfx, sfx } from './audio.ts';
-import { CRATER, FUNGAL, H, PAD_NAMES, PAD_WORLD, type PadId } from '../shared/world.ts';
+import { CRATER, DECOR, FUNGAL, H, PAD_NAMES, PAD_WORLD, type PadId } from '../shared/world.ts';
 import { camFor, drawMini, resetMini, getRot, hitBoxes, northAngle, render, screenToTile, setRot, type RBolt, type REnemy, type RPlayer, type RSplat, type Scene } from './render.ts';
 
 const $ = <E extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as E;
@@ -122,7 +122,12 @@ function onMessage(m: S2C) {
     case 'trade': trade = m.view; ui = 'trade'; drawWin(); renderInv(); break;
     case 'ui': if (m.kind && m.kind !== ui) sfx.open(); ui = m.kind; uiQuest = m.q ?? null; if (ui !== 'trade') trade = null; drawWin(); renderInv(); break;
     case 'xp': { const n = document.createElement('div'); n.className = 'xp'; n.textContent = `+${m.amt} ${SKILL_NAME[m.skill]}`; $('drops').append(n); setTimeout(() => n.remove(), 1700); break; }
-    case 'lvl': { sfx.level(); const mm = me(); if (mm) fx.ring(mm.px, mm.py, '#ffd25a'); const e = $('lvl'); e.textContent = `${SKILL_NAME[m.skill]} level ${m.level}`; const s = document.createElement('small'); s.textContent = m.note; e.append(s); e.classList.add('on'); clearTimeout(lvlTimer); lvlTimer = window.setTimeout(() => e.classList.remove('on'), 2600); break; }
+    case 'lvl': { sfx.level(); const mm = me(); if (mm) fx.ring(mm.px, mm.py, '#ffd25a'); const e = $('lvl'); e.classList.remove('rare'); e.textContent = `${SKILL_NAME[m.skill]} level ${m.level}`; const s = document.createElement('small'); s.textContent = m.note; e.append(s); e.classList.add('on'); clearTimeout(lvlTimer); lvlTimer = window.setTimeout(() => e.classList.remove('on'), 2600); break; }
+    case 'rare': {
+      sfx.rare(); const mm = me(); if (mm) { fx.ring(mm.px, mm.py, '#ffd25a'); fx.burst(mm.px, mm.py, '#ffe08a', 30); }
+      const e = $('lvl'); e.textContent = 'Rare find!'; const s = document.createElement('small'); s.textContent = name(m.item); e.append(s);
+      e.classList.add('on', 'rare'); clearTimeout(lvlTimer); lvlTimer = window.setTimeout(() => e.classList.remove('on', 'rare'), 3400); break;
+    }
     case 'kicked': kickedFor = m.reason; break;
     case 'world': save = m.save; ui = null; trade = null; win.style.display = 'none'; enterWorld(m.id); flash = performance.now(); sfx.level(); renderAll(); break;
     case 'online': online = m.names; $('online').textContent = `${m.names.length} online: ${m.names.join(', ')}`; renderFriends(); break;
@@ -230,6 +235,18 @@ function frame(now: number) {
   const target = Math.min(.88, (world.id === 'zenith' ? .3 : world.id === 'vesper' ? .14 : .06) + .58 * nightness() + cavern);
   dark += (target - dark) * Math.min(1, dt * 1.5);
   setMood(target > .4 ? 1 : 0);
+  // scenery comes alive a little: steam from vents, fireflies in the jungle at night, glints off crystal, drifting snow
+  if (mp) for (let k = 0; k < 2; k++) if (Math.random() < dt * 14) {
+    const x = Math.round(mp.px + (Math.random() - .5) * 22), y = Math.round(mp.py + (Math.random() - .5) * 22);
+    if (x < 0 || y < 0 || x >= W || y >= H) continue;
+    const d = DECOR[world.decor[y * W + x]];
+    if (d === 'vent') fx.steam(x, y, 1);
+    else if ((d === 'tree' || d === 'bloom' || d === 'fern') && nightness() > .3) fx.motes(x, y, '#d8ff7a', 1);
+    else if (d === 'shard' || d === 'prism') fx.motes(x, y, '#ff9ad8', 1);
+    else if (d === 'bigshroom' || d === 'shrooms') fx.spore(x + .5, y + .5);
+    else if (d === 'spire' || d === 'drift') fx.motes(x, y, '#ffffff', 1);
+    else if (d === 'beacon') fx.sparks(x, y, '#ff6b4a', 1, 30);
+  }
   if (mp && cavern && Math.random() < dt * 8) fx.spore(mp.px + (Math.random() - .5) * 14, mp.py + (Math.random() - .5) * 14);
   if (now - lastClock > 1000) { lastClock = now; $('clock').textContent = timeLabel(); $('needle').style.transform = `rotate(${northAngle() + Math.PI / 2}rad)`; }
   const m = me(), cw = view.clientWidth / zoom, ch = view.clientHeight / zoom;
@@ -395,6 +412,7 @@ function renderInv() {
     const id = save.inv[i], b = document.createElement('button');
     if (id) { const im = new Image(); im.src = ICON[id].u; im.alt = name(id); b.append(im); b.title = `${name(id)}${count(id) > 1 ? ` (${count(id)} in cargo)` : ''}\nWorth ${ITEMS[id].value} cr each${ITEMS[id].heal ? `\nHeals ${ITEMS[id].heal}` : ''}${ITEMS[id].req ? `\n${reqText(id)}` : ''}`; }
     else b.setAttribute('aria-label', 'Empty slot');
+    if (id && ITEMS[id].rare) b.classList.add('rare');
     if (ui === 'trade' && trade?.mySlots.includes(i)) b.classList.add('offered');
     b.onclick = () => { const o = invOptions(i); if (o.length) o[0].f(); };
     b.oncontextmenu = e => { e.preventDefault(); const o = invOptions(i); if (o.length && id) showMenu(o, e.clientX, e.clientY, name(id)); };
@@ -412,20 +430,20 @@ function renderSkills() {
 function renderGear() {
   if (!save) return;
   const eq = save.eq, wid = eq.weapon, w = wid ? ITEMS[wid] : null, gun = !!w?.range;
-  const slot = (s: EquipSlot) => { const id = eq[s]; return `<button data-s="${s}" class="${id ? 'full' : ''}" title="${id ? esc(reqText(id)) : ''}">${id ? `<img src="${ICON[id].u}" alt=""><span>${esc(name(id))}</span><small>${s === 'weapon' ? (gun ? `Range ${w!.range}` : 'Melee') : `+${ITEMS[id].def ?? 0} armour`}</small>` : `<span>${SLOT_NAME[s]}</span><small>Empty</small>`}</button>`; };
+  const slot = (s: EquipSlot) => { const id = eq[s]; return `<button data-s="${s}" class="${id ? 'full' : ''}" title="${id ? esc(reqText(id)) : ''}">${id ? `<img src="${ICON[id].u}" alt=""><span>${esc(name(id))}</span><small>${s === 'weapon' ? (gun ? `Range ${w!.range}` : 'Melee') : s === 'neck' ? `+${ITEMS[id].acc ?? 0} acc · +${ITEMS[id].pow ?? 0} pow` : `+${ITEMS[id].def ?? 0} armour`}</small>` : `<span>${SLOT_NAME[s]}</span><small>Empty</small>`}</button>`; };
   const styles: [Style, string, string][] = gun
     ? [['attack', 'Accurate', 'trains Ranged'], ['strength', 'Rapid', 'trains Ranged'], ['defence', 'Longrange', 'Ranged + Defence']]
     : [['attack', 'Accurate', 'trains Attack'], ['strength', 'Aggressive', 'trains Strength'], ['defence', 'Defensive', 'trains Defence']];
   $('gear').innerHTML = `<div class="gear">${EQUIP_SLOTS.map(slot).join('')}</div>
   <div style="margin-top:10px">
     <div class="stat">Fighting with <b>${gun ? 'Ranged' : 'Melee'}</b></div>
-    <div class="stat">Max hit <b>${maxHit(save.xp, wid)}</b></div>
-    <div class="stat">Accuracy <b>${Math.round(accuracy(save.xp, wid) / 64)}</b></div>
+    <div class="stat">Max hit <b>${maxHit(save.xp, wid, eq.neck)}</b></div>
+    <div class="stat">Accuracy <b>${Math.round(accuracy(save.xp, wid, eq.neck) / 64)}</b></div>
     <div class="stat">Attack speed <b>${((w?.spd ?? 4) * .6).toFixed(1)}s</b></div>
     <div class="stat">Armour bonus <b>+${armourTotal(eq)}</b></div>
   </div>
   <div class="style three">${styles.map(([v, a, b]) => `<button data-st="${v}" class="${save!.style === v ? 'on' : ''}">${a}<br><small>${b}</small></button>`).join('')}</div>
-  <p class="cap">Attack decides how often you hit, Strength how hard. Ranged does both for guns. Weapons need Attack or Ranged to wield; armour needs Defence to wear.</p>`;
+  <p class="cap">Attack decides how often you hit, Strength how hard. Ranged does both for guns. Weapons need Attack or Ranged to wield; armour and amulets need Defence to wear. Amulets are cut from rare finds at the fabricator.</p>`;
   $('gear').querySelectorAll<HTMLButtonElement>('[data-s]').forEach(b => b.onclick = () => send({ t: 'unequip', slot: b.dataset.s as EquipSlot }));
   $('gear').querySelectorAll<HTMLButtonElement>('[data-st]').forEach(b => b.onclick = () => send({ t: 'style', v: b.dataset.st as Style }));
 }
@@ -447,7 +465,7 @@ function renderQuest() {
     const locked = (d.requires || []).some(r => (save!.quests[r]?.stage ?? 0) < 2);
     const body = st === 0 ? `<p class="cap">${locked ? 'Finish ' + d.requires!.map(r => QUESTS[r].name).join(', ') + ' first.' : `Talk to ${giverName(id)} ${OBJ[QUESTS[id].giver].where ?? ''}.`}</p>` : st === 1 ? questSteps(id) : `<p class="cap done">Complete. ${esc(d.summary)}</p>`;
     return `<div class="q"><h3>${esc(d.name)}${st === 2 ? ' ✓' : ''}</h3>${body}</div>`;
-  }).join('')).join('') + `<h3 style="margin-top:14px">How to play</h3><ul><li>Click the ground to walk. Click rocks, wrecks, patches, people or enemies to use them.</li><li>Right-click (or long-press) for every option, including trading with other players.</li><li>Press Enter to chat. Type /w name: message to whisper, /r to reply.</li><li>Shortcuts: I cargo, K skills, G gear, Q quests, F friends, E eat, + and − (or the mouse wheel) to zoom, ← and → to rotate the camera, Esc to close. Click the compass to face north again.</li><li>Ferrite is east, drone wrecks south, glowcaps just north of the outpost.</li><li>Refine ore into ingots at the refinery, then fabricate armour and weapons. Spin silkweed at the loom for suits.</li><li>There are six gear slots: weapon, head, body, legs, hands and feet. Weapons need Attack (melee) or Ranged (guns); armour needs Defence.</li><li>Guns shoot from a distance. Walls block shots. Fabricate a scrap pistol to start training Ranged.</li><li>Cook at the galley stove. Higher Cooking means less burnt food.</li><li>Crawlers live south-east, stalkers in the north-west caverns, sentinels far north-east.</li><li>The Hollow Queen waits south-west. Bring a crew.</li><li>Titanium is on Titan Ridge, east of the crawler craters, guarded by golems.</li><li>South of the wreck field is the Scrapyard Bazaar: three vendors, an aurium quarry and a transit pad. Further out are the Iridium Shelf, the Ember Flats and the Frost Rift.</li><li>Transit pads link Haven Outpost, the Bazaar and the two camps. Use each pad once to link it.</li><li>The stargate south-east of the outpost leads to Vesper (mid game) once Commander Vale's final quest powers it. On Vesper, the Super Stargate leads to Zenith (late game).</li></ul>`;
+  }).join('')).join('') + `<h3 style="margin-top:14px">How to play</h3><ul><li>Click the ground to walk. Click rocks, wrecks, patches, people or enemies to use them.</li><li>Right-click (or long-press) for every option, including trading with other players.</li><li>Press Enter to chat. Type /w name: message to whisper, /r to reply.</li><li>Shortcuts: I cargo, K skills, G gear, Q quests, F friends, E eat, + and − (or the mouse wheel) to zoom, ← and → to rotate the camera, Esc to close. Click the compass to face north again.</li><li>Ferrite is east, drone wrecks south, glowcaps just north of the outpost.</li><li>Refine ore into ingots at the refinery, then fabricate armour and weapons. Spin silkweed at the loom for suits.</li><li>There are six gear slots: weapon, head, body, legs, hands and feet. Weapons need Attack (melee) or Ranged (guns); armour needs Defence.</li><li>Guns shoot from a distance. Walls block shots. Fabricate a scrap pistol to start training Ranged.</li><li>Cook at the galley stove. Higher Cooking means less burnt food.</li><li>Crawlers live south-east, stalkers in the north-west caverns, sentinels far north-east.</li><li>The Hollow Queen waits south-west. Bring a crew.</li><li>Titanium is on Titan Ridge, east of the crawler craters, guarded by golems.</li><li>South of the wreck field is the Scrapyard Bazaar: three vendors, an aurium quarry and a transit pad. Further out are the Iridium Shelf, the Ember Flats and the Frost Rift.</li><li>Transit pads link Haven Outpost, the Bazaar and the two camps. Use each pad once to link it.</li><li>Gathering sometimes turns up a rare find: gems from rocks, lost cores from wrecks, rare plants from patches. Gems and cores become amulets at the fabricator; rare plants cook into the best food. Sell all keeps your rare finds safe.</li><li>Between the camps are landmarks to explore: the Crashed Freighter, the Old Observatory, the Western Badlands, the Eastern Ridge and the North Gully.</li><li>The stargate south-east of the outpost leads to Vesper (mid game) once Commander Vale's final quest powers it. On Vesper, the Super Stargate leads to Zenith (late game).</li></ul>`;
 }
 function renderFriends() {
   if (!save) return; const el = $('friends');

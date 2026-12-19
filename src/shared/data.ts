@@ -11,13 +11,15 @@ export const SKILLS: [SkillId, string][] = [
 export const SKILL_NAME = Object.fromEntries(SKILLS) as Record<SkillId, string>;
 
 export type ArmorSlot = 'head' | 'body' | 'legs' | 'hands' | 'feet';
-export type EquipSlot = 'weapon' | ArmorSlot;
+export type EquipSlot = 'weapon' | ArmorSlot | 'neck';
 export const ARMOR_SLOTS: ArmorSlot[] = ['head', 'body', 'legs', 'hands', 'feet'];
-export const EQUIP_SLOTS: EquipSlot[] = ['weapon', ...ARMOR_SLOTS];
-export const SLOT_NAME: Record<EquipSlot, string> = { weapon: 'Weapon', head: 'Head', body: 'Body', legs: 'Legs', hands: 'Hands', feet: 'Feet' };
+// The order here is the order of the gear panel: three per row, feet alone in the middle at the bottom.
+export const EQUIP_SLOTS: EquipSlot[] = ['weapon', 'head', 'neck', 'hands', 'body', 'legs', 'feet'];
+export const SLOT_NAME: Record<EquipSlot, string> = { weapon: 'Weapon', head: 'Head', body: 'Body', legs: 'Legs', hands: 'Hands', feet: 'Feet', neck: 'Amulet' };
 
 export type IconShape = 'gun' | 'ore' | 'crystal' | 'scrap' | 'chip' | 'ration' | 'gel' | 'blade' | 'lance' | 'cutter' | 'maul' | 'plate' | 'helmet' | 'legs' | 'gloves' | 'boots'
-  | 'coin' | 'mushroom' | 'pod' | 'meat' | 'bowl' | 'pie' | 'burnt' | 'ingot' | 'spool' | 'fabric' | 'chitin' | 'cell' | 'weed';
+  | 'coin' | 'mushroom' | 'pod' | 'meat' | 'bowl' | 'pie' | 'burnt' | 'ingot' | 'spool' | 'fabric' | 'chitin' | 'cell' | 'weed'
+  | 'gem' | 'relic' | 'amulet' | 'core' | 'flower';
 export interface ItemDef {
   name: string;
   value: number;
@@ -28,6 +30,7 @@ export interface ItemDef {
   acc?: number; pow?: number; spd?: number; def?: number;
   range?: number; // ranged weapons only: how many tiles away they can hit
   req?: [SkillId, number];
+  rare?: boolean; // a rare find from gathering: shown in gold
 }
 export type ItemId = string;
 
@@ -94,6 +97,26 @@ const BASE_ITEMS: Record<string, ItemDef> = {
   sovereign_crown: { name: 'Sovereign crown', value: 40000, slot: 'head', def: 150, req: ['defence', 95], icon: ['helmet', '#ffe08a'], examine: 'The crown of a dead empire. Defence +150.' },
   warden_edge: { name: "Warden's edge", value: 6000, slot: 'weapon', acc: 72, pow: 46, spd: 4, req: ['attack', 55], icon: ['blade', '#dff6ff'], examine: 'A blade of living ice from the Rift Warden.' },
   queen_carapace: { name: "Queen's carapace", value: 2400, slot: 'body', def: 64, req: ['defence', 35], icon: ['plate', '#b07ae0'], examine: 'Chitin from the Hollow Queen. Light as foam, hard as hull plate.' },
+  // rare finds: each gathering action has a small chance of turning one up (see RARES below)
+  void_opal: { name: 'Void opal', value: 2500, rare: true, icon: ['gem', '#c89aff'], examine: 'A rare gem with a little galaxy trapped inside. Cut it into an amulet.' },
+  sunstone: { name: 'Sunstone', value: 6000, rare: true, icon: ['gem', '#ffb347'], examine: 'A rare gem as warm as a coal. Cut it into an amulet.' },
+  verdant_emerald: { name: 'Verdant emerald', value: 12000, rare: true, icon: ['gem', '#4fe08a'], examine: 'A rare gem from deep under Vesper. Cut it into an amulet.' },
+  prism_diamond: { name: 'Prism diamond', value: 25000, rare: true, icon: ['gem', '#eaf6ff'], examine: 'Splits light into colours nobody has names for. Very rare.' },
+  data_core: { name: 'Lost data core', value: 2000, rare: true, icon: ['core', '#5fd4c4'], examine: 'A rare intact memory core. Fabricators can build it into amulets.' },
+  ai_core: { name: 'Sleeping AI core', value: 9000, rare: true, icon: ['core', '#ff6b4a'], examine: 'Something in here is dreaming. Fabricators can build it into amulets.' },
+  golden_glowcap: { name: 'Golden glowcap', value: 1500, rare: true, icon: ['mushroom', '#ffd25a'], examine: 'A rare golden mushroom. Cook it into something special.' },
+  phoenix_pepper: { name: 'Phoenix pepper', value: 5000, rare: true, icon: ['weed', '#ff4a2a'], examine: 'A rare pepper that smoulders in your hand. Cook it.' },
+  moonpetal: { name: 'Moonpetal', value: 14000, rare: true, icon: ['flower', '#e8e0ff'], examine: 'A rare flower that only blooms once a century. Cook it.' },
+  precursor_relic: { name: 'Precursor relic', value: 60000, rare: true, icon: ['relic', '#ffe08a'], examine: 'Older than the stargates. Almost nobody has ever found one.' },
+  golden_stew: { name: 'Golden stew', value: 2400, heal: 40, icon: ['bowl', '#ffd25a'], examine: 'Restores 40 health. Fit for a commander.' },
+  phoenix_curry: { name: 'Phoenix curry', value: 7500, heal: 60, icon: ['bowl', '#ff4a2a'], examine: 'Restores 60 health. Breathe out carefully.' },
+  moonpetal_elixir: { name: 'Moonpetal elixir', value: 20000, heal: 99, icon: ['gel', '#e8e0ff'], examine: 'Restores 99 health. Tastes like a quiet night.' },
+  // amulets, cut from rare finds at the fabricator
+  opal_amulet: { name: 'Opal amulet', value: 3200, slot: 'neck', acc: 6, pow: 3, def: 4, req: ['defence', 15], icon: ['amulet', '#c89aff'], examine: 'Accuracy +6, power +3, armour +4.' },
+  sunstone_amulet: { name: 'Sunstone amulet', value: 9500, slot: 'neck', acc: 14, pow: 7, def: 10, req: ['defence', 40], icon: ['amulet', '#ffb347'], examine: 'Accuracy +14, power +7, armour +10.' },
+  emerald_amulet: { name: 'Emerald amulet', value: 24000, slot: 'neck', acc: 24, pow: 12, def: 18, req: ['defence', 60], icon: ['amulet', '#4fe08a'], examine: 'Accuracy +24, power +12, armour +18.' },
+  prism_amulet: { name: 'Prism amulet', value: 42000, slot: 'neck', acc: 36, pow: 18, def: 28, req: ['defence', 80], icon: ['amulet', '#eaf6ff'], examine: 'Accuracy +36, power +18, armour +28.' },
+  precursor_amulet: { name: 'Precursor amulet', value: 120000, slot: 'neck', acc: 50, pow: 26, def: 40, req: ['defence', 92], icon: ['amulet', '#ffe08a'], examine: 'Accuracy +50, power +26, armour +40. One of a kind, probably.' },
   credits: { name: 'Credits', value: 1, icon: ['coin', '#ffd25a'], examine: 'Outpost scrip.' },
 };
 
@@ -116,7 +139,14 @@ export const CRAFT: Record<Station, Recipe[]> = {
     { out: 'voidsteel_ingot', need: { voidsteel: 1, scrap: 2 }, lvl: 80, xp: 260 },
     { out: 'starcore_ingot', need: { starcore: 1, reactor_cell: 1 }, lvl: 90, xp: 330 },
   ],
-  fab: [{ out: 'medgel', need: { scrap: 2, circuit: 1 }, lvl: 10, xp: 32 }],
+  fab: [
+    { out: 'medgel', need: { scrap: 2, circuit: 1 }, lvl: 10, xp: 32 },
+    { out: 'opal_amulet', need: { void_opal: 1, aurium_ingot: 2 }, lvl: 20, xp: 400 },
+    { out: 'sunstone_amulet', need: { sunstone: 1, titan_ingot: 2, data_core: 1 }, lvl: 45, xp: 1200 },
+    { out: 'emerald_amulet', need: { verdant_emerald: 1, viridium_ingot: 2, ai_core: 1 }, lvl: 65, xp: 2800 },
+    { out: 'prism_amulet', need: { prism_diamond: 1, voidsteel_ingot: 2, ai_core: 1 }, lvl: 85, xp: 5000 },
+    { out: 'precursor_amulet', need: { precursor_relic: 1, starcore_ingot: 2, prism_diamond: 1 }, lvl: 95, xp: 9000 },
+  ],
   loom: [
     { out: 'fiber_spool', need: { silkweed: 2 }, lvl: 1, xp: 14 },
     { out: 'mesh_liner', need: { fiber_spool: 2, scrap: 1 }, lvl: 12, xp: 38 },
@@ -131,6 +161,9 @@ export const CRAFT: Record<Station, Recipe[]> = {
     { out: 'glowfruit_salad', need: { glowfruit: 2 }, lvl: 62, xp: 190 },
     { out: 'brute_roast', need: { brute_meat: 1 }, lvl: 72, xp: 240 },
     { out: 'starbloom_tea', need: { starbloom: 1, glowfruit: 1 }, lvl: 85, xp: 320 },
+    { out: 'golden_stew', need: { golden_glowcap: 1, glowcap: 2 }, lvl: 25, xp: 600 },
+    { out: 'phoenix_curry', need: { phoenix_pepper: 1, emberroot: 2 }, lvl: 50, xp: 1500 },
+    { out: 'moonpetal_elixir', need: { moonpetal: 1, starbloom: 1 }, lvl: 80, xp: 3500 },
   ],
 };
 export const burnChance = (lvl: number, req: number) => Math.max(.03, .45 - (lvl - req) * .035);
@@ -248,6 +281,7 @@ export const isItem = (id: unknown): id is ItemId => typeof id === 'string' && O
 
 // ---- World objects ----
 export type ObjType = 'ferrite' | 'cobalt' | 'xenite' | 'titanium' | 'aurium' | 'iridium' | 'emberite' | 'cryonite' | 'viridium' | 'solarite' | 'voidsteel' | 'starcore' | 'wreck' | 'hulk'
+  | 'cruiser' | 'ark'
   | 'glowcap' | 'sporepod' | 'silkweed' | 'emberroot' | 'frostberry' | 'lumen' | 'glowfruit' | 'starbloom'
   | 'locker' | 'fab' | 'refinery' | 'loom' | 'med' | 'galley' | 'pad' | 'stargate' | 'supergate'
   | 'trader' | 'vale' | 'marrow' | 'kade' | 'rho' | 'fen' | 'tal' | 'iska' | 'oro' | 'lyss' | 'quill' | 'nyx';
@@ -274,6 +308,8 @@ export const OBJ: Record<ObjType, ObjDef> = {
   titanium: { name: 'Titanium vein', act: 'Mine', skill: 'mining', lvl: 40, xp: 125, loot: [['titanium', 1]], dep: .7, resp: 26, examine: 'Pale metal threaded through black rock.' },
   wreck: { name: 'Drone wreck', act: 'Salvage', skill: 'salvage', lvl: 1, xp: 20, loot: [['scrap', .8], ['circuit', .2]], dep: .4, resp: 8, examine: 'What is left of a patrol drone.' },
   hulk: { name: 'Freighter hulk', act: 'Salvage', skill: 'salvage', lvl: 20, xp: 55, loot: [['scrap', .47], ['circuit', .35], ['medgel', .14], ['reactor_cell', .04]], dep: .3, resp: 18, examine: 'A cargo hauler that never made it home.' },
+  cruiser: { name: 'Derelict cruiser', act: 'Salvage', skill: 'salvage', lvl: 60, xp: 175, loot: [['scrap', .25], ['circuit', .4], ['reactor_cell', .2], ['medgel', .15]], dep: .4, resp: 20, examine: 'A warship that crashed long before the outpost was built.' },
+  ark: { name: 'Fallen ark', act: 'Salvage', skill: 'salvage', lvl: 80, xp: 300, loot: [['circuit', .45], ['reactor_cell', .35], ['scrap', .2]], dep: .45, resp: 26, examine: 'A colony ship of glass and gold. Nobody knows who built it.' },
   glowcap: { name: 'Glowcap patch', act: 'Forage', skill: 'forage', lvl: 1, xp: 16, loot: [['glowcap', 1]], dep: .35, resp: 8, examine: 'Soft blue light, and a smell like rain.' },
   silkweed: { name: 'Silkweed tuft', act: 'Forage', skill: 'forage', lvl: 8, xp: 26, loot: [['silkweed', 1]], dep: .4, resp: 10, examine: 'Silvery strands ripple without any wind.' },
   sporepod: { name: 'Spore pod cluster', act: 'Forage', skill: 'forage', lvl: 18, xp: 44, loot: [['spore_pod', 1]], dep: .5, resp: 15, examine: 'The pods twitch when you get close.' },
@@ -546,20 +582,44 @@ export function combatLevel(xp: Record<SkillId, number>) {
 export type Style = 'attack' | 'strength' | 'defence';
 export const isRanged = (id: ItemId | null) => !!(id && ITEMS[id]?.range);
 /** The most a hit can do: Strength drives melee, Ranged drives guns; the weapon's power adds on top. */
-export function maxHit(xp: Record<SkillId, number>, weapon: ItemId | null) {
+export function maxHit(xp: Record<SkillId, number>, weapon: ItemId | null, neck: ItemId | null = null) {
   const w = weapon ? ITEMS[weapon] : null, L = levelOf(xp[w?.range ? 'ranged' : 'strength'] || 0);
-  return 1 + Math.floor((L + 8 + (w?.pow ?? 0) * 2) / 7);
+  return 1 + Math.floor((L + 8 + ((w?.pow ?? 0) + (neck ? ITEMS[neck]?.pow ?? 0 : 0)) * 2) / 7);
 }
 /** Accuracy roll: Attack for melee, Ranged for guns, plus the weapon's accuracy bonus. */
-export function accuracy(xp: Record<SkillId, number>, weapon: ItemId | null) {
+export function accuracy(xp: Record<SkillId, number>, weapon: ItemId | null, neck: ItemId | null = null) {
   const w = weapon ? ITEMS[weapon] : null;
-  return (levelOf(xp[w?.range ? 'ranged' : 'attack'] || 0) + 8) * (64 + (w?.acc ?? 0));
+  return (levelOf(xp[w?.range ? 'ranged' : 'attack'] || 0) + 8) * (64 + (w?.acc ?? 0) + (neck ? ITEMS[neck]?.acc ?? 0 : 0));
 }
 export function reqText(id: ItemId) {
   const r = ITEMS[id]?.req; return r ? `Needs ${SKILL_NAME[r[0]]} ${r[1]} to ${r[0] === 'defence' ? 'wear' : 'wield'}` : '';
 }
 export function armourTotal(eq: Record<EquipSlot, ItemId | null>) {
-  let d = 0; for (const s of ARMOR_SLOTS) { const id = eq[s]; if (id && ITEMS[id]) d += ITEMS[id].def || 0; } return d;
+  let d = 0; for (const s of [...ARMOR_SLOTS, 'neck'] as EquipSlot[]) { const id = eq[s]; if (id && ITEMS[id]) d += ITEMS[id].def || 0; } return d;
+}
+
+// ---- Rare finds ----
+// Each successful gather has a small chance of a rare find, picked by the skill and how high-level the node is.
+// The chance grows a little with your level above the node, up to half again. The Precursor relic can turn up
+// from any gathering, anywhere, but it is far rarer still.
+export const RARE_CHANCE = 1 / 800, RELIC_CHANCE = 1 / 9000;
+export const RARES: { skill: SkillId; upTo: number; item: ItemId; where: string }[] = [
+  { skill: 'mining', upTo: 24, item: 'void_opal', where: 'Mining low-level rocks' },
+  { skill: 'mining', upTo: 59, item: 'sunstone', where: 'Mining rocks of level 25 to 59' },
+  { skill: 'mining', upTo: 79, item: 'verdant_emerald', where: 'Mining on Vesper (level 60 to 79 rocks)' },
+  { skill: 'mining', upTo: 99, item: 'prism_diamond', where: 'Mining level 80+ rocks on Zenith' },
+  { skill: 'salvage', upTo: 19, item: 'data_core', where: 'Salvaging drone wrecks' },
+  { skill: 'salvage', upTo: 99, item: 'ai_core', where: 'Salvaging hulks, cruisers and arks' },
+  { skill: 'forage', upTo: 29, item: 'golden_glowcap', where: 'Foraging low-level plants' },
+  { skill: 'forage', upTo: 59, item: 'phoenix_pepper', where: 'Foraging plants of level 30 to 59' },
+  { skill: 'forage', upTo: 99, item: 'moonpetal', where: 'Foraging on Vesper and Zenith' },
+];
+/** Roll for a rare find after a successful gather. r1 and r2 are random numbers in [0,1). */
+export function rollRare(skill: SkillId, nodeLvl: number, lvl: number, r1: number, r2: number): ItemId | null {
+  const boost = 1 + Math.min(.5, Math.max(0, lvl - nodeLvl) / 60);
+  if (r1 < RELIC_CHANCE * boost) return 'precursor_relic';
+  if (r2 < RARE_CHANCE * boost) return RARES.find(r => r.skill === skill && nodeLvl <= r.upTo)?.item ?? null;
+  return null;
 }
 
 // ---- Player save format ----
@@ -584,7 +644,7 @@ export function freshSave(): PlayerSave {
   return {
     xp: { attack: 0, strength: 0, defence: 0, ranged: 0, hull: xpFor(10), mining: 0, salvage: 0, forage: 0, refine: 0, fab: 0, tailor: 0, cook: 0 },
     inv: ['ration', 'ration', 'ration', ...Array(INV_SIZE - 3).fill(null)], bank: {},
-    eq: { weapon: null, head: null, body: null, legs: null, hands: null, feet: null },
+    eq: { weapon: null, head: null, body: null, legs: null, hands: null, feet: null, neck: null },
     credits: 25, quests: {}, friends: [], pads: ['outpost'], world: 'kessra', gates: [], style: 'attack', pos: [...START], hp: 10,
   };
 }

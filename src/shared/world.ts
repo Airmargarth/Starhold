@@ -26,6 +26,12 @@ function vnoise(x: number, y: number) {
 }
 const fbm = (x: number, y: number) => vnoise(x, y) * .6 + vnoise(x * 2.1 + 7, y * 2.1 + 3) * .3 + vnoise(x * 4.3 + 1, y * 4.3 + 9) * .1;
 
+/** Scenery: purely decoration, but the solid kinds block walking like a rock would. Index 0 means nothing. */
+export const DECOR = ['', 'pebbles', 'boulder', 'bones', 'debris', 'beacon', 'shrooms', 'bigshroom', 'basalt', 'vent', 'spire', 'drift', 'fern', 'tree', 'bloom', 'reeds', 'shard', 'prism'] as const;
+export type DecorKind = typeof DECOR[number];
+const SOLID = new Set<DecorKind>(['boulder', 'beacon', 'bigshroom', 'basalt', 'spire', 'tree', 'shard']);
+const DK = (k: DecorKind) => DECOR.indexOf(k);
+
 export interface WorldObj { id: number; type: ObjType; x: number; y: number }
 export interface EnemySpawn { id: number; kind: EnemyKind; x: number; y: number }
 export type PadId = 'outpost' | 'bazaar' | 'ember' | 'frost' | 'landing' | 'grove' | 'spire' | 'rim';
@@ -39,6 +45,10 @@ export class World {
   map = new Uint8Array(W * H);
   shade = new Float32Array(W * H);
   objAt = new Int16Array(W * H).fill(-1);
+  /** Scenery on each tile (an index into DECOR), whether it blocks, and which walls are old ruins rather than outpost walls. */
+  decor = new Uint8Array(W * H);
+  block = new Uint8Array(W * H);
+  ruinWall = new Uint8Array(W * H);
   objs: WorldObj[] = [];
   spawns: EnemySpawn[] = [];
   pads: { id: PadId; obj: WorldObj }[] = [];
@@ -50,6 +60,7 @@ export class World {
     if (id === 'vesper') { this.seed = 9137; this.vesper(); }
     else if (id === 'zenith') { this.seed = 31337; this.zenith(); }
     else this.kessra();
+    this.decorate(id === 'kessra' ? 11 : id === 'vesper' ? 23 : 37);
   }
 
   private rnd() { this.seed = (Math.imul(this.seed, 1664525) + 1013904223) >>> 0; return this.seed / 4294967296; }
@@ -143,6 +154,25 @@ export class World {
     this.corridor([[110, 87], [118, 90]], ICE); this.carve(125, 92, 9, ICE); this.carve(139, 100, 5, ICE); this.corridor([[130, 95], [137, 99]], ICE);
     this.cluster('cryonite', 126, 93, 7, 6); this.cluster('frostberry', 117, 90, 5, 3);
     this.spawn('wraith', 126, 93, 6, 6); this.spawn('warden', 139, 100, 1, 0);
+    // ---- landmarks between the camps ----
+    // the Crashed Freighter, a wreck field in the middle of the map
+    this.corridor([[82, 50], [86, 65]]); this.corridor([[86, 79], [84, 92]]); this.carve(86, 72, 7, CRATER);
+    this.cluster('hulk', 86, 72, 6, 5); this.cluster('wreck', 86, 72, 4, 6); this.spawn('drone', 86, 72, 4, 6); this.spawn('crawler', 87, 73, 3, 5);
+    // the Old Observatory: ruins on a hill in the north
+    this.corridor([[96, 26], [95, 15]]); this.carve(95, 10, 6); this.ruin(89, 5, 101, 15);
+    this.cluster('cobalt', 95, 10, 3, 4); this.cluster('xenite', 95, 9, 2, 3); this.spawn('sentinel', 95, 10, 3, 4);
+    // the Western Badlands, below the Hollow Queen's lair
+    this.corridor([[20, 62], [16, 70]]); this.carve(16, 72, 6);
+    this.cluster('ferrite', 16, 72, 4, 5); this.cluster('aurium', 15, 73, 3, 5); this.cluster('silkweed', 17, 71, 3, 5); this.spawn('rat', 16, 72, 4, 5);
+    // the Eastern Ridge: a second titanium dig past the Iridium Shelf
+    this.corridor([[104, 56], [120, 54], [130, 56]]); this.carve(135, 56, 6, CRATER);
+    this.cluster('titanium', 135, 56, 4, 5); this.cluster('iridium', 134, 55, 2, 5); this.spawn('golem', 135, 56, 3, 5);
+    // the North Gully, a quiet spot above the outpost
+    this.corridor([[24, 12], [42, 8]]); this.carve(42, 8, 4);
+    this.cluster('glowcap', 42, 8, 3, 3); this.cluster('cobalt', 43, 8, 2, 3); this.cluster('silkweed', 41, 9, 2, 3); this.spawn('stalker', 42, 8, 2, 3);
+    // odd nodes along the roads
+    this.cluster('ferrite', 45, 47, 2, 3); this.cluster('silkweed', 66, 92, 2, 3); this.cluster('aurium', 36, 70, 2, 3); this.cluster('glowcap', 88, 52, 2, 3);
+    this.cluster('emberroot', 112, 33, 2, 3); this.cluster('frostberry', 96, 90, 2, 3); this.cluster('wreck', 52, 30, 2, 3);
   }
 
   // ======================================================================== Vesper (mid game)
@@ -171,6 +201,24 @@ export class World {
     // the Super Stargate site, far east
     this.corridor([[104, 30], [124, 40], [134, 54]]); this.corridor([[116, 74], [134, 58]]);
     this.carve(136, 55, 5, CRATER); this.addObj('supergate', 136, 55);
+    // ---- landmarks ----
+    // the wreck of the cruiser Long Dawn, north of the landing
+    this.corridor([[19, 34], [30, 24], [42, 18]]); this.carve(42, 18, 6, CRATER);
+    this.cluster('cruiser', 42, 18, 5, 5); this.spawn('stinger', 42, 18, 3, 5);
+    // the Sunken Temple, in the middle of the jungle
+    this.corridor([[64, 48], [80, 62], [90, 84]]); this.carve(80, 62, 7); this.ruin(74, 56, 86, 68);
+    this.cluster('viridium', 80, 62, 3, 4); this.cluster('solarite', 80, 61, 2, 4); this.cluster('glowfruit', 79, 63, 2, 5);
+    this.spawn('shade', 80, 62, 2, 4); this.spawn('stinger', 80, 62, 2, 5);
+    // the Mire, south of the landing
+    this.corridor([[26, 74], [20, 92]]); this.carve(20, 92, 5);
+    this.cluster('lumen', 20, 92, 3, 4); this.cluster('glowfruit', 21, 91, 3, 4); this.spawn('brute', 20, 92, 2, 4);
+    // the Northern Bloom, a fungal hollow in the far north-east
+    this.corridor([[118, 37], [128, 18]]); this.carve(128, 16, 6, FUNGAL);
+    this.cluster('solarite', 128, 16, 4, 5); this.cluster('lumen', 127, 17, 3, 5); this.spawn('shade', 128, 16, 3, 5);
+    // a second cruiser down on the southern shore
+    this.corridor([[90, 84], [100, 98]]); this.carve(100, 100, 5, CRATER);
+    this.cluster('cruiser', 100, 100, 3, 4); this.spawn('brute', 100, 100, 2, 4);
+    this.cluster('viridium', 75, 28, 2, 3); this.cluster('lumen', 70, 90, 2, 3); this.cluster('glowfruit', 40, 52, 2, 3);
   }
 
   // ======================================================================== Zenith (late game)
@@ -194,12 +242,82 @@ export class World {
     // the Sovereign's throne, ringed with plasma
     this.corridor([[110, 76], [124, 88], [130, 94]]); this.carve(132, 96, 7, GLASS); this.pools(132, 96, 7, PLASMA, .12, 41);
     this.spawn('sovereign', 132, 96, 1, 0);
+    // ---- landmarks ----
+    // the Fallen Ark, a crashed colony ship south of the gate
+    this.corridor([[19, 38], [30, 56], [40, 70]]); this.carve(40, 70, 7, CRATER);
+    this.cluster('ark', 40, 70, 5, 5); this.spawn('seraph', 40, 70, 3, 5); this.cluster('starbloom', 41, 71, 2, 5);
+    // the Crystal Garden in the south
+    this.corridor([[40, 70], [56, 84], [70, 92], [96, 76]]); this.carve(70, 92, 7, GLASS);
+    this.cluster('starbloom', 70, 92, 4, 5); this.cluster('voidsteel', 71, 91, 3, 5); this.spawn('seraph', 70, 92, 3, 5);
+    // the Northern Ruins, the oldest place on Zenith
+    this.corridor([[66, 30], [88, 22], [110, 18]]); this.carve(110, 18, 8); this.ruin(103, 11, 117, 25);
+    this.cluster('voidsteel', 110, 18, 3, 5); this.cluster('starcore', 110, 17, 3, 5); this.cluster('ark', 109, 19, 2, 6); this.spawn('devourer', 110, 18, 3, 5);
+    // the East Flats
+    this.corridor([[110, 24], [138, 40]]); this.carve(138, 40, 5);
+    this.cluster('starcore', 138, 40, 2, 4); this.cluster('starbloom', 137, 41, 2, 4); this.spawn('devourer', 138, 40, 2, 4);
+    this.cluster('starbloom', 36, 46, 2, 3); this.cluster('voidsteel', 80, 50, 2, 3);
   }
 
+  /** Old broken walls: a rectangle with gaps, always open in the middle of each side. */
+  private ruin(x0: number, y0: number, x1: number, y1: number) {
+    const mx = (x0 + x1) >> 1, my = (y0 + y1) >> 1;
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      if (x !== x0 && x !== x1 && y !== y0 && y !== y1) continue;
+      if (Math.abs(x - mx) <= 1 || Math.abs(y - my) <= 1) continue;
+      if (hash(x * 5 + 3, y * 9 + 1) < .38 || !this.groundAt(x, y)) continue;
+      this.map[y * W + x] = WALL; this.ruinWall[y * W + x] = 1;
+    }
+  }
+  /** Scatter scenery. Solid pieces stand alone, never next to each other, a wall, a node, a spawn or a doorway, so they can never cut a path. */
+  private decorate(salt: number) {
+    const near = new Uint8Array(W * H); // 1: within 2 tiles of an object, 2: within 3
+    for (const o of this.objs) for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) {
+      const x = o.x + dx, y = o.y + dy; if (x < 0 || y < 0 || x >= W || y >= H) continue;
+      const i = y * W + x, r = Math.max(Math.abs(dx), Math.abs(dy)); near[i] = Math.max(near[i], r <= 2 ? 2 : 1);
+    }
+    const spawnNear = (x: number, y: number) => this.spawns.some(s => cheb(s.x, s.y, x, y) <= 1);
+    const within = (x: number, y: number, r: number, f: (t: number, i: number) => boolean) => {
+      for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) { const xx = x + dx, yy = y + dy; if (xx >= 0 && yy >= 0 && xx < W && yy < H && f(this.map[yy * W + xx], yy * W + xx)) return true; }
+      return false;
+    };
+    for (let y = 3; y < H - 3; y++) for (let x = 3; x < W - 3; x++) {
+      const i = y * W + x, t = this.map[i];
+      if (!this.groundAt(x, y) || t === DECK || near[i] === 2) continue;
+      const h = hash(x * 31 + salt, y * 17 + salt * 3);
+      let flat: DecorKind | '' = '', solid: DecorKind | '' = '';
+      if (t === GROUND || t === CRATER) {
+        if (within(x, y, 3, tt => tt === LAVA)) { solid = h < .045 ? 'basalt' : ''; flat = h > .955 ? 'vent' : ''; }
+        else { solid = h < .018 ? 'boulder' : h < .021 ? 'beacon' : ''; flat = h > .95 ? 'pebbles' : h > .94 ? 'debris' : h > .935 ? 'bones' : ''; }
+      } else if (t === FUNGAL) { solid = h < .035 ? 'bigshroom' : ''; flat = h > .92 ? 'shrooms' : ''; }
+      else if (t === ICE) { solid = h < .035 ? 'spire' : ''; flat = h > .94 ? 'drift' : ''; }
+      else if (t === MOSS) {
+        if (within(x, y, 1, tt => tt === WATER)) flat = h > .88 ? 'reeds' : '';
+        else { solid = h < .05 ? 'tree' : ''; flat = h > .93 ? 'fern' : h > .9 ? 'bloom' : ''; }
+      } else if (t === GLASS) { solid = h < .03 ? 'shard' : ''; flat = h > .95 ? 'prism' : h > .93 ? 'pebbles' : ''; }
+      if (solid) {
+        const ok = !near[i] && !spawnNear(x, y)
+          && !within(x, y, 1, tt => !(tt === GROUND || tt === CRATER || tt === FUNGAL || tt === ICE || tt === MOSS || tt === GLASS))
+          && !within(x, y, 2, (tt, j) => tt === WALL || tt === DECK || this.block[j] === 1);
+        if (ok) { this.decor[i] = DK(solid); this.block[i] = 1; continue; }
+        flat = t === MOSS ? 'fern' : t === FUNGAL ? 'shrooms' : t === ICE ? 'drift' : t === GLASS ? 'prism' : 'pebbles';
+      }
+      if (flat) this.decor[i] = DK(flat);
+    }
+  }
+  /** The nearest free tile to (x,y), for pilots whose saved spot is now blocked. */
+  nearestOpen(x: number, y: number): [number, number] | null {
+    for (let r = 1; r <= 6; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+      if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+      if (this.passable(x + dx, y + dy)) return [x + dx, y + dy];
+    }
+    return null;
+  }
   private addGate(type: ObjType, x: number, y: number) { this.addObj(type, x, y); this.gate = this.objs[this.objs.length - 1]; }
   private addPad(id: PadId, x: number, y: number) { this.addObj('pad', x, y); this.pads.push({ id, obj: this.objs[this.objs.length - 1] }); }
   private addObj(type: ObjType, x: number, y: number) { const id = this.objs.length; this.objAt[y * W + x] = id; this.objs.push({ id, type, x, y }); }
-  walkable(x: number, y: number) { const t = this.tile(x, y); return t === GROUND || t === DECK || t === CRATER || t === FUNGAL || t === ICE || t === MOSS || t === GLASS; }
+  /** The tile itself can be walked on, ignoring scenery. */
+  private groundAt(x: number, y: number) { const t = this.tile(x, y); return t === GROUND || t === DECK || t === CRATER || t === FUNGAL || t === ICE || t === MOSS || t === GLASS; }
+  walkable(x: number, y: number) { return this.groundAt(x, y) && !this.block[y * W + x]; }
   passable(x: number, y: number) { return this.walkable(x, y) && this.objAt[y * W + x] < 0; }
   private openAround(x: number, y: number) { let n = 0; for (const [dx, dy] of DIRS) if (this.passable(x + dx, y + dy)) n++; return n; }
   private cluster(type: ObjType, cx: number, cy: number, n: number, r: number) {

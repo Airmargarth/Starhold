@@ -25,6 +25,19 @@ Starhold has three worlds, all hosted by one server. Chat, whispers and the frie
 
 Each world has its own transit pads, vendor, locker and crafting stations. Vesper's boss is the Hydra; Zenith's is the Sovereign. Skills now go up to level 99.
 
+## Rare finds
+
+Every successful gather has a small chance of a rare find: about 1 in 800, a little more often when you are well above the node's level. Everyone online hears about it.
+
+| Skill | Rare finds | Used for |
+|---|---|---|
+| Mining | Void opal, Sunstone, Verdant emerald, Prism diamond (by rock level) | Amulets at the fabricator |
+| Salvage | Lost data core (drone wrecks), Sleeping AI core (hulks, cruisers, arks) | Amulets at the fabricator |
+| Foraging | Golden glowcap, Phoenix pepper, Moonpetal (by plant level) | The best food in the game |
+| Any | Precursor relic (about 1 in 9,000) | The Precursor amulet |
+
+Amulets go in the new Amulet slot and add accuracy, power and armour. Sell all leaves rare finds in your cargo.
+
 ## What you need
 
 - [Node.js](https://nodejs.org) 20.19 or newer (the LTS version is fine)
@@ -80,7 +93,8 @@ npx tsx scripts/craft-test.ts  # with the server running: refining, fabricating,
 npx tsx scripts/boss-sim.ts    # offline: a three-pilot crew fights the Hollow Queen
 npx tsx scripts/ranged-sim.ts  # offline: Strength, guns, line of sight, save migration
 npx tsx scripts/expansion-sim.ts
-npx tsx scripts/worlds-sim.ts # offline: vendors, transit pads, new quests, the Rift Warden
+npx tsx scripts/worlds-sim.ts
+npx tsx scripts/rares-sim.ts # offline: vendors, transit pads, new quests, the Rift Warden
 ```
 
 ## How it's built

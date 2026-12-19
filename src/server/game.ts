@@ -2,7 +2,7 @@
 // Browsers only send intentions ("walk there", "mine that"); the server decides what actually happens.
 import { WebSocket } from 'ws';
 import {
-  CRAFT, ENEMY, EQUIP_SLOTS, INV_SIZE, ITEMS, accuracy, maxHit, OBJ, QUESTS, SHOPS, SKILL_NAME, STATION_SKILL, START, armourTotal, burnChance, combatLevel, isItem, levelOf, questFor,
+  CRAFT, ENEMY, EQUIP_SLOTS, INV_SIZE, ITEMS, accuracy, maxHit, rollRare, OBJ, QUESTS, SHOPS, SKILL_NAME, STATION_SKILL, START, armourTotal, burnChance, combatLevel, isItem, levelOf, questFor,
   type EnemyKind, type EquipSlot, type ItemId, type ObjType, type PlayerSave, type QuestState, type SkillId, type Station, type UiKind,
 } from '../shared/data.ts';
 import { DIRS, PAD_NAMES, WORLDS, WORLD_ORDER, World, cheb, los, type PadId, type WorldId, type WorldObj } from '../shared/world.ts';
@@ -74,7 +74,7 @@ export class Game {
       this.leave(p); p.ws.close();
     }
     save.world = this.world.id;
-    if (!this.world.walkable(save.pos[0], save.pos[1])) save.pos = this.respawnPoint();
+    if (!this.world.walkable(save.pos[0], save.pos[1])) save.pos = this.world.nearestOpen(save.pos[0], save.pos[1]) ?? this.respawnPoint();
     save.hp = Math.max(1, Math.min(levelOf(save.xp.hull), save.hp | 0));
     const p = new Player(nextPlayer++, name, save, ws);
     this.players.set(p.id, p);
@@ -116,7 +116,7 @@ export class Game {
 
   send(p: Player, m: S2C) { if (p.ws.readyState === WebSocket.OPEN) p.ws.send(JSON.stringify(m)); }
   broadcast(m: S2C) { const s = JSON.stringify(m); for (const p of this.players.values()) if (p.ws.readyState === WebSocket.OPEN) p.ws.send(s); }
-  msg(p: Player, text: string, c?: 'g' | 'w' | 'y') { this.send(p, { t: 'msg', text, c }); }
+  msg(p: Player, text: string, c?: 'g' | 'w' | 'y' | 'r') { this.send(p, { t: 'msg', text, c }); }
   sendOnline() { this.hub.sendOnline(); }
   private byName(name: string) { const n = name.toLowerCase(); for (const p of this.hub.all()) if (p.name.toLowerCase() === n) return p; return undefined; }
 
@@ -249,10 +249,13 @@ export class Game {
   }
   private sellCargo(p: Player) {
     let total = 0, n = 0;
-    p.save.inv.forEach((id, i) => { if (id && ITEMS[id].value) { total += ITEMS[id].value; n++; p.save.inv[i] = null; } });
+    // rare finds are kept: selling them should be a choice, not an accident
+    let kept = 0;
+    p.save.inv.forEach((id, i) => { if (id && ITEMS[id].rare) { kept++; return; } if (id && ITEMS[id].value) { total += ITEMS[id].value; n++; p.save.inv[i] = null; } });
     if (!n) return this.msg(p, 'Nothing in your cargo that Ibo will buy.');
     p.save.credits += total; p.dirty = true;
     this.msg(p, `You sell ${n} item${n === 1 ? '' : 's'} for ${total.toLocaleString()} credits.`, 'g');
+    if (kept) this.msg(p, `You keep your rare find${kept === 1 ? '' : 's'}. Sell ${kept === 1 ? 'it' : 'them'} one at a time if you really mean to.`);
   }
   private withdraw(p: Player, id: ItemId, want: number) {
     const have = p.save.bank[id] || 0; if (!have) return;
@@ -559,6 +562,8 @@ export class Game {
         const it = pick(d.loot!);
         this.addItem(p, it); this.gainXp(p, d.skill!, d.xp!);
         this.msg(p, `You ${verb} some ${ITEMS[it].name.toLowerCase()}.`);
+        const rare = rollRare(d.skill!, d.lvl!, p.lvl(d.skill!), Math.random(), Math.random());
+        if (rare) this.rareFind(p, rare, d.skill!);
         if (Math.random() < d.dep!) {
           this.depleted.set(o.id, this.tk + d.resp!);
           for (const q of this.players.values()) { const qa = q.action; if (qa && qa.type === 'obj' && qa.obj === o) { q.action = null; q.anim = null; } }
@@ -578,8 +583,8 @@ export class Game {
     if (e.target === null) e.target = p.id;
     if (p.cd > 0) return;
     const wid = p.save.eq.weapon, w = wid ? ITEMS[wid] : null, ranged = !!w?.range, E = ENEMY[e.kind];
-    const hit = Math.random() < hitChance(accuracy(p.save.xp, wid), (E.def + 8) * 64);
-    const dmg = hit ? Math.min(e.hp, 1 + Math.floor(Math.random() * maxHit(p.save.xp, wid))) : 0;
+    const hit = Math.random() < hitChance(accuracy(p.save.xp, wid, p.save.eq.neck), (E.def + 8) * 64);
+    const dmg = hit ? Math.min(e.hp, 1 + Math.floor(Math.random() * maxHit(p.save.xp, wid, p.save.eq.neck))) : 0;
     p.cd = w?.spd ?? 4; p.swing = true; p.shotAt = e.id;
     e.hp -= dmg; this.splats.push({ on: 'e', id: e.id, d: dmg });
     if (dmg) {
@@ -591,6 +596,15 @@ export class Game {
       this.gainXp(p, 'hull', dmg * 1.4);
     }
     if (e.hp <= 0) this.kill(e, p);
+  }
+
+  /** A rare find: into the cargo (or the locker if full), with a fanfare for the finder and news for everyone. */
+  rareFind(p: Player, id: ItemId, skill: SkillId) {
+    this.giveOrBank(p, id);
+    const name = ITEMS[id].name, a = /^[AEIOU]/.test(name) ? 'an' : 'a';
+    this.send(p, { t: 'rare', item: id });
+    this.msg(p, `Rare find! You found ${a} ${name.toLowerCase()}!`, 'r');
+    this.hub.broadcastAll({ t: 'msg', text: `★ ${p.name} found ${a} ${name} while ${skill === 'mining' ? 'mining' : skill === 'salvage' ? 'salvaging' : 'foraging'} on ${WORLDS[this.world.id].name}!`, c: 'r' });
   }
 
   private kill(e: Enemy, killer: Player) {

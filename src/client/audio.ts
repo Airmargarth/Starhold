@@ -61,6 +61,7 @@ export const sfx = {
   level() { [523, 659, 784, 1047].forEach((f, i) => tone(f, .32, 'triangle', .14, undefined, i * .11)); },
   death() { tone(440, .9, 'sawtooth', .1, 70); noise(.6, 300, 'lowpass', .2); },
   open() { tone(880, .08, 'sine', .08); tone(1320, .12, 'sine', .06, undefined, .06); },
+  rare() { [784, 988, 1175, 1568, 1976].forEach((f, i) => tone(f, .5, 'sine', .12, undefined, i * .08)); [1568, 2349].forEach((f, i) => tone(f, .9, 'triangle', .06, undefined, .45 + i * .1)); },
   kill() { noise(.3, 900, 'lowpass', .3); tone(vary(300), .25, 'square', .05, 80); },
 };
 

@@ -81,7 +81,7 @@ export function store(name: string, save: PlayerSave) {
 }
 
 /** Fill in anything missing from older saves, so new fields never break old accounts. */
-function repair(s: Partial<PlayerSave> & { quest?: { stage: number; kills: number } }): PlayerSave {
+export function repair(s: Partial<PlayerSave> & { quest?: { stage: number; kills: number } }): PlayerSave {
   const f = freshSave();
   // Strength was split out of Attack: older pilots start with Strength equal to their Attack so they hit as hard as before.
   if (s.xp && (s.xp as Partial<PlayerSave['xp']>).strength === undefined) s.xp = { ...s.xp, strength: s.xp.attack || 0 };

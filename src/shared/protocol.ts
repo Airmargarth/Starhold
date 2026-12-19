@@ -49,7 +49,8 @@ export type S2C =
   | { t: 'welcome'; id: number; name: string; save: PlayerSave; token: string; version: string }
   | { t: 'self'; save: PlayerSave }
   | { t: 'tick'; tk: number; players: PlayerView[]; enemies: EnemyView[]; dep: number[]; ground: GroundView[]; splats: Splat[] }
-  | { t: 'msg'; text: string; c?: 'g' | 'w' | 'y' }
+  | { t: 'msg'; text: string; c?: 'g' | 'w' | 'y' | 'r' }
+  | { t: 'rare'; item: string }
   | { t: 'chat'; id: number; name: string; text: string }
   | { t: 'pm'; from: string; to: string; text: string; out: boolean }
   | { t: 'ui'; kind: UiKind | null; q?: string }
