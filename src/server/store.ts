@@ -6,7 +6,8 @@ import { join } from 'node:path';
 import { freshSave, INV_SIZE, isItem, START, type PlayerSave } from '../shared/data.ts';
 
 const scrypt = promisify(scryptCb) as (pass: string, salt: Buffer, len: number) => Promise<Buffer>;
-const DIR = process.env.DATA_DIR || join(process.cwd(), 'data');
+// Saves go to DATA_DIR, or to a /data volume when one is mounted (Railway), or ./data when running locally.
+const DIR = process.env.DATA_DIR || (existsSync('/data') ? '/data' : join(process.cwd(), 'data'));
 const FILE = join(DIR, 'accounts.json');
 
 interface Account { name: string; salt: string; hash: string; save: PlayerSave; created: number; tokens?: { h: string; at: number }[] }
