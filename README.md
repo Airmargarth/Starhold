@@ -30,7 +30,15 @@ The server is one program. Everyone who opens its address in a browser joins the
 
 **Same Wi-Fi or home network:** run `npm start` and find your computer's local IP address (for example `192.168.1.20`). Friends on the same network open `http://192.168.1.20:2567`.
 
-**Over the internet:** host it somewhere your friends can reach:
+**Over the internet with Railway (recommended):**
+
+1. Sign in at [railway.com](https://railway.com) with GitHub and pick a plan that can run an always-on service.
+2. **New Project → Deploy from GitHub repo →** pick this repository. Railway finds `railway.json` and the `Dockerfile` and builds it.
+3. Open the service → **Settings → Networking → Generate Domain**. That address is your game.
+4. Add a volume so accounts survive updates: right-click the service (or use the command palette) → **Attach volume**, mount path **`/data`**.
+5. Send the address to your friends. Every push to `main` redeploys automatically.
+
+**Other hosts:**
 
 - **A cloud host that runs Node or Docker apps.** Point it at this repository. Set the build command to `npm install && npm run build` and the start command to `npm start`, or let it use the included `Dockerfile`. Give it a **persistent disk mounted at `/data`** and set `DATA_DIR=/data`. Otherwise accounts are wiped on every redeploy.
 - **Your own computer plus a tunnel.** Run `npm start`, then expose port 2567 with a tunnelling tool. Your computer has to stay on while people play.
