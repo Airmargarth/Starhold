@@ -4,7 +4,8 @@ A sci-fi, tick-based multiplayer RPG that runs in the browser. It's built for a 
 
 ## What's in the game
 
-- **Ten skills:** Attack, Defence, Hull, Mining, Salvage, Foraging, Refining, Fabrication, Tailoring and Cooking.
+- **Twelve skills:** Attack, Strength, Defence, Ranged, Health, Mining, Salvage, Foraging, Refining, Fabrication, Tailoring and Cooking.
+- **Combat:** Attack decides how often you hit, Strength how hard. Guns use Ranged for both, shoot from up to 5–8 tiles away, and are blocked by walls. Three styles (Accurate, Aggressive, Defensive) choose which skill trains. Weapons need Attack or Ranged to wield; armour needs Defence.
 - **Crafting chains:** ore → ingots at the refinery → weapons and armour at the fabricator; silkweed → fibre spools → mesh liners and suits at the loom; chitin from crawlers and stalkers for tougher suits.
 - **Six gear slots** (weapon, head, body, legs, hands, feet) and six sets: Fibre, Ferrite, Cobalt, Chitin, Xenite and Titanium, plus the Queen's carapace.
 - **Zones:** Haven Outpost, the ferrite and cobalt fields, the drone wreck field, the crawler craters, the Fungal Caverns (north-west, spore stalkers), the sentinel-guarded xenite field (far north-east), Titan Ridge (east, ridge golems and titanium) and the Hollow Queen's lair (south-west).
@@ -64,6 +65,7 @@ npx tsx scripts/bot-test.ts    # with the server running: a bot plays through th
 npx tsx scripts/social-test.ts # with the server running: two bots test friends, whispers, foraging, cooking and trading
 npx tsx scripts/craft-test.ts  # with the server running: refining, fabricating, equipping, old-save migration
 npx tsx scripts/boss-sim.ts    # offline: a three-pilot crew fights the Hollow Queen
+npx tsx scripts/ranged-sim.ts  # offline: Strength, guns, line of sight, save migration
 ```
 
 ## How it's built
@@ -103,6 +105,7 @@ Most new content is data in `src/shared/data.ts`:
 - [x] Fungal Caverns, the Hollow Queen and two new quests
 - [x] Refining, Tailoring, full armour sets, Titan Ridge
 - [x] Instant-feeling movement (client-side prediction)
+- [x] Strength and Ranged, guns, Health
 - [ ] More skills: piloting, research
 - [ ] More zones, quests and bosses
 - [ ] Proper sprite art, sound and animation

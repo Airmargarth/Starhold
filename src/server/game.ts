@@ -2,10 +2,10 @@
 // Browsers only send intentions ("walk there", "mine that"); the server decides what actually happens.
 import { WebSocket } from 'ws';
 import {
-  CRAFT, ENEMY, EQUIP_SLOTS, INV_SIZE, ITEMS, OBJ, QUESTS, SHOP, SKILL_NAME, STATION_SKILL, START, armourTotal, burnChance, combatLevel, isItem, levelOf, questFor,
+  CRAFT, ENEMY, EQUIP_SLOTS, INV_SIZE, ITEMS, accuracy, maxHit, OBJ, QUESTS, SHOP, SKILL_NAME, STATION_SKILL, START, armourTotal, burnChance, combatLevel, isItem, levelOf, questFor,
   type EnemyKind, type EquipSlot, type ItemId, type ObjType, type PlayerSave, type QuestState, type SkillId, type Station, type UiKind,
 } from '../shared/data.ts';
-import { DIRS, World, cheb, type WorldObj } from '../shared/world.ts';
+import { DIRS, World, cheb, los, type WorldObj } from '../shared/world.ts';
 import type { C2S, EnemyView, GroundView, PlayerView, S2C, Splat, TradeView } from '../shared/protocol.ts';
 import { accountName, store } from './store.ts';
 
@@ -25,7 +25,7 @@ const MAX_FRIENDS = 50;
 export class Player {
   path: [number, number][] = [];
   action: Action | null = null;
-  cd = 0; face = 1; anim: SkillId | null = null; animAt = -1; swing = false;
+  cd = 0; face = 1; anim: SkillId | null = null; animAt = -1; swing = false; shotAt = -1;
   ui: UiKind | null = null; uiQuest: string | null = null; dirty = true; lastChat = 0;
   tradeReq: { to: number; at: number } | null = null; trade: Trade | null = null;
   x: number; y: number;
@@ -100,7 +100,7 @@ export class Game {
       case 'buy': if (p.ui === 'shop' && isItem(m.item)) this.buy(p, m.item); break;
       case 'craft': if (m.station in CRAFT && p.ui === m.station && int(m.idx, 0, CRAFT[m.station].length - 1) && int(m.n, 1, 28)) this.startCraft(p, m.station, m.idx, m.n); break;
       case 'quest': if (p.ui === 'quest' && p.uiQuest === m.q && QUESTS[m.q]) this.quest(p, m.q, m.op); break;
-      case 'style': if (m.v === 'attack' || m.v === 'defence') { p.save.style = m.v; p.dirty = true; } break;
+      case 'style': if (m.v === 'attack' || m.v === 'strength' || m.v === 'defence') { p.save.style = m.v; p.dirty = true; } break;
       case 'chat': this.chat(p, m.text); break;
       case 'pm': this.pm(p, m.to, m.text); break;
       case 'friend': this.friend(p, m.op, m.name); break;
@@ -136,7 +136,19 @@ export class Game {
     p.path = path; return true;
   }
   private useObj(p: Player, o: WorldObj) { this.stop(p); p.action = { type: 'obj', obj: o, started: false }; this.pathAdj(p, o.x, o.y); }
-  private attack(p: Player, e: Enemy) { this.stop(p); p.action = { type: 'fight', e }; this.pathAdj(p, e.x, e.y); }
+  private attack(p: Player, e: Enemy) { this.stop(p); p.action = { type: 'fight', e }; this.pathReach(p, e); }
+  /** Weapon reach: 1 for melee, the gun's range for ranged weapons. */
+  private reach(p: Player) { const w = p.save.eq.weapon; return (w && ITEMS[w]?.range) || 1; }
+  private inReach(p: Player, x: number, y: number, e: Enemy) {
+    const r = this.reach(p), d = cheb(x, y, e.x, e.y);
+    return r === 1 ? d === 1 : d >= 1 && d <= r && los(this.world, x, y, e.x, e.y);
+  }
+  private pathReach(p: Player, e: Enemy) {
+    if (this.inReach(p, p.x, p.y, e)) { p.path = []; return true; }
+    const path = this.world.findPath(p.x, p.y, (a, b) => this.inReach(p, a, b, e), e.x, e.y);
+    if (!path) { this.msg(p, "You can't reach that."); p.action = null; return false; }
+    p.path = path; return true;
+  }
   private take(p: Player, g: Ground) {
     this.stop(p); p.action = { type: 'take', g };
     const path = this.world.findPath(p.x, p.y, (a, b) => a === g.x && b === g.y, g.x, g.y);
@@ -168,9 +180,9 @@ export class Game {
     if (p.ui === 'trade') { if (op === 'offer') this.tradeOffer(p, slot); return; }
     const it = ITEMS[id];
     if (op === 'eat' && it.heal) {
-      if (p.save.hp >= p.maxHp) return this.msg(p, 'Your hull is already at full strength.');
+      if (p.save.hp >= p.maxHp) return this.msg(p, 'Your health is already full.');
       p.save.inv[slot] = null; p.save.hp = Math.min(p.maxHp, p.save.hp + it.heal); p.cd = Math.max(p.cd, 2); p.dirty = true;
-      this.msg(p, `You eat the ${it.name.toLowerCase()}. It restores ${it.heal} hull.`, 'g');
+      this.msg(p, `You eat the ${it.name.toLowerCase()}. It restores ${it.heal} health.`, 'g');
     } else if (op === 'equip' && it.slot && it.req) {
       if (p.lvl(it.req[0]) < it.req[1]) return this.msg(p, `You need ${SKILL_NAME[it.req[0]]} level ${it.req[1]} to equip that.`, 'w');
       p.save.inv[slot] = p.save.eq[it.slot]; p.save.eq[it.slot] = id; p.dirty = true;
@@ -394,7 +406,7 @@ export class Game {
     for (const [id, at] of this.depleted) if (this.tk >= at) this.depleted.delete(id);
     this.ground = this.ground.filter(g => this.tk < g.exp);
     for (const p of this.players.values()) {
-      p.swing = false;
+      p.swing = false; p.shotAt = -1;
       if (p.cd > 0) p.cd--;
       if (this.tk % 12 === 0 && p.save.hp < p.maxHp) { p.save.hp++; p.dirty = true; }
       if (p.tradeReq && this.tk - p.tradeReq.at > 100) p.tradeReq = null;
@@ -411,7 +423,7 @@ export class Game {
       if (!this.world.passable(nx, ny)) { p.path = []; break; }
       if (nx !== p.x) p.face = Math.sign(nx - p.x);
       p.x = nx; p.y = ny; p.path.shift();
-      const a = p.action; if (a && a.type === 'fight' && cheb(p.x, p.y, a.e.x, a.e.y) === 1) { p.path = []; break; }
+      const a = p.action; if (a && a.type === 'fight' && this.inReach(p, p.x, p.y, a.e)) { p.path = []; break; }
     }
   }
 
@@ -447,7 +459,7 @@ export class Game {
         p.action = null;
         if (d.ui === 'med') {
           if (p.save.hp >= p.maxHp) this.msg(p, 'The med pod scans you. No damage found.');
-          else { p.save.hp = p.maxHp; p.dirty = true; this.msg(p, 'The med pod hums. Your hull is fully repaired.', 'g'); }
+          else { p.save.hp = p.maxHp; p.dirty = true; this.msg(p, 'The med pod hums. You are fully healed.', 'g'); }
         } else if (d.ui === 'quest') this.openQuest(p, o.type);
         else this.setUi(p, d.ui);
         return;
@@ -473,23 +485,27 @@ export class Game {
     // fight
     const e = a.e;
     if (e.dead) { p.action = null; return; }
-    const dist = cheb(p.x, p.y, e.x, e.y);
-    if (dist !== 1) {
+    if (!this.inReach(p, p.x, p.y, e)) {
       const end = p.path.length ? p.path[p.path.length - 1] : [p.x, p.y];
-      if (cheb(end[0], end[1], e.x, e.y) !== 1) this.pathAdj(p, e.x, e.y);
+      if (!this.inReach(p, end[0], end[1], e)) this.pathReach(p, e);
       return;
     }
     p.path = []; p.face = Math.sign(e.x - p.x) || p.face;
     if (e.target === null) e.target = p.id;
     if (p.cd > 0) return;
-    const w = p.save.eq.weapon ? ITEMS[p.save.eq.weapon] as { acc?: number; pow?: number; spd?: number } : null;
-    const E = ENEMY[e.kind], aL = p.lvl('attack');
-    const hit = Math.random() < hitChance((aL + 8) * (64 + (w?.acc ?? 0)), (E.def + 8) * 64);
-    const mx = 1 + Math.floor((aL + 8 + (w?.pow ?? 0) * 2) / 7);
-    const dmg = hit ? Math.min(e.hp, 1 + Math.floor(Math.random() * mx)) : 0;
-    p.cd = w?.spd ?? 4; p.swing = true;
+    const wid = p.save.eq.weapon, w = wid ? ITEMS[wid] : null, ranged = !!w?.range, E = ENEMY[e.kind];
+    const hit = Math.random() < hitChance(accuracy(p.save.xp, wid), (E.def + 8) * 64);
+    const dmg = hit ? Math.min(e.hp, 1 + Math.floor(Math.random() * maxHit(p.save.xp, wid))) : 0;
+    p.cd = w?.spd ?? 4; p.swing = true; p.shotAt = e.id;
     e.hp -= dmg; this.splats.push({ on: 'e', id: e.id, d: dmg });
-    if (dmg) { e.dmg.set(p.id, (e.dmg.get(p.id) || 0) + dmg); this.gainXp(p, p.save.style, dmg * 4); this.gainXp(p, 'hull', dmg * 1.4); }
+    if (dmg) {
+      e.dmg.set(p.id, (e.dmg.get(p.id) || 0) + dmg);
+      // Accurate trains Attack, Aggressive trains Strength, Defensive trains Defence. With a gun, the first two
+      // train Ranged and Defensive splits between Ranged and Defence.
+      if (ranged) { if (p.save.style === 'defence') { this.gainXp(p, 'ranged', dmg * 2); this.gainXp(p, 'defence', dmg * 2); } else this.gainXp(p, 'ranged', dmg * 4); }
+      else this.gainXp(p, p.save.style, dmg * 4);
+      this.gainXp(p, 'hull', dmg * 1.4);
+    }
     if (e.hp <= 0) this.kill(e, p);
   }
 
@@ -598,7 +614,7 @@ export class Game {
   private broadcastState() {
     const players: PlayerView[] = [...this.players.values()].map(p => ({
       id: p.id, name: p.name, x: p.x, y: p.y, face: p.face, hp: p.save.hp, max: p.maxHp, cb: combatLevel(p.save.xp),
-      anim: p.anim, animAt: p.animAt, w: p.save.eq.weapon, a: p.save.eq.body, h: p.save.eq.head, l: p.save.eq.legs, swing: p.swing, fight: p.action?.type === 'fight',
+      anim: p.anim, animAt: p.animAt, w: p.save.eq.weapon, a: p.save.eq.body, h: p.save.eq.head, l: p.save.eq.legs, swing: p.swing, shot: p.shotAt, fight: p.action?.type === 'fight',
     }));
     const enemies: EnemyView[] = this.enemies.filter(e => !e.dead).map(e => ({ id: e.id, kind: e.kind, x: e.x, y: e.y, hp: e.hp, face: e.face, fight: e.target !== null, swing: e.swing }));
     const dep = [...this.depleted.keys()];

@@ -11,7 +11,7 @@ const fake = (n: string) => ({ readyState: 1, send: (s: string) => { const m = J
 const queen = game.enemies.find(e => e.kind === 'queen')!;
 const crew = ['Ash', 'Bex', 'Cy'].map((n, i) => {
   const s = freshSave();
-  s.xp.attack = s.xp.defence = xpFor(32); s.xp.hull = xpFor(40); s.hp = 40;
+  s.xp.attack = s.xp.strength = s.xp.defence = xpFor(32); s.xp.hull = xpFor(40); s.hp = 40;
   s.eq = { ...s.eq, weapon: 'xenite_lance', body: 'xenite_shell' };
   s.inv = Array(28).fill(null).map((_, k) => k < 12 ? 'spore_pie' : null);
   s.quests.queen = { stage: 1, kills: {} };

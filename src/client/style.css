@@ -112,3 +112,5 @@ header p{margin:0;color:var(--dim);font-size:14px}
 .have{color:var(--tech)}.miss{color:var(--accent)}
 .chk{display:flex;align-items:center;gap:8px;color:var(--dim);font-size:14px;margin:4px 0 6px;min-height:32px}
 .chk input{width:18px;height:18px}
+.style.three{grid-template-columns:repeat(3,minmax(0,1fr))}
+.style.three button{font-size:12.5px;padding:4px 2px}

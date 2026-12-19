@@ -115,4 +115,13 @@ export class World {
     return null;
   }
 }
+/** Line of sight for shots: only walls block it (you can shoot over chasms and past rocks). */
+export function los(world: World, ax: number, ay: number, bx: number, by: number) {
+  let x = ax, y = ay; const dx = Math.abs(bx - ax), dy = -Math.abs(by - ay), sx = ax < bx ? 1 : -1, sy = ay < by ? 1 : -1; let err = dx + dy;
+  for (;;) {
+    if ((x !== ax || y !== ay) && (x !== bx || y !== by) && world.tile(x, y) === WALL) return false;
+    if (x === bx && y === by) return true;
+    const e2 = 2 * err; if (e2 >= dy) { err += dy; x += sx; } if (e2 <= dx) { err += dx; y += sy; }
+  }
+}
 export const cheb = (ax: number, ay: number, bx: number, by: number) => Math.max(Math.abs(ax - bx), Math.abs(ay - by));

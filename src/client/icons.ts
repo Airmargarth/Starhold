@@ -37,6 +37,7 @@ function makeIcon(id: ItemId): Icon {
   else if (sh === 'chitin') { poly([[-11, 4], [-6, -9], [6, -9], [11, 4], [0, 10]], col); poly([[-5, -6], [5, -6], [7, 2], [0, 6], [-7, 2]], '#ffffff33'); }
   else if (sh === 'cell') { g.fillStyle = '#4a4e5a'; g.fillRect(-6, -12, 12, 4); g.fillRect(-6, 8, 12, 4); g.shadowColor = col; g.shadowBlur = 8; g.fillStyle = col; g.fillRect(-5, -8, 10, 16); g.shadowBlur = 0; g.fillStyle = '#fff8'; g.fillRect(-3, -6, 2, 12); }
   else if (sh === 'weed') { g.strokeStyle = col; g.lineWidth = 1.8; g.lineCap = 'round'; for (let k = 0; k < 6; k++) { g.beginPath(); g.moveTo(-6 + k * 2.4, 11); g.quadraticCurveTo(-4 + k * 3, 0, -8 + k * 4, -11 + (k % 2) * 3); g.stroke(); } }
+  else if (sh === 'gun') { g.fillStyle = '#4a4e5a'; g.fillRect(-11, -4, 18, 7); g.fillRect(-8, 2, 5, 9); g.fillStyle = col; g.fillRect(-11, -6, 22, 5); g.fillRect(9, -5, 4, 3); g.fillStyle = '#fff6'; g.fillRect(-9, -5, 14, 1.5); }
   else if (sh === 'coin') { g.fillStyle = '#b8902a'; g.beginPath(); g.arc(1, 1, 10, 0, 7); g.fill(); g.fillStyle = col; g.beginPath(); g.arc(0, 0, 10, 0, 7); g.fill(); g.strokeStyle = '#b8902a'; g.lineWidth = 2; g.beginPath(); g.arc(0, 0, 6, 0, 7); g.stroke(); }
   return { c, u: c.toDataURL() };
 }

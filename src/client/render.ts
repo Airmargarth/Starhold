@@ -6,14 +6,15 @@ import { ICON } from './icons.ts';
 
 export const T = 36;
 
-export interface RPlayer { id: number; name: string; px: number; py: number; face: number; moving: boolean; walk: number; hp: number; max: number; anim: SkillId | null; animAt: number; w: ItemId | null; a: ItemId | null; h: ItemId | null; l: ItemId | null; swingAt: number; fight: boolean; me: boolean; say?: { text: string; until: number } }
+export interface RPlayer { id: number; name: string; cb?: number; px: number; py: number; face: number; moving: boolean; walk: number; hp: number; max: number; anim: SkillId | null; animAt: number; w: ItemId | null; a: ItemId | null; h: ItemId | null; l: ItemId | null; swingAt: number; fight: boolean; me: boolean; say?: { text: string; until: number } }
 export interface REnemy { id: number; kind: EnemyKind; px: number; py: number; face: number; hp: number; fight: boolean; swingAt: number; hx: number }
 export interface RSplat { x: number; y: number; d: number; t: number }
+export interface RBolt { x0: number; y0: number; x1: number; y1: number; t: number; c: string }
 export interface Scene {
   world: World; camX: number; camY: number;
   players: RPlayer[]; enemies: REnemy[]; ground: GroundView[]; dep: Set<number>;
   hover: { x: number; y: number } | null; marker: { x: number; y: number; t: number } | null;
-  splats: RSplat[]; flash: number;
+  splats: RSplat[]; bolts: RBolt[]; flash: number;
 }
 
 let ctx: CanvasRenderingContext2D;
@@ -140,7 +141,7 @@ function drawPlayer(p: RPlayer, t: number, now: number) {
   const w = p.w ? ITEMS[p.w] : null, ar = p.a ? ITEMS[p.a] : null, hm = p.h ? ITEMS[p.h] : null, lg = p.l ? ITEMS[p.l] : null;
   let tool: Tool | null = null;
   if (p.anim) { const slow = p.anim === 'forage' || p.anim === 'cook' || p.anim === 'tailor'; tool = { c: p.anim === 'mining' ? '#ffd25a' : p.anim === 'forage' ? '#5fd4c4' : p.anim === 'tailor' ? '#e8dcb0' : p.anim === 'cook' || p.anim === 'fab' || p.anim === 'refine' ? '#c8c2d6' : '#ff6b4a', w: 3, l: 12, a: Math.sin(t * (slow ? 6 : 20)) * (p.anim === 'forage' ? .6 : .15) }; }
-  else if (w) { const sw = Math.max(0, 1 - (now - p.swingAt) / 300), sh = w.icon[0]; tool = { c: w.icon[1], w: sh === 'lance' ? 3 : sh === 'maul' ? 6 : 4, l: sh === 'lance' ? 20 : sh === 'maul' ? 16 : 14, a: -.6 + sw * 1.6 }; }
+  else if (w) { const sw = Math.max(0, 1 - (now - p.swingAt) / 300), sh = w.icon[0]; tool = sh === 'gun' ? { c: w.icon[1], w: 5, l: 12, a: .25 - sw * .5 } : { c: w.icon[1], w: sh === 'lance' ? 3 : sh === 'maul' ? 6 : 4, l: sh === 'lance' ? 20 : sh === 'maul' ? 16 : 14, a: -.6 + sw * 1.6 }; }
   drawHuman(cx, cy, ar ? ar.icon[1] : SUITS[p.id % SUITS.length], p.me ? '#5fd4c4' : '#ffd25a', p.face, p.moving ? p.walk : 0, tool, hm?.icon[1], lg?.icon[1]);
   if (p.anim && p.animAt >= 0) {
     const o = S.world.objs[p.animAt]; if (o) { const tx = o.x * T - S.camX + T / 2, ty = o.y * T - S.camY + T / 2;
@@ -227,6 +228,12 @@ export function render(c: CanvasRenderingContext2D, scene: Scene, cw: number, ch
     for (const g of S.ground) if (g.y === y) { ctx.globalAlpha = g.mine ? 1 : .45; ctx.drawImage(ICON[g.item].c, g.x * T - camX + 8, y * T - camY + 10, 20, 20); ctx.globalAlpha = 1; }
     for (let x = x0; x <= x1; x++) { const k = world.objAt[y * W + x]; if (k >= 0) drawObj(world.objs[k], x * T - camX, y * T - camY, t); }
     rows[y]?.forEach(f => f());
+  }
+  for (const b of S.bolts) {
+    const k = Math.min(1, (now - b.t) / 220), x0 = b.x0 * T - camX + T / 2, y0 = b.y0 * T - camY + T / 2 - 6, x1 = b.x1 * T - camX + T / 2, y1 = b.y1 * T - camY + T / 2 - 6;
+    const hx = x0 + (x1 - x0) * k, hy = y0 + (y1 - y0) * k, tx = x0 + (x1 - x0) * Math.max(0, k - .25), ty = y0 + (y1 - y0) * Math.max(0, k - .25);
+    ctx.save(); ctx.shadowColor = b.c; ctx.shadowBlur = 10; ctx.strokeStyle = b.c; ctx.lineWidth = 3; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(hx, hy); ctx.stroke(); ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(hx, hy, 2, 0, 7); ctx.fill(); ctx.restore();
   }
   ctx.font = '700 13px "Chakra Petch",sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   for (const s of S.splats) { const sx = s.x * T - camX + T / 2, sy = s.y * T - camY - 4; ctx.fillStyle = s.d ? '#c8202a' : '#2e64c8'; ctx.beginPath(); ctx.arc(sx, sy, 10, 0, 7); ctx.fill(); ctx.fillStyle = '#fff'; ctx.fillText(String(s.d), sx, sy + 1); }

@@ -1,9 +1,10 @@
 // Game content shared by the server and the client.
 // Add new items, objects, enemies and recipes here; both sides read the same tables.
 
-export type SkillId = 'attack' | 'defence' | 'hull' | 'mining' | 'salvage' | 'forage' | 'refine' | 'fab' | 'tailor' | 'cook';
+// 'hull' is the Health skill: the id stays 'hull' so older saves keep working.
+export type SkillId = 'attack' | 'strength' | 'defence' | 'ranged' | 'hull' | 'mining' | 'salvage' | 'forage' | 'refine' | 'fab' | 'tailor' | 'cook';
 export const SKILLS: [SkillId, string][] = [
-  ['attack', 'Attack'], ['defence', 'Defence'], ['hull', 'Hull'],
+  ['attack', 'Attack'], ['strength', 'Strength'], ['defence', 'Defence'], ['ranged', 'Ranged'], ['hull', 'Health'],
   ['mining', 'Mining'], ['salvage', 'Salvage'], ['forage', 'Foraging'],
   ['refine', 'Refining'], ['fab', 'Fabrication'], ['tailor', 'Tailoring'], ['cook', 'Cooking'],
 ];
@@ -15,7 +16,7 @@ export const ARMOR_SLOTS: ArmorSlot[] = ['head', 'body', 'legs', 'hands', 'feet'
 export const EQUIP_SLOTS: EquipSlot[] = ['weapon', ...ARMOR_SLOTS];
 export const SLOT_NAME: Record<EquipSlot, string> = { weapon: 'Weapon', head: 'Head', body: 'Body', legs: 'Legs', hands: 'Hands', feet: 'Feet' };
 
-export type IconShape = 'ore' | 'crystal' | 'scrap' | 'chip' | 'ration' | 'gel' | 'blade' | 'lance' | 'cutter' | 'maul' | 'plate' | 'helmet' | 'legs' | 'gloves' | 'boots'
+export type IconShape = 'gun' | 'ore' | 'crystal' | 'scrap' | 'chip' | 'ration' | 'gel' | 'blade' | 'lance' | 'cutter' | 'maul' | 'plate' | 'helmet' | 'legs' | 'gloves' | 'boots'
   | 'coin' | 'mushroom' | 'pod' | 'meat' | 'bowl' | 'pie' | 'burnt' | 'ingot' | 'spool' | 'fabric' | 'chitin' | 'cell' | 'weed';
 export interface ItemDef {
   name: string;
@@ -25,6 +26,7 @@ export interface ItemDef {
   heal?: number;
   slot?: EquipSlot;
   acc?: number; pow?: number; spd?: number; def?: number;
+  range?: number; // ranged weapons only: how many tiles away they can hit
   req?: [SkillId, number];
 }
 export type ItemId = string;
@@ -48,14 +50,14 @@ const BASE_ITEMS: Record<string, ItemDef> = {
   fiber_spool: { name: 'Fibre spool', value: 18, icon: ['spool', '#e8dcb0'], examine: 'Silkweed spun into thread.' },
   mesh_liner: { name: 'Mesh liner', value: 60, icon: ['fabric', '#b8c8d8'], examine: 'Woven padding that goes under high-tier armour.' },
   // food
-  ration: { name: 'Ration pack', value: 6, heal: 5, icon: ['ration', '#e0a040'], examine: 'Restores 5 hull. Tastes like cardboard.' },
-  medgel: { name: 'Medgel', value: 30, heal: 12, icon: ['gel', '#ff6b8a'], examine: 'Restores 12 hull. Stings a bit.' },
+  ration: { name: 'Ration pack', value: 6, heal: 5, icon: ['ration', '#e0a040'], examine: 'Restores 5 health. Tastes like cardboard.' },
+  medgel: { name: 'Medgel', value: 30, heal: 12, icon: ['gel', '#ff6b8a'], examine: 'Restores 12 health. Stings a bit.' },
   glowcap: { name: 'Glowcap', value: 5, icon: ['mushroom', '#5fd4c4'], examine: 'A glowing fungus. Edible once cooked.' },
   spore_pod: { name: 'Spore pod', value: 18, icon: ['pod', '#b07ae0'], examine: 'Rich, rubbery and faintly sweet.' },
   crawler_meat: { name: 'Crawler meat', value: 12, icon: ['meat', '#c9708a'], examine: 'Raw. Definitely cook this first.' },
-  glowcap_stew: { name: 'Glowcap stew', value: 14, heal: 7, icon: ['bowl', '#5fd4c4'], examine: 'Restores 7 hull. Glows a little going down.' },
-  crawler_steak: { name: 'Crawler steak', value: 30, heal: 11, icon: ['meat', '#9a5a3a'], examine: 'Restores 11 hull. Crunchy.' },
-  spore_pie: { name: 'Spore pie', value: 55, heal: 18, icon: ['pie', '#b07ae0'], examine: 'Restores 18 hull. The crew favourite.' },
+  glowcap_stew: { name: 'Glowcap stew', value: 14, heal: 7, icon: ['bowl', '#5fd4c4'], examine: 'Restores 7 health. Glows a little going down.' },
+  crawler_steak: { name: 'Crawler steak', value: 30, heal: 11, icon: ['meat', '#9a5a3a'], examine: 'Restores 11 health. Crunchy.' },
+  spore_pie: { name: 'Spore pie', value: 55, heal: 18, icon: ['pie', '#b07ae0'], examine: 'Restores 18 health. The crew favourite.' },
   burnt_food: { name: 'Burnt food', value: 0, icon: ['burnt', '#3a3036'], examine: 'Charcoal, mostly.' },
   // unique gear
   plasma_cutter: { name: 'Plasma cutter', value: 120, slot: 'weapon', acc: 12, pow: 6, spd: 3, req: ['attack', 5], icon: ['cutter', '#ff6b4a'], examine: 'A mining tool. Also a weapon, if you are brave.' },
@@ -100,27 +102,32 @@ interface Tier {
   id: string; name: string; color: string; lvl: number; total: number; mat: ItemId; xpPer: number; station: 'fab' | 'loom';
   names: Record<ArmorSlot, string>; ids?: Partial<Record<ArmorSlot, ItemId>>; extra?: Partial<Record<ArmorSlot | 'weapon', Record<ItemId, number>>>;
   weapon?: { id: ItemId; name: string; icon: IconShape; acc: number; pow: number; spd: number; examine: string; extra?: Record<ItemId, number> };
+  gun?: { id: ItemId; name: string; acc: number; pow: number; spd: number; range: number; examine: string; extra?: Record<ItemId, number> };
 }
 const TIERS: Tier[] = [
   { id: 'fibre', name: 'Fibre', color: '#d8c8a0', lvl: 1, total: 14, mat: 'fiber_spool', xpPer: 12, station: 'loom',
     names: { head: 'Fibre hood', body: 'Fibre vest', legs: 'Fibre trousers', hands: 'Fibre gloves', feet: 'Fibre boots' } },
   { id: 'ferrite', name: 'Ferrite', color: '#c06a3e', lvl: 1, total: 25, mat: 'ferrite_ingot', xpPer: 14, station: 'fab',
     names: { head: 'Ferrite helmet', body: 'Ferrite plating', legs: 'Ferrite legplates', hands: 'Ferrite gauntlets', feet: 'Ferrite boots' }, ids: { body: 'ferrite_plate' },
-    weapon: { id: 'ferrite_blade', name: 'Ferrite blade', icon: 'blade', acc: 6, pow: 4, spd: 4, examine: 'A heavy cleaver of rusty metal.' } },
+    weapon: { id: 'ferrite_blade', name: 'Ferrite blade', icon: 'blade', acc: 6, pow: 4, spd: 4, examine: 'A heavy cleaver of rusty metal.' },
+    gun: { id: 'ferrite_pistol', name: 'Scrap pistol', acc: 8, pow: 3, spd: 4, range: 5, examine: 'Bolted together from drone parts. Shoots straight, mostly.', extra: { circuit: 1 } } },
   { id: 'cobalt', name: 'Cobalt', color: '#5584dc', lvl: 15, total: 65, mat: 'cobalt_ingot', xpPer: 34, station: 'fab',
     names: { head: 'Cobalt helmet', body: 'Cobalt plating', legs: 'Cobalt legplates', hands: 'Cobalt gauntlets', feet: 'Cobalt boots' }, ids: { body: 'cobalt_plate' },
-    weapon: { id: 'cobalt_blade', name: 'Cobalt blade', icon: 'blade', acc: 20, pow: 12, spd: 4, examine: 'Balanced and sharp.', extra: { circuit: 1 } } },
+    weapon: { id: 'cobalt_blade', name: 'Cobalt blade', icon: 'blade', acc: 20, pow: 12, spd: 4, examine: 'Balanced and sharp.', extra: { circuit: 1 } },
+    gun: { id: 'cobalt_carbine', name: 'Cobalt carbine', acc: 22, pow: 10, spd: 4, range: 6, examine: 'A compact pulse carbine. Popular with scouts.', extra: { circuit: 2 } } },
   { id: 'chitin', name: 'Chitin', color: '#8f5bb5', lvl: 20, total: 80, mat: 'chitin', xpPer: 40, station: 'loom',
     names: { head: 'Chitin hood', body: 'Chitin vest', legs: 'Chitin greaves', hands: 'Chitin gloves', feet: 'Chitin boots' },
     extra: { head: { fiber_spool: 1 }, body: { fiber_spool: 2 }, legs: { fiber_spool: 1 }, hands: { fiber_spool: 1 }, feet: { fiber_spool: 1 } } },
   { id: 'xenite', name: 'Xenite', color: '#6ff0c8', lvl: 30, total: 110, mat: 'xenite_core', xpPer: 70, station: 'fab',
     names: { head: 'Xenite visor', body: 'Xenite shell', legs: 'Xenite legplates', hands: 'Xenite gauntlets', feet: 'Xenite boots' }, ids: { body: 'xenite_shell' },
     extra: { body: { mesh_liner: 1 }, legs: { mesh_liner: 1 } },
-    weapon: { id: 'xenite_lance', name: 'Xenite lance', icon: 'lance', acc: 38, pow: 24, spd: 5, examine: 'It sings when it hits.', extra: { circuit: 2 } } },
+    weapon: { id: 'xenite_lance', name: 'Xenite lance', icon: 'lance', acc: 38, pow: 24, spd: 5, examine: 'It sings when it hits.', extra: { circuit: 2 } },
+    gun: { id: 'xenite_rifle', name: 'Xenite rifle', acc: 40, pow: 20, spd: 5, range: 7, examine: 'Fires shards of charged crystal.', extra: { circuit: 3 } } },
   { id: 'titan', name: 'Titanium', color: '#d8dde8', lvl: 40, total: 150, mat: 'titan_ingot', xpPer: 100, station: 'fab',
     names: { head: 'Titanium helm', body: 'Titanium plating', legs: 'Titanium legplates', hands: 'Titanium gauntlets', feet: 'Titanium boots' },
     extra: { body: { mesh_liner: 1, reactor_cell: 1 }, legs: { mesh_liner: 1 }, head: { mesh_liner: 1 } },
-    weapon: { id: 'titan_maul', name: 'Titanium maul', icon: 'maul', acc: 50, pow: 33, spd: 5, examine: 'One swing and the argument is over.', extra: { reactor_cell: 1, circuit: 2 } } },
+    weapon: { id: 'titan_maul', name: 'Titanium maul', icon: 'maul', acc: 50, pow: 33, spd: 5, examine: 'One swing and the argument is over.', extra: { reactor_cell: 1, circuit: 2 } },
+    gun: { id: 'titan_railgun', name: 'Titanium railgun', acc: 54, pow: 28, spd: 6, range: 8, examine: 'Slow to charge. Nothing survives the second shot.', extra: { reactor_cell: 1, circuit: 3 } } },
 ];
 export const GEAR_SETS: { id: string; name: string; lvl: number; color: string; pieces: ItemId[] }[] = [];
 for (const t of TIERS) {
@@ -131,6 +138,12 @@ for (const t of TIERS) {
     BASE_ITEMS[w.id] = { name: w.name, value: Math.round(value * 2 * 1.8), slot: 'weapon', acc: w.acc, pow: w.pow, spd: w.spd, req: ['attack', t.lvl], icon: [w.icon, t.color], examine: w.examine };
     CRAFT[t.station].push({ out: w.id, need: { [t.mat]: 2, ...(w.extra || {}) }, lvl: t.lvl === 1 ? 1 : t.lvl + 1, xp: t.xpPer * 2 });
     pieces.push(w.id);
+  }
+  if (t.gun) {
+    const g = t.gun;
+    BASE_ITEMS[g.id] = { name: g.name, value: Math.round(value * 2 * 1.9), slot: 'weapon', acc: g.acc, pow: g.pow, spd: g.spd, range: g.range, req: ['ranged', t.lvl], icon: ['gun', t.color], examine: g.examine };
+    CRAFT[t.station].push({ out: g.id, need: { [t.mat]: 2, ...(g.extra || {}) }, lvl: t.lvl + 2, xp: t.xpPer * 2 });
+    pieces.push(g.id);
   }
   for (const s of ARMOR_SLOTS) {
     const p = PIECES[s], id = t.ids?.[s] ?? `${t.id}_${s}`, def = Math.max(1, Math.round(t.total * p.share));
@@ -228,7 +241,7 @@ export const QUESTS: Record<string, QuestDef> = {
   },
   queen: {
     name: 'The Hollow Queen', giver: 'vale', requires: ['lanes'], kills: { queen: 1 },
-    reward: { credits: 1500, xp: [['attack', 3000], ['defence', 3000], ['hull', 1500]], items: ['xenite_shell'] },
+    reward: { credits: 1500, xp: [['attack', 2000], ['strength', 2000], ['ranged', 2000], ['defence', 3000], ['hull', 1500]], items: ['xenite_shell'] },
     intro: 'Scouts found something nesting in the south-west hollows. The spore stalkers in the north caverns are just its runners. It is big, it hits everyone near it, and nobody comes back alone. Gather a crew, bring food, and put it down.',
     nag: 'The Hollow Queen is still out there, south-west of the outpost. Bring a crew and plenty of food.',
     thanks: 'You actually did it. The whole outpost owes you. Take this shell, it is the best we have.',
@@ -236,7 +249,7 @@ export const QUESTS: Record<string, QuestDef> = {
   },
   ridge: {
     name: 'Titan Ridge', giver: 'vale', requires: ['queen'], kills: { golem: 5 }, items: { titan_ingot: 3 },
-    reward: { credits: 3000, xp: [['mining', 4000], ['refine', 4000], ['attack', 2000]], items: ['reactor_cell', 'reactor_cell'] },
+    reward: { credits: 3000, xp: [['mining', 4000], ['refine', 4000], ['strength', 2000]], items: ['reactor_cell', 'reactor_cell'] },
     intro: 'With the Queen gone, the survey teams pushed east and found titanium on the ridge past the craters. The golems up there do not like visitors. Break five of them and bring me three titanium ingots so the fabricators can start on real armour.',
     nag: 'Five ridge golems and three titanium ingots. The ridge is east of the crawler craters.',
     thanks: 'Titanium. Finally. Take these reactor cells; you will need them for the top-tier gear.',
@@ -258,8 +271,26 @@ export function questFor(giver: ObjType, quests: Record<string, QuestState>): st
 export const MAX_LEVEL = 50;
 export const xpFor = (L: number) => Math.floor(25 * Math.pow(L - 1, 2.1));
 export function levelOf(xp: number) { let L = 1; while (L < MAX_LEVEL && xp >= xpFor(L + 1)) L++; return L; }
+/** Defence and Health count for everyone; then the better of melee (Attack + Strength) or Ranged. */
 export function combatLevel(xp: Record<SkillId, number>) {
-  return Math.max(3, Math.floor(levelOf(xp.attack) * .4 + levelOf(xp.defence) * .35 + levelOf(xp.hull) * .3));
+  const L = (s: SkillId) => levelOf(xp[s] || 0);
+  const base = (L('defence') + L('hull')) * .25, melee = (L('attack') + L('strength')) * .325, ranged = L('ranged') * 1.5 * .325;
+  return Math.max(3, Math.floor(base + Math.max(melee, ranged)));
+}
+export type Style = 'attack' | 'strength' | 'defence';
+export const isRanged = (id: ItemId | null) => !!(id && ITEMS[id]?.range);
+/** The most a hit can do: Strength drives melee, Ranged drives guns; the weapon's power adds on top. */
+export function maxHit(xp: Record<SkillId, number>, weapon: ItemId | null) {
+  const w = weapon ? ITEMS[weapon] : null, L = levelOf(xp[w?.range ? 'ranged' : 'strength'] || 0);
+  return 1 + Math.floor((L + 8 + (w?.pow ?? 0) * 2) / 7);
+}
+/** Accuracy roll: Attack for melee, Ranged for guns, plus the weapon's accuracy bonus. */
+export function accuracy(xp: Record<SkillId, number>, weapon: ItemId | null) {
+  const w = weapon ? ITEMS[weapon] : null;
+  return (levelOf(xp[w?.range ? 'ranged' : 'attack'] || 0) + 8) * (64 + (w?.acc ?? 0));
+}
+export function reqText(id: ItemId) {
+  const r = ITEMS[id]?.req; return r ? `Needs ${SKILL_NAME[r[0]]} ${r[1]} to ${r[0] === 'defence' ? 'wear' : 'wield'}` : '';
 }
 export function armourTotal(eq: Record<EquipSlot, ItemId | null>) {
   let d = 0; for (const s of ARMOR_SLOTS) { const id = eq[s]; if (id && ITEMS[id]) d += ITEMS[id].def || 0; } return d;
@@ -274,7 +305,7 @@ export interface PlayerSave {
   credits: number;
   quests: Record<string, QuestState>;
   friends: string[];
-  style: 'attack' | 'defence';
+  style: Style;
   pos: [number, number];
   hp: number;
 }
@@ -282,7 +313,7 @@ export const INV_SIZE = 28;
 export const START: [number, number] = [14, 30];
 export function freshSave(): PlayerSave {
   return {
-    xp: { attack: 0, defence: 0, hull: xpFor(10), mining: 0, salvage: 0, forage: 0, refine: 0, fab: 0, tailor: 0, cook: 0 },
+    xp: { attack: 0, strength: 0, defence: 0, ranged: 0, hull: xpFor(10), mining: 0, salvage: 0, forage: 0, refine: 0, fab: 0, tailor: 0, cook: 0 },
     inv: ['ration', 'ration', 'ration', ...Array(INV_SIZE - 3).fill(null)], bank: {},
     eq: { weapon: null, head: null, body: null, legs: null, hands: null, feet: null },
     credits: 25, quests: {}, friends: [], style: 'attack', pos: [...START], hp: 10,

@@ -1,13 +1,13 @@
 // Starhold browser client: logs in, sends what the player clicks, and draws what the server says is happening.
 import './style.css';
 import {
-  CRAFT, ENEMY, EQUIP_SLOTS, INV_SIZE, ITEMS, MAX_LEVEL, OBJ, QUESTS, SHOP, SKILLS, SKILL_NAME, SLOT_NAME, STATION_SKILL, armourTotal, burnChance, combatLevel, levelOf, xpFor,
+  CRAFT, ENEMY, EQUIP_SLOTS, INV_SIZE, ITEMS, accuracy, isRanged, maxHit, reqText, type Style, MAX_LEVEL, OBJ, QUESTS, SHOP, SKILLS, SKILL_NAME, SLOT_NAME, STATION_SKILL, armourTotal, burnChance, combatLevel, levelOf, xpFor,
   type EquipSlot, type ItemId, type PlayerSave, type Station, type UiKind,
 } from '../shared/data.ts';
-import { TICK_MS, W, World } from '../shared/world.ts';
+import { TICK_MS, W, World, los } from '../shared/world.ts';
 import type { C2S, GroundView, ItemOp, S2C, TradeView } from '../shared/protocol.ts';
 import { ICON } from './icons.ts';
-import { T, drawMini, render, type REnemy, type RPlayer, type RSplat, type Scene } from './render.ts';
+import { T, drawMini, render, type RBolt, type REnemy, type RPlayer, type RSplat, type Scene } from './render.ts';
 
 const $ = <E extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as E;
 const cv = $<HTMLCanvasElement>('c'), ctx = cv.getContext('2d')!, view = $('view'), logEl = $('log');
@@ -23,6 +23,7 @@ const enemies = new Map<number, EEnt>();
 let ground: GroundView[] = [];
 let dep = new Set<number>();
 let splats: RSplat[] = [];
+let bolts: RBolt[] = [];
 let myId = -1, myName = '', save: PlayerSave | null = null;
 let ui: UiKind | null = null, uiQuest: string | null = null, trade: TradeView | null = null;
 let online: string[] = [], lastPm: string | null = null;
@@ -36,6 +37,10 @@ function predict(goal: (x: number, y: number) => boolean, hx: number, hy: number
   const m = me(); if (!m) return;
   const path = world.findPath(m.tx, m.ty, goal, hx, hy);
   pred = path && path.length ? { nodes: [[m.tx, m.ty], ...path], prog: 0, cap: 3, ox: m.px, oy: m.py } : null;
+}
+function reachGoal(tx: number, ty: number) {
+  const w = save?.eq.weapon, r = (w && ITEMS[w]?.range) || 1;
+  return (x: number, y: number) => { const d = Math.max(Math.abs(x - tx), Math.abs(y - ty)); return r === 1 ? d === 1 : d >= 1 && d <= r && los(world, x, y, tx, ty); };
 }
 const adj = (tx: number, ty: number) => (x: number, y: number) => Math.max(Math.abs(x - tx), Math.abs(y - ty)) === 1;
 
@@ -108,6 +113,7 @@ let lvlTimer = 0;
 function onTick(m: Extract<S2C, { t: 'tick' }>) {
   const now = performance.now();
   const seenP = new Set<number>();
+  const shots: [PEnt, number, string][] = [];
   for (const v of m.players) {
     seenP.add(v.id);
     let p = players.get(v.id);
@@ -124,8 +130,9 @@ function onTick(m: Extract<S2C, { t: 'tick' }>) {
       }
     }
     p.fx = far ? v.x : p.px; p.fy = far ? v.y : p.py; p.tx = v.x; p.ty = v.y; p.t0 = now;
-    Object.assign(p, { face: v.face, hp: v.hp, max: v.max, anim: v.anim, animAt: v.animAt, w: v.w, a: v.a, h: v.h, l: v.l, fight: v.fight });
+    Object.assign(p, { face: v.face, hp: v.hp, max: v.max, cb: v.cb, anim: v.anim, animAt: v.animAt, w: v.w, a: v.a, h: v.h, l: v.l, fight: v.fight });
     if (v.swing) p.swingAt = now;
+    if (v.shot >= 0 && isRanged(v.w)) shots.push([p, v.shot, ITEMS[v.w!].icon[1]]);
   }
   for (const id of [...players.keys()]) if (!seenP.has(id)) players.delete(id);
   const seenE = new Set<number>();
@@ -137,6 +144,7 @@ function onTick(m: Extract<S2C, { t: 'tick' }>) {
     if (v.swing) e.swingAt = now;
   }
   for (const id of [...enemies.keys()]) if (!seenE.has(id)) enemies.delete(id);
+  for (const [p, eid, c] of shots) { const e = enemies.get(eid); if (e) bolts.push({ x0: p.px, y0: p.py, x1: e.tx, y1: e.ty, t: now, c }); }
   ground = m.ground; dep = new Set(m.dep);
   for (const s of m.splats) { const ent = s.on === 'p' ? players.get(s.id) : enemies.get(s.id); if (ent) splats.push({ x: ent.tx + (Math.random() - .5) * .3, y: ent.ty, d: s.d, t: now }); }
   renderBars();
@@ -168,11 +176,11 @@ function frame(now: number) {
     p.moving = lerp(p); if (p.moving) p.walk += dt * 11;
   }
   for (const e of enemies.values()) lerp(e);
-  splats = splats.filter(s => now - s.t < 1000);
+  splats = splats.filter(s => now - s.t < 1000); bolts = bolts.filter(b => now - b.t < 300);
   const m = me(), cw = view.clientWidth, ch = view.clientHeight;
   if (m) { camX = m.px * T + T / 2 - cw / 2; camY = m.py * T + T / 2 - ch / 2; }
   else { camX = 14 * T - cw / 2; camY = 30 * T - ch / 2; }
-  render(ctx, { world, camX, camY, players: [...players.values()], enemies: [...enemies.values()], ground, dep, hover, marker, splats, flash }, cw, ch, now / 1000);
+  render(ctx, { world, camX, camY, players: [...players.values()], enemies: [...enemies.values()], ground, dep, hover, marker, splats, bolts, flash }, cw, ch, now / 1000);
   if (marker && now - marker.t > 700) marker = null;
   requestAnimationFrame(frame);
 }
@@ -183,7 +191,7 @@ interface Opt { v: string; n: string; f: () => void }
 function whisperTo(n: string) { chatIn.value = `/w ${n}: `; chatIn.focus(); }
 function optionsAt(x: number, y: number): Opt[] {
   const o: Opt[] = [];
-  for (const e of enemies.values()) if (e.tx === x && e.ty === y) { const E = ENEMY[e.kind]; o.push({ v: 'Attack', n: `${E.name} (level ${E.lvl})`, f: () => { send({ t: 'attack', id: e.id }); predict(adj(e.tx, e.ty), e.tx, e.ty); } }); }
+  for (const e of enemies.values()) if (e.tx === x && e.ty === y) { const E = ENEMY[e.kind]; o.push({ v: 'Attack', n: `${E.name} (level ${E.lvl})`, f: () => { send({ t: 'attack', id: e.id }); predict(reachGoal(e.tx, e.ty), e.tx, e.ty); } }); }
   const k = x >= 0 && x < W ? world.objAt[y * W + x] ?? -1 : -1;
   if (k >= 0) { const ob = world.objs[k], d = OBJ[ob.type]; o.push({ v: d.act, n: d.name, f: () => { send({ t: 'obj', id: ob.id }); predict(adj(ob.x, ob.y), ob.x, ob.y); } }); }
   for (const g of ground) if (g.x === x && g.y === y) o.push({ v: 'Take', n: g.item === 'credits' ? `${g.q} credits` : name(g.item), f: () => { send({ t: 'take', id: g.id }); predict((a, b) => a === g.x && b === g.y, g.x, g.y); } });
@@ -192,7 +200,7 @@ function optionsAt(x: number, y: number): Opt[] {
     o.push({ v: 'Trade with', n: p.name, f: () => send({ t: 'trade', op: 'request', id: p.id }) });
     o.push({ v: 'Message', n: p.name, f: () => whisperTo(p.name) });
     if (!isFriend(p.name)) o.push({ v: 'Add friend', n: p.name, f: () => send({ t: 'friend', op: 'add', name: p.name }) });
-    o.push({ v: 'Examine', n: p.name, f: () => msg(`${p.name}, a fellow pilot. Hull ${p.hp}/${p.max}.`) });
+    o.push({ v: 'Examine', n: p.name, f: () => msg(`${p.name}, a fellow pilot. Health ${p.hp}/${p.max}, combat level ${p.cb}.`) });
   }
   for (const e of enemies.values()) if (e.tx === x && e.ty === y) o.push({ v: 'Examine', n: ENEMY[e.kind].name, f: () => msg(ENEMY[e.kind].examine) });
   if (k >= 0) o.push({ v: 'Examine', n: OBJ[world.objs[k].type].name, f: () => msg(OBJ[world.objs[k].type].examine) });
@@ -263,7 +271,7 @@ document.querySelectorAll<HTMLButtonElement>('#tabs button').forEach(b => b.oncl
 function renderAll() { renderInv(); renderSkills(); renderGear(); renderQuest(); renderFriends(); renderBars(); if (ui) drawWin(); }
 function renderBars() {
   if (!save) return; const m = maxHp(), hp = Math.min(save.hp, m);
-  $('hpBar').style.width = (hp / m * 100) + '%'; $('hpTxt').textContent = `Hull ${hp} / ${m}`;
+  $('hpBar').style.width = (hp / m * 100) + '%'; $('hpTxt').textContent = `Health ${hp} / ${m}`;
   $('cr').textContent = `${save.credits.toLocaleString()} credits`; $('cb').textContent = `Combat ${combatLevel(save.xp)}`;
 }
 function invOptions(i: number): Opt[] {
@@ -276,14 +284,14 @@ function invOptions(i: number): Opt[] {
   if (it.heal) o.push(op('Eat', it.name, 'eat'));
   if (it.slot) o.push(op('Equip', it.name, 'equip'));
   o.push(op('Drop', it.name, 'drop'));
-  o.push({ v: 'Examine', n: it.name, f: () => msg(it.examine) });
+  o.push({ v: 'Examine', n: it.name, f: () => msg(it.examine + (ITEMS[id].req ? ` ${reqText(id)}.` : '')) });
   return o;
 }
 function renderInv() {
   if (!save) return; const el = $('inv'); el.innerHTML = '';
   for (let i = 0; i < INV_SIZE; i++) {
     const id = save.inv[i], b = document.createElement('button');
-    if (id) { const im = new Image(); im.src = ICON[id].u; im.alt = name(id); b.append(im); b.title = name(id) + (ui === 'shop' ? ` (sells for ${ITEMS[id].value} cr)` : ''); }
+    if (id) { const im = new Image(); im.src = ICON[id].u; im.alt = name(id); b.append(im); b.title = name(id) + (ui === 'shop' ? ` (sells for ${ITEMS[id].value} cr)` : '') + (ITEMS[id].req ? `\n${reqText(id)}` : ''); }
     else b.setAttribute('aria-label', 'Empty slot');
     if (ui === 'trade' && trade?.mySlots.includes(i)) b.classList.add('offered');
     b.onclick = () => { const o = invOptions(i); if (o.length) o[0].f(); };
@@ -301,13 +309,23 @@ function renderSkills() {
 }
 function renderGear() {
   if (!save) return;
-  const eq = save.eq, w = eq.weapon ? ITEMS[eq.weapon] : null;
-  const slot = (s: EquipSlot) => { const id = eq[s]; return `<button data-s="${s}" class="${id ? 'full' : ''}">${id ? `<img src="${ICON[id].u}" alt=""><span>${esc(name(id))}</span><small>${s === 'weapon' ? 'Click to remove' : `+${ITEMS[id].def ?? 0} armour`}</small>` : `<span>${SLOT_NAME[s]}</span><small>Empty</small>`}</button>`; };
+  const eq = save.eq, wid = eq.weapon, w = wid ? ITEMS[wid] : null, gun = !!w?.range;
+  const slot = (s: EquipSlot) => { const id = eq[s]; return `<button data-s="${s}" class="${id ? 'full' : ''}" title="${id ? esc(reqText(id)) : ''}">${id ? `<img src="${ICON[id].u}" alt=""><span>${esc(name(id))}</span><small>${s === 'weapon' ? (gun ? `Range ${w!.range}` : 'Melee') : `+${ITEMS[id].def ?? 0} armour`}</small>` : `<span>${SLOT_NAME[s]}</span><small>Empty</small>`}</button>`; };
+  const styles: [Style, string, string][] = gun
+    ? [['attack', 'Accurate', 'trains Ranged'], ['strength', 'Rapid', 'trains Ranged'], ['defence', 'Longrange', 'Ranged + Defence']]
+    : [['attack', 'Accurate', 'trains Attack'], ['strength', 'Aggressive', 'trains Strength'], ['defence', 'Defensive', 'trains Defence']];
   $('gear').innerHTML = `<div class="gear">${EQUIP_SLOTS.map(slot).join('')}</div>
-  <div style="margin-top:10px"><div class="stat">Armour bonus <b>+${armourTotal(eq)}</b></div><div class="stat">Accuracy bonus <b>+${w?.acc ?? 0}</b></div><div class="stat">Power bonus <b>+${w?.pow ?? 0}</b></div><div class="stat">Attack speed <b>${((w?.spd ?? 4) * .6).toFixed(1)}s</b></div></div>
-  <div class="style"><button data-st="attack" class="${save.style === 'attack' ? 'on' : ''}">Aggressive<br><small>trains Attack</small></button><button data-st="defence" class="${save.style === 'defence' ? 'on' : ''}">Guarded<br><small>trains Defence</small></button></div>`;
+  <div style="margin-top:10px">
+    <div class="stat">Fighting with <b>${gun ? 'Ranged' : 'Melee'}</b></div>
+    <div class="stat">Max hit <b>${maxHit(save.xp, wid)}</b></div>
+    <div class="stat">Accuracy <b>${Math.round(accuracy(save.xp, wid) / 64)}</b></div>
+    <div class="stat">Attack speed <b>${((w?.spd ?? 4) * .6).toFixed(1)}s</b></div>
+    <div class="stat">Armour bonus <b>+${armourTotal(eq)}</b></div>
+  </div>
+  <div class="style three">${styles.map(([v, a, b]) => `<button data-st="${v}" class="${save!.style === v ? 'on' : ''}">${a}<br><small>${b}</small></button>`).join('')}</div>
+  <p class="cap">Attack decides how often you hit, Strength how hard. Ranged does both for guns. Weapons need Attack or Ranged to wield; armour needs Defence to wear.</p>`;
   $('gear').querySelectorAll<HTMLButtonElement>('[data-s]').forEach(b => b.onclick = () => send({ t: 'unequip', slot: b.dataset.s as EquipSlot }));
-  $('gear').querySelectorAll<HTMLButtonElement>('[data-st]').forEach(b => b.onclick = () => send({ t: 'style', v: b.dataset.st as 'attack' | 'defence' }));
+  $('gear').querySelectorAll<HTMLButtonElement>('[data-st]').forEach(b => b.onclick = () => send({ t: 'style', v: b.dataset.st as Style }));
 }
 function count(id: ItemId) { return save ? save.inv.filter(x => x === id).length : 0; }
 function questSteps(id: string) {
@@ -324,7 +342,7 @@ function renderQuest() {
     const locked = (d.requires || []).some(r => (save!.quests[r]?.stage ?? 0) < 2);
     const body = st === 0 ? `<p class="cap">${locked ? 'Finish ' + d.requires!.map(r => QUESTS[r].name).join(', ') + ' first.' : `Talk to ${giverName(id)} in Haven Outpost.`}</p>` : st === 1 ? questSteps(id) : `<p class="cap done">Complete. ${esc(d.summary)}</p>`;
     return `<div class="q"><h3>${esc(d.name)}${st === 2 ? ' ✓' : ''}</h3>${body}</div>`;
-  }).join('') + `<h3 style="margin-top:14px">How to play</h3><ul><li>Click the ground to walk. Click rocks, wrecks, patches, people or enemies to use them.</li><li>Right-click (or long-press) for every option, including trading with other players.</li><li>Press Enter to chat. Type /w name: message to whisper, /r to reply.</li><li>Ferrite is east, drone wrecks south, glowcaps just north of the outpost.</li><li>Refine ore into ingots at the refinery, then fabricate armour and weapons. Spin silkweed at the loom for suits.</li><li>There are six gear slots: weapon, head, body, legs, hands and feet.</li><li>Cook at the galley stove. Higher Cooking means less burnt food.</li><li>Crawlers live south-east, stalkers in the north-west caverns, sentinels far north-east.</li><li>The Hollow Queen waits south-west. Bring a crew.</li><li>Titanium is on Titan Ridge, east of the crawler craters, guarded by golems.</li></ul>`;
+  }).join('') + `<h3 style="margin-top:14px">How to play</h3><ul><li>Click the ground to walk. Click rocks, wrecks, patches, people or enemies to use them.</li><li>Right-click (or long-press) for every option, including trading with other players.</li><li>Press Enter to chat. Type /w name: message to whisper, /r to reply.</li><li>Ferrite is east, drone wrecks south, glowcaps just north of the outpost.</li><li>Refine ore into ingots at the refinery, then fabricate armour and weapons. Spin silkweed at the loom for suits.</li><li>There are six gear slots: weapon, head, body, legs, hands and feet. Weapons need Attack (melee) or Ranged (guns); armour needs Defence.</li><li>Guns shoot from a distance. Walls block shots. Fabricate a scrap pistol to start training Ranged.</li><li>Cook at the galley stove. Higher Cooking means less burnt food.</li><li>Crawlers live south-east, stalkers in the north-west caverns, sentinels far north-east.</li><li>The Hollow Queen waits south-west. Bring a crew.</li><li>Titanium is on Titan Ridge, east of the crawler craters, guarded by golems.</li></ul>`;
 }
 function renderFriends() {
   if (!save) return; const el = $('friends');
@@ -353,7 +371,7 @@ function craftRows(st: Station) {
   return rows.map(({ r, i, lvlOk, matOk }) => {
     const ok = lvlOk && matOk, it = ITEMS[r.out];
     const mats = Object.entries(r.need).map(([n, q]) => `<span class="${count(n) >= q ? 'have' : 'miss'}">${q} ${esc(lc(name(n)))}</span>`).join(', ');
-    const stat = it.def ? ` · +${it.def} armour` : it.pow ? ` · +${it.pow} power` : it.heal ? ` · heals ${it.heal}` : '';
+    const stat = (it.def ? ` · +${it.def} armour` : it.range ? ` · +${it.pow} power, range ${it.range}` : it.pow ? ` · +${it.pow} power` : it.heal ? ` · heals ${it.heal}` : '') + (it.req ? ` · ${esc(reqText(r.out))}` : '');
     const burn = st === 'galley' && lvlOk ? ` · ${Math.round(burnChance(L, r.lvl) * 100)}% burn` : '';
     return `<div class="row ${lvlOk ? '' : 'locked'}"><img src="${ICON[r.out].u}" alt=""><div class="t">${esc(it.name)}<small><span class="${lvlOk ? 'have' : 'miss'}">Level ${r.lvl}</span> · ${mats} · ${r.xp} xp${stat}${burn}</small></div><button class="btn ${ok ? '' : 'off'}" data-m="${i}" data-n="1">1</button><button class="btn alt ${ok ? '' : 'off'}" data-m="${i}" data-n="28">All</button></div>`;
   }).join('');
