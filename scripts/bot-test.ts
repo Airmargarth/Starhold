@@ -59,7 +59,7 @@ ws.on('open', async () => {
     console.log('Quest complete. Credits', save.credits, 'has cutter', save.inv.includes('plasma_cutter'));
     send({ t: 'obj', id: objOf('locker')[0].id }); await until(() => ui === 'bank', 15000, 'reach locker');
     send({ t: 'depositAll' }); await until(() => save.inv.every(x => !x), 3000, 'deposit');
-    send({ t: 'withdraw', item: 'plasma_cutter', all: false }); await until(() => save.inv.includes('plasma_cutter'), 3000, 'withdraw');
+    send({ t: 'withdraw', item: 'plasma_cutter', n: 1 }); await until(() => save.inv.includes('plasma_cutter'), 3000, 'withdraw');
     send({ t: 'item', slot: save.inv.indexOf('plasma_cutter'), op: 'equip' }); await until(() => save.eq.weapon === 'plasma_cutter', 3000, 'equip');
     console.log('Bank and equip OK. Bank:', JSON.stringify(save.bank));
     console.log('PASS');

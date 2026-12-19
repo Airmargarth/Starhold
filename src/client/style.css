@@ -62,7 +62,10 @@ header p{margin:0;color:var(--dim);font-size:14px}
 #side{background:var(--panel);border:1px solid var(--edge);border-radius:12px;padding:12px;display:grid;gap:10px;align-content:start}
 #mini{width:100%;aspect-ratio:4/3;height:auto;border-radius:8px;background:#04060b;border:1px solid var(--edge);cursor:crosshair;image-rendering:pixelated}
 #bars{display:grid;grid-template-columns:1fr auto;gap:6px 10px;align-items:center;font-size:13px}
-.hp{grid-column:1/-1;position:relative;height:22px;border-radius:6px;background:#3a1620;overflow:hidden}
+.hpw{grid-column:1/-1;display:flex;gap:6px}
+.hpw #eat{flex:none;min-height:22px;padding:0 10px;border-radius:6px;border:1px solid var(--edge);background:var(--panel2);font:600 12px 'Chakra Petch',sans-serif}
+.hpw.low .hp{animation:pulse 1s ease-in-out infinite}@keyframes pulse{50%{box-shadow:0 0 0 2px var(--accent)}}
+.hp{flex:1;position:relative;height:22px;border-radius:6px;background:#3a1620;overflow:hidden}
 .hp i{position:absolute;inset:0 auto 0 0;background:linear-gradient(#ff7a5c,#e0482f);transition:width .3s}
 .hp span{position:absolute;inset:0;display:grid;place-items:center;font:700 13px "Chakra Petch",sans-serif;z-index:1;text-shadow:0 1px 2px #000}
 #cr{color:var(--gold);font-weight:600}#cb{color:var(--dim);text-align:right}
@@ -114,3 +117,10 @@ header p{margin:0;color:var(--dim);font-size:14px}
 .chk input{width:18px;height:18px}
 .style.three{grid-template-columns:repeat(3,minmax(0,1fr))}
 .style.three button{font-size:12.5px;padding:4px 2px}
+
+.hbtn{background:var(--panel2);border:1px solid var(--edge);border-radius:8px;min-height:36px;padding:0 12px;font-size:13px}
+#online{margin-left:auto}
+#zoom{position:absolute;right:10px;bottom:10px;display:grid;gap:4px;z-index:3}
+#zoom button{width:36px;height:36px;border-radius:8px;border:1px solid var(--edge);background:#1a1525cc;font:700 18px 'Chakra Petch',sans-serif}
+#conn{position:absolute;inset:0;z-index:8;display:none;place-items:center;background:#0e0a16cc;text-align:center;padding:20px}
+#conn h2{font-size:28px}#conn p{color:var(--dim)}

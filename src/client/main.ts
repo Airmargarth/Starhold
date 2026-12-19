@@ -66,19 +66,24 @@ function connect(): Promise<void> {
     sock.onclose = () => {
       if (ws !== sock) return;
       ws = null;
-      if (myId >= 0) { myId = -1; showLogin('Disconnected from the server. Log in again to reconnect.'); }
+      if (myId >= 0) { myId = -1; if (kickedFor) { showLogin(kickedFor); kickedFor = ''; } else reconnect(); }
     };
   });
 }
 
 function onMessage(m: S2C) {
   switch (m.t) {
-    case 'authFail': $('lerr').textContent = m.reason; break;
+    case 'authFail':
+      if (m.mode === 'token') { saveToken(null); showLogin(m.reason); } else $('lerr').textContent = m.reason;
+      break;
     case 'welcome':
+      if (serverVersion && serverVersion !== m.version) { location.reload(); return; } // a new version was deployed
+      serverVersion = m.version; saveToken({ name: m.name, token: m.token }); $('conn').style.display = 'none'; retries = 0;
       myId = m.id; myName = m.name; save = m.save; pred = null; players.clear(); enemies.clear(); ui = null; trade = null;
       $('login').style.display = 'none';
       try { localStorage.setItem('starhold-name', m.name); } catch { /* private mode */ }
-      logEl.innerHTML = '';
+      if (everIn) { msg('Reconnected.', 'g'); renderAll(); break; }
+      everIn = true; logEl.innerHTML = '';
       msg(`Welcome to Haven Outpost, ${m.name}.`, 'y');
       msg('Click to walk or act. Right-click (or long-press) a tile for every option. Press Enter to chat, or type /w name: message to whisper.');
       if (!m.save.quests.lanes) msg('Commander Vale, in the south-east corner of the outpost, is looking for recruits.', 'g');
@@ -105,6 +110,7 @@ function onMessage(m: S2C) {
     case 'ui': ui = m.kind; uiQuest = m.q ?? null; if (ui !== 'trade') trade = null; drawWin(); renderInv(); break;
     case 'xp': { const n = document.createElement('div'); n.className = 'xp'; n.textContent = `+${m.amt} ${SKILL_NAME[m.skill]}`; $('drops').append(n); setTimeout(() => n.remove(), 1700); break; }
     case 'lvl': { const e = $('lvl'); e.textContent = `${SKILL_NAME[m.skill]} level ${m.level}`; const s = document.createElement('small'); s.textContent = m.note; e.append(s); e.classList.add('on'); clearTimeout(lvlTimer); lvlTimer = window.setTimeout(() => e.classList.remove('on'), 2600); break; }
+    case 'kicked': kickedFor = m.reason; break;
     case 'online': online = m.names; $('online').textContent = `${m.names.length} online: ${m.names.join(', ')}`; renderFriends(); break;
   }
 }
@@ -177,10 +183,12 @@ function frame(now: number) {
   }
   for (const e of enemies.values()) lerp(e);
   splats = splats.filter(s => now - s.t < 1000); bolts = bolts.filter(b => now - b.t < 300);
-  const m = me(), cw = view.clientWidth, ch = view.clientHeight;
+  const m = me(), cw = view.clientWidth / zoom, ch = view.clientHeight / zoom;
   if (m) { camX = m.px * T + T / 2 - cw / 2; camY = m.py * T + T / 2 - ch / 2; }
   else { camX = 14 * T - cw / 2; camY = 30 * T - ch / 2; }
+  ctx.save(); ctx.scale(zoom, zoom);
   render(ctx, { world, camX, camY, players: [...players.values()], enemies: [...enemies.values()], ground, dep, hover, marker, splats, bolts, flash }, cw, ch, now / 1000);
+  ctx.restore();
   if (marker && now - marker.t > 700) marker = null;
   requestAnimationFrame(frame);
 }
@@ -207,7 +215,7 @@ function optionsAt(x: number, y: number): Opt[] {
   for (const g of ground) if (g.x === x && g.y === y) o.push({ v: 'Examine', n: name(g.item), f: () => msg(ITEMS[g.item].examine) });
   return o;
 }
-function tileOf(e: { clientX: number; clientY: number }) { const r = cv.getBoundingClientRect(); return { x: Math.floor((e.clientX - r.left + camX) / T), y: Math.floor((e.clientY - r.top + camY) / T) }; }
+function tileOf(e: { clientX: number; clientY: number }) { const r = cv.getBoundingClientRect(); return { x: Math.floor(((e.clientX - r.left) / zoom + camX) / T), y: Math.floor(((e.clientY - r.top) / zoom + camY) / T) }; }
 function setHover(o: Opt[]) {
   const h = $('hover'); h.textContent = ''; if (!o.length) return;
   h.append(o[0].v + ' '); if (o[0].n) { const s = document.createElement('span'); s.textContent = o[0].n; h.append(s); }
@@ -261,7 +269,29 @@ $('chatf').addEventListener('submit', e => {
 document.addEventListener('keydown', e => {
   if (e.key === 'Enter' && document.activeElement !== chatIn && !(document.activeElement instanceof HTMLInputElement) && myId >= 0) { e.preventDefault(); chatIn.focus(); }
   if (e.key === 'Escape') { hideMenu(); if (ui) send({ t: ui === 'trade' ? 'trade' : 'close', op: 'decline' } as C2S); chatIn.blur(); }
+  if (document.activeElement instanceof HTMLInputElement || e.ctrlKey || e.metaKey || e.altKey || myId < 0) return;
+  const tab = ({ i: 'inv', k: 'skills', g: 'gear', q: 'quest', f: 'friends' } as Record<string, string>)[e.key.toLowerCase()];
+  if (tab) document.querySelector<HTMLButtonElement>(`#tabs button[data-t=${tab}]`)?.click();
+  if (e.key.toLowerCase() === 'e') quickEat();
+  if (e.key === '+' || e.key === '=') setZoom(zoom + .1);
+  if (e.key === '-') setZoom(zoom - .1);
 });
+/** Eat the food that best fills the gap without wasting much; the largest if none fits. */
+function quickEat() {
+  if (!save) return; const missing = maxHp() - save.hp;
+  if (missing <= 0) { msg('Your health is already full.'); return; }
+  const foods = save.inv.map((id, i) => ({ i, h: id ? ITEMS[id].heal ?? 0 : 0 })).filter(f => f.h > 0);
+  if (!foods.length) { msg('You have no food in your cargo.', 'w'); return; }
+  const fit = foods.filter(f => f.h <= missing).sort((a, b) => b.h - a.h)[0] ?? foods.sort((a, b) => a.h - b.h)[0];
+  send({ t: 'item', slot: fit.i, op: 'eat' });
+}
+$('eat').addEventListener('click', quickEat);
+// ---------- zoom ----------
+let zoom = 1;
+try { zoom = Number(localStorage.getItem('starhold-zoom')) || 1; } catch { /* private mode */ }
+function setZoom(z: number) { zoom = Math.round(Math.min(1.6, Math.max(.6, z)) * 10) / 10; try { localStorage.setItem('starhold-zoom', String(zoom)); } catch { /* */ } }
+cv.addEventListener('wheel', e => { e.preventDefault(); setZoom(zoom - Math.sign(e.deltaY) * .1); }, { passive: false });
+$('zin').addEventListener('click', () => setZoom(zoom + .1)); $('zout').addEventListener('click', () => setZoom(zoom - .1));
 
 // ---------- side panel ----------
 document.querySelectorAll<HTMLButtonElement>('#tabs button').forEach(b => b.onclick = () => {
@@ -271,7 +301,7 @@ document.querySelectorAll<HTMLButtonElement>('#tabs button').forEach(b => b.oncl
 function renderAll() { renderInv(); renderSkills(); renderGear(); renderQuest(); renderFriends(); renderBars(); if (ui) drawWin(); }
 function renderBars() {
   if (!save) return; const m = maxHp(), hp = Math.min(save.hp, m);
-  $('hpBar').style.width = (hp / m * 100) + '%'; $('hpTxt').textContent = `Health ${hp} / ${m}`;
+  $('hpBar').style.width = (hp / m * 100) + '%'; $('hpTxt').textContent = `Health ${hp} / ${m}`; $('hpBox').classList.toggle('low', hp / m < .3);
   $('cr').textContent = `${save.credits.toLocaleString()} credits`; $('cb').textContent = `Combat ${combatLevel(save.xp)}`;
 }
 function invOptions(i: number): Opt[] {
@@ -280,10 +310,12 @@ function invOptions(i: number): Opt[] {
   const op = (v: string, n: string, op: ItemOp): Opt => ({ v, n, f: () => send({ t: 'item', slot: i, op }) });
   if (ui === 'trade') { if (!trade?.mySlots.includes(i)) o.push(op('Offer', it.name, 'offer')); o.push({ v: 'Examine', n: it.name, f: () => msg(it.examine) }); return o; }
   if (ui === 'bank') o.push(op('Deposit', it.name, 'deposit'));
-  if (ui === 'shop') o.push(op('Sell', `${it.name} (${it.value} cr)`, 'sell'));
+  const n = count(id);
+  if (ui === 'shop') { o.push(op('Sell', `${it.name} (${it.value} cr)`, 'sell')); if (n > 1) o.push(op('Sell all', `${n} × ${it.name} (${(it.value * n).toLocaleString()} cr)`, 'sellAll')); }
   if (it.heal) o.push(op('Eat', it.name, 'eat'));
   if (it.slot) o.push(op('Equip', it.name, 'equip'));
   o.push(op('Drop', it.name, 'drop'));
+  if (n > 1) o.push(op('Drop all', `${n} × ${it.name}`, 'dropAll'));
   o.push({ v: 'Examine', n: it.name, f: () => msg(it.examine + (ITEMS[id].req ? ` ${reqText(id)}.` : '')) });
   return o;
 }
@@ -291,7 +323,7 @@ function renderInv() {
   if (!save) return; const el = $('inv'); el.innerHTML = '';
   for (let i = 0; i < INV_SIZE; i++) {
     const id = save.inv[i], b = document.createElement('button');
-    if (id) { const im = new Image(); im.src = ICON[id].u; im.alt = name(id); b.append(im); b.title = name(id) + (ui === 'shop' ? ` (sells for ${ITEMS[id].value} cr)` : '') + (ITEMS[id].req ? `\n${reqText(id)}` : ''); }
+    if (id) { const im = new Image(); im.src = ICON[id].u; im.alt = name(id); b.append(im); b.title = `${name(id)}${count(id) > 1 ? ` (${count(id)} in cargo)` : ''}\nWorth ${ITEMS[id].value} cr each${ITEMS[id].heal ? `\nHeals ${ITEMS[id].heal}` : ''}${ITEMS[id].req ? `\n${reqText(id)}` : ''}`; }
     else b.setAttribute('aria-label', 'Empty slot');
     if (ui === 'trade' && trade?.mySlots.includes(i)) b.classList.add('offered');
     b.onclick = () => { const o = invOptions(i); if (o.length) o[0].f(); };
@@ -342,7 +374,7 @@ function renderQuest() {
     const locked = (d.requires || []).some(r => (save!.quests[r]?.stage ?? 0) < 2);
     const body = st === 0 ? `<p class="cap">${locked ? 'Finish ' + d.requires!.map(r => QUESTS[r].name).join(', ') + ' first.' : `Talk to ${giverName(id)} in Haven Outpost.`}</p>` : st === 1 ? questSteps(id) : `<p class="cap done">Complete. ${esc(d.summary)}</p>`;
     return `<div class="q"><h3>${esc(d.name)}${st === 2 ? ' ✓' : ''}</h3>${body}</div>`;
-  }).join('') + `<h3 style="margin-top:14px">How to play</h3><ul><li>Click the ground to walk. Click rocks, wrecks, patches, people or enemies to use them.</li><li>Right-click (or long-press) for every option, including trading with other players.</li><li>Press Enter to chat. Type /w name: message to whisper, /r to reply.</li><li>Ferrite is east, drone wrecks south, glowcaps just north of the outpost.</li><li>Refine ore into ingots at the refinery, then fabricate armour and weapons. Spin silkweed at the loom for suits.</li><li>There are six gear slots: weapon, head, body, legs, hands and feet. Weapons need Attack (melee) or Ranged (guns); armour needs Defence.</li><li>Guns shoot from a distance. Walls block shots. Fabricate a scrap pistol to start training Ranged.</li><li>Cook at the galley stove. Higher Cooking means less burnt food.</li><li>Crawlers live south-east, stalkers in the north-west caverns, sentinels far north-east.</li><li>The Hollow Queen waits south-west. Bring a crew.</li><li>Titanium is on Titan Ridge, east of the crawler craters, guarded by golems.</li></ul>`;
+  }).join('') + `<h3 style="margin-top:14px">How to play</h3><ul><li>Click the ground to walk. Click rocks, wrecks, patches, people or enemies to use them.</li><li>Right-click (or long-press) for every option, including trading with other players.</li><li>Press Enter to chat. Type /w name: message to whisper, /r to reply.</li><li>Shortcuts: I cargo, K skills, G gear, Q quests, F friends, E eat, + and − (or the mouse wheel) to zoom, Esc to close.</li><li>Ferrite is east, drone wrecks south, glowcaps just north of the outpost.</li><li>Refine ore into ingots at the refinery, then fabricate armour and weapons. Spin silkweed at the loom for suits.</li><li>There are six gear slots: weapon, head, body, legs, hands and feet. Weapons need Attack (melee) or Ranged (guns); armour needs Defence.</li><li>Guns shoot from a distance. Walls block shots. Fabricate a scrap pistol to start training Ranged.</li><li>Cook at the galley stove. Higher Cooking means less burnt food.</li><li>Crawlers live south-east, stalkers in the north-west caverns, sentinels far north-east.</li><li>The Hollow Queen waits south-west. Bring a crew.</li><li>Titanium is on Titan Ridge, east of the crawler craters, guarded by golems.</li></ul>`;
 }
 function renderFriends() {
   if (!save) return; const el = $('friends');
@@ -355,7 +387,7 @@ function renderFriends() {
 }
 
 // ---------- windows ----------
-const win = $('win'); let bankAll = false;
+const win = $('win'); let sellConfirm = 0;
 const STATION_TITLE: Record<Station, string> = { fab: 'Fabricator', refinery: 'Refinery', loom: 'Fibre loom', galley: 'Galley stove' };
 const STATION_HELP: Record<Station, string> = {
   fab: 'Turns ingots into weapons and armour.', refinery: 'Melts ore into ingots for the fabricator.',
@@ -385,11 +417,11 @@ function drawWin() {
   win.style.display = 'block'; let h = '';
   if (ui === 'bank') {
     const e = (Object.entries(save.bank) as [ItemId, number][]).filter(([, q]) => q > 0);
-    h = `<h2>Storage locker</h2><p>Click a stored item to take it out. Click cargo to put it in.</p>
-    <div class="style" style="margin:6px 0"><button data-ba="0" class="${bankAll ? '' : 'on'}">Withdraw 1</button><button data-ba="1" class="${bankAll ? 'on' : ''}">Withdraw all</button></div>
+    h = `<h2>Storage locker</h2><p>Click a stored item to take one out; right-click for 5, 10 or all. Click cargo to put it in.</p>
+
     <div class="bank">${e.length ? e.map(([id, q]) => `<button data-w="${id}" title="${esc(name(id))}"><img src="${ICON[id].u}" alt="${esc(name(id))}"><b>${q}</b></button>`).join('') : '<p>Empty.</p>'}</div><button class="btn" id="depall">Deposit all cargo</button>`;
   }
-  if (ui === 'shop') h = `<h2>Quartermaster Ibo</h2><p class="say">"Credits up front. I buy anything you haul in, at fair-ish prices."</p>${SHOP.map(([id, p]) => `<div class="row"><img src="${ICON[id].u}" alt=""><div class="t">${esc(name(id))}<small>${esc(ITEMS[id].examine)}</small></div><button class="btn ${save!.credits < p ? 'off' : ''}" data-b="${id}">${p} cr</button></div>`).join('')}<p>Click an item in your cargo to sell it.</p>`;
+  if (ui === 'shop') h = `<h2>Quartermaster Ibo</h2><p class="say">"Credits up front. I buy anything you haul in, at fair-ish prices."</p>${SHOP.map(([id, p]) => `<div class="row"><img src="${ICON[id].u}" alt=""><div class="t">${esc(name(id))}<small>${esc(ITEMS[id].examine)}</small></div><button class="btn ${save!.credits < p ? 'off' : ''}" data-b="${id}">${p} cr</button></div>`).join('')}<p>Click cargo to sell one. Right-click to sell all of a kind.</p>${(() => { const v = save!.inv.reduce((a, id) => a + (id ? ITEMS[id].value : 0), 0); const armed = Date.now() - sellConfirm < 4000; return v ? `<button class="btn ${armed ? '' : 'alt'}" id="sellcargo">${armed ? `Click again to sell everything for ${v.toLocaleString()} cr` : `Sell all cargo (${v.toLocaleString()} cr)`}</button>` : ''; })()}`;
   if (ui && ui in CRAFT) {
     const st = ui as Station;
     h = `<h2>${STATION_TITLE[st]}</h2><p>${SKILL_NAME[STATION_SKILL[st]]} level ${lvl(STATION_SKILL[st])}. ${STATION_HELP[st]}</p>
@@ -413,8 +445,15 @@ function drawWin() {
   }
   win.innerHTML = `<button class="x" aria-label="Close">✕</button>` + h;
   win.querySelector<HTMLButtonElement>('.x')!.onclick = () => send(ui === 'trade' ? { t: 'trade', op: 'decline' } : { t: 'close' });
-  win.querySelectorAll<HTMLButtonElement>('[data-ba]').forEach(b => b.onclick = () => { bankAll = b.dataset.ba === '1'; drawWin(); });
-  win.querySelectorAll<HTMLButtonElement>('[data-w]').forEach(b => b.onclick = () => send({ t: 'withdraw', item: b.dataset.w as ItemId, all: bankAll }));
+  win.querySelectorAll<HTMLButtonElement>('[data-w]').forEach(b => {
+    const id = b.dataset.w as ItemId, w = (n: number) => () => send({ t: 'withdraw', item: id, n });
+    b.onclick = w(1);
+    b.oncontextmenu = e => { e.preventDefault(); showMenu([{ v: 'Withdraw 1', n: name(id), f: w(1) }, { v: 'Withdraw 5', n: name(id), f: w(5) }, { v: 'Withdraw 10', n: name(id), f: w(10) }, { v: 'Withdraw all', n: name(id), f: w(1e9) }], e.clientX, e.clientY, name(id)); };
+  });
+  win.querySelector<HTMLButtonElement>('#sellcargo')?.addEventListener('click', () => {
+    if (Date.now() - sellConfirm > 4000) { sellConfirm = Date.now(); drawWin(); setTimeout(drawWin, 4100); return; }
+    sellConfirm = 0; send({ t: 'sellCargo' });
+  });
   win.querySelector<HTMLButtonElement>('#depall')?.addEventListener('click', () => send({ t: 'depositAll' }));
   win.querySelectorAll<HTMLButtonElement>('[data-b]').forEach(b => b.onclick = () => send({ t: 'buy', item: b.dataset.b as ItemId }));
   win.querySelectorAll<HTMLButtonElement>('[data-m]').forEach(b => b.onclick = () => send({ t: 'craft', station: ui as Station, idx: Number(b.dataset.m), n: Number(b.dataset.n) }));
@@ -431,7 +470,27 @@ function drawWin() {
 // ---------- login ----------
 const lname = $<HTMLInputElement>('lname'), lpass = $<HTMLInputElement>('lpass');
 try { lname.value = localStorage.getItem('starhold-name') || ''; } catch { /* private mode */ }
-function showLogin(err = '') { $('login').style.display = 'grid'; $('lerr').textContent = err; win.style.display = 'none'; ui = null; trade = null; lpass.value = ''; }
+function showLogin(err = '') { $('login').style.display = 'grid'; $('conn').style.display = 'none'; $('lerr').textContent = err; win.style.display = 'none'; ui = null; trade = null; lpass.value = ''; $('logout').style.display = 'none'; }
+
+// ---------- staying logged in ----------
+let serverVersion = '', retries = 0, everIn = false, kickedFor = '';
+interface Saved { name: string; token: string }
+function savedToken(): Saved | null { try { return JSON.parse(localStorage.getItem('starhold-session') || 'null'); } catch { return null; } }
+function saveToken(t: Saved | null) { try { if (t) localStorage.setItem('starhold-session', JSON.stringify(t)); else localStorage.removeItem('starhold-session'); } catch { /* private mode */ } $('logout').style.display = t ? '' : 'none'; }
+async function resume() {
+  const t = savedToken(); if (!t) return false;
+  try { await connect(); } catch { return false; }
+  send({ t: 'auth', mode: 'token', name: t.name, pass: t.token });
+  return true;
+}
+/** The server restarted (usually a new deploy) or the connection dropped: keep trying quietly. */
+function reconnect() {
+  if (!savedToken()) { showLogin('Disconnected from the server. Log in again to reconnect.'); return; }
+  $('conn').style.display = 'grid'; win.style.display = 'none'; ui = null; trade = null;
+  const delay = Math.min(10000, 1500 * 2 ** Math.min(retries++, 3));
+  setTimeout(async () => { if (myId >= 0) return; if (!(await resume())) reconnect(); }, delay);
+}
+$('logout').addEventListener('click', () => { everIn = false; send({ t: 'logout' }); saveToken(null); myId = -1; ws?.close(); ws = null; showLogin('Logged out.'); });
 async function auth(mode: 'login' | 'register') {
   $('lerr').textContent = '';
   if (!lname.value.trim() || !lpass.value) { $('lerr').textContent = 'Enter a pilot name and password.'; return; }
@@ -441,4 +500,5 @@ async function auth(mode: 'login' | 'register') {
 $('login').addEventListener('submit', e => { e.preventDefault(); auth('login'); });
 $('breg').addEventListener('click', () => auth('register'));
 showLogin();
+if (savedToken()) { $('login').style.display = 'none'; $('conn').style.display = 'grid'; resume().then(ok => { if (!ok) reconnect(); }); }
 void myName;

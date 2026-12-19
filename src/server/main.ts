@@ -6,7 +6,7 @@ import { WebSocketServer, WebSocket } from 'ws';
 import { TICK_MS } from '../shared/world.ts';
 import type { C2S } from '../shared/protocol.ts';
 import { Game, type Player } from './game.ts';
-import { flushStore, loadStore, login, register } from './store.ts';
+import { flushStore, issueToken, loadStore, login, loginToken, register, revokeToken } from './store.ts';
 
 const PORT = Number(process.env.PORT) || 2567;
 const DIST = join(process.cwd(), 'dist');
@@ -24,7 +24,9 @@ const http = createServer(async (req, res) => {
     const st = await stat(file).catch(() => null);
     if (!st || st.isDirectory()) file = join(DIST, 'index.html');
     const body = await readFile(file);
-    res.writeHead(200, { 'Content-Type': TYPES[extname(file)] || 'application/octet-stream' });
+    // The page itself is never cached, so players always pick up a new version; the hashed assets can be cached for good.
+    const cache = file.includes(`${sep}assets${sep}`) ? 'public, max-age=31536000, immutable' : 'no-cache';
+    res.writeHead(200, { 'Content-Type': TYPES[extname(file)] || 'application/octet-stream', 'Cache-Control': cache });
     res.end(body);
   } catch {
     res.writeHead(404, { 'Content-Type': 'text/plain' }).end('Not built yet. Run "npm run build" first, or use "npm run dev:client" while developing.');
@@ -38,7 +40,7 @@ http.on('upgrade', (req, socket, head) => {
 });
 
 wss.on('connection', (ws: WebSocket) => {
-  let player: Player | null = null;
+  let player: Player | null = null, token = '';
   let authing = false;
   let budget = 30, lastRefill = Date.now();
   ws.on('message', async raw => {
@@ -52,14 +54,16 @@ wss.on('connection', (ws: WebSocket) => {
       if (m.t !== 'auth' || authing) return;
       authing = true;
       const name = String(m.name ?? '').trim(), pass = String(m.pass ?? '');
-      const acc = m.mode === 'register' ? await register(name, pass) : await login(name, pass);
+      const acc = m.mode === 'register' ? await register(name, pass) : m.mode === 'token' ? loginToken(name, pass) : await login(name, pass);
       authing = false;
-      if (typeof acc === 'string') { ws.send(JSON.stringify({ t: 'authFail', reason: acc })); return; }
+      if (typeof acc === 'string') { ws.send(JSON.stringify({ t: 'authFail', reason: acc, mode: m.mode })); return; }
       if (ws.readyState !== WebSocket.OPEN) return;
-      player = game.join(ws, acc.name, acc.save);
+      token = m.mode === 'token' ? pass : issueToken(acc.name);
+      player = game.join(ws, acc.name, acc.save, token);
       flushStore();
       return;
     }
+    if (m.t === 'logout') { revokeToken(player.name, token); flushStore(); ws.close(); return; }
     try { game.handle(player, m); } catch (err) { console.error('Bad message from', player.name, err); }
   });
   ws.on('close', () => { if (player) game.leave(player); });

@@ -8,7 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
 </head>
 <body>
-<header><h1>Star<b>hold</b></h1><p>Haven Outpost, Kessra moon. Mine, salvage, fabricate, fight, level up, together.</p><p id="online"></p></header>
+<header><h1>Star<b>hold</b></h1><p>Haven Outpost, Kessra moon. Mine, salvage, fabricate, fight, level up, together.</p><p id="online"></p><button id="logout" class="hbtn" style="display:none">Log out</button></header>
 
 <div id="game">
   <div id="left">
@@ -19,6 +19,8 @@
       <div id="lvl"></div>
       <div id="menu" role="menu"></div>
       <div id="win" role="dialog"></div>
+      <div id="zoom"><button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">−</button></div>
+      <div id="conn" role="status"><div><h2>Reconnecting…</h2><p>The server is restarting or your connection dropped. You will be back in a moment.</p></div></div>
       <form id="login">
         <h2>Star<b>hold</b></h2>
         <p>Log in, or create a pilot. Your progress is saved on the server.</p>
@@ -36,7 +38,7 @@
 
   <aside id="side">
     <canvas id="mini" width="160" height="120" aria-label="Minimap. Click to walk there."></canvas>
-    <div id="bars"><div class="hp"><i id="hpBar"></i><span id="hpTxt"></span></div><div id="cr"></div><div id="cb"></div></div>
+    <div id="bars"><div class="hpw" id="hpBox"><div class="hp"><i id="hpBar"></i><span id="hpTxt"></span></div><button id="eat" title="Eat the best food (E)">Eat</button></div><div id="cr"></div><div id="cb"></div></div>
     <nav id="tabs"><button data-t="inv" class="on">Cargo</button><button data-t="skills">Skills</button><button data-t="gear">Gear</button><button data-t="quest">Quests</button><button data-t="friends">Friends</button></nav>
     <div id="tab-inv" class="tab on"><div id="inv"></div><p class="cap" id="invcap"></p></div>
     <div id="tab-skills" class="tab"><div id="skills"></div></div>

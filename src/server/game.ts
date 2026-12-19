@@ -21,6 +21,8 @@ interface Trade { a: Player; b: Player; offer: Map<number, { slots: number[]; cr
 const RUN_STEPS = 2;      // tiles per tick
 const TRADE_RANGE = 6;    // tiles
 const MAX_FRIENDS = 50;
+/** Changes on every deploy, so browsers can tell when to reload. */
+export const VERSION = process.env.RAILWAY_GIT_COMMIT_SHA?.slice(0, 7) || Date.now().toString(36);
 
 export class Player {
   path: [number, number][] = [];
@@ -53,16 +55,16 @@ export class Game {
   }
 
   // ---------- connections ----------
-  join(ws: WebSocket, name: string, save: PlayerSave) {
+  join(ws: WebSocket, name: string, save: PlayerSave, token = '') {
     for (const p of this.players.values()) if (p.name.toLowerCase() === name.toLowerCase()) {
-      this.send(p, { t: 'msg', text: 'You logged in somewhere else.', c: 'w' });
+      this.send(p, { t: 'kicked', reason: 'You logged in from another window or device.' });
       this.leave(p); p.ws.close();
     }
     if (!this.world.walkable(save.pos[0], save.pos[1])) save.pos = [...START];
     save.hp = Math.max(1, Math.min(levelOf(save.xp.hull), save.hp | 0));
     const p = new Player(this.nextPlayer++, name, save, ws);
     this.players.set(p.id, p);
-    this.send(p, { t: 'welcome', id: p.id, name, save: p.save });
+    this.send(p, { t: 'welcome', id: p.id, name, save: p.save, token, version: VERSION });
     this.broadcast({ t: 'msg', text: `${name} has landed at Haven Outpost.`, c: 'g' });
     this.sendOnline();
     return p;
@@ -95,8 +97,9 @@ export class Game {
       case 'take': { const g = this.ground.find(g => g.id === m.id); if (g) this.take(p, g); break; }
       case 'item': if (int(m.slot, 0, INV_SIZE - 1)) this.itemOp(p, m.slot, m.op); break;
       case 'unequip': if (EQUIP_SLOTS.includes(m.slot) && p.ui !== 'trade') this.unequip(p, m.slot); break;
-      case 'withdraw': if (p.ui === 'bank' && isItem(m.item)) this.withdraw(p, m.item, !!m.all); break;
+      case 'withdraw': if (p.ui === 'bank' && isItem(m.item) && int(m.n, 1, 1e9)) this.withdraw(p, m.item, m.n); break;
       case 'depositAll': if (p.ui === 'bank') { for (const id of p.save.inv) if (id) p.save.bank[id] = (p.save.bank[id] || 0) + 1; p.save.inv.fill(null); p.dirty = true; } break;
+      case 'sellCargo': if (p.ui === 'shop') this.sellCargo(p); break;
       case 'buy': if (p.ui === 'shop' && isItem(m.item)) this.buy(p, m.item); break;
       case 'craft': if (m.station in CRAFT && p.ui === m.station && int(m.idx, 0, CRAFT[m.station].length - 1) && int(m.n, 1, 28)) this.startCraft(p, m.station, m.idx, m.n); break;
       case 'quest': if (p.ui === 'quest' && p.uiQuest === m.q && QUESTS[m.q]) this.quest(p, m.q, m.op); break;
@@ -189,6 +192,13 @@ export class Game {
       this.msg(p, `You equip the ${it.name.toLowerCase()}.`);
     } else if (op === 'drop') {
       p.save.inv[slot] = null; p.dirty = true; this.dropGround(p.x, p.y, id, 1, null);
+    } else if (op === 'dropAll') {
+      const n = this.count(p, id); this.removeItem(p, id, n); this.dropGround(p.x, p.y, id, 1, null);
+      for (let k = 1; k < n; k++) this.dropGround(p.x, p.y, id, 1, null);
+    } else if (op === 'sellAll' && p.ui === 'shop') {
+      if (!it.value) return this.msg(p, "Ibo won't pay for that.");
+      const n = this.count(p, id); this.removeItem(p, id, n); p.save.credits += it.value * n;
+      this.msg(p, `You sell ${n} × ${it.name.toLowerCase()} for ${(it.value * n).toLocaleString()} credits.`);
     } else if (op === 'deposit' && p.ui === 'bank') {
       const n = this.count(p, id); this.removeItem(p, id, n); p.save.bank[id] = (p.save.bank[id] || 0) + n;
     } else if (op === 'sell' && p.ui === 'shop') {
@@ -202,9 +212,16 @@ export class Game {
     if (this.free(p) < 0) return this.msg(p, 'No room in your cargo.', 'w');
     p.save.eq[slot] = null; this.addItem(p, id);
   }
-  private withdraw(p: Player, id: ItemId, all: boolean) {
+  private sellCargo(p: Player) {
+    let total = 0, n = 0;
+    p.save.inv.forEach((id, i) => { if (id && ITEMS[id].value) { total += ITEMS[id].value; n++; p.save.inv[i] = null; } });
+    if (!n) return this.msg(p, 'Nothing in your cargo that Ibo will buy.');
+    p.save.credits += total; p.dirty = true;
+    this.msg(p, `You sell ${n} item${n === 1 ? '' : 's'} for ${total.toLocaleString()} credits.`, 'g');
+  }
+  private withdraw(p: Player, id: ItemId, want: number) {
     const have = p.save.bank[id] || 0; if (!have) return;
-    let k = 0; const n = all ? have : 1;
+    let k = 0; const n = Math.min(want, have);
     while (k < n && this.free(p) >= 0) { this.addItem(p, id); k++; }
     if (!k) this.msg(p, 'Your cargo hold is full.', 'w');
     p.save.bank[id] = have - k; if (!p.save.bank[id]) delete p.save.bank[id]; p.dirty = true;

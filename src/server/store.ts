@@ -1,5 +1,5 @@
 // Accounts and saves, kept in one JSON file. Plenty for a group of friends; swap for a database later if you grow.
-import { randomBytes, scrypt as scryptCb, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, scrypt as scryptCb, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { mkdirSync, readFileSync, renameSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -9,7 +9,7 @@ const scrypt = promisify(scryptCb) as (pass: string, salt: Buffer, len: number) 
 const DIR = process.env.DATA_DIR || join(process.cwd(), 'data');
 const FILE = join(DIR, 'accounts.json');
 
-interface Account { name: string; salt: string; hash: string; save: PlayerSave; created: number }
+interface Account { name: string; salt: string; hash: string; save: PlayerSave; created: number; tokens?: { h: string; at: number }[] }
 let accounts: Record<string, Account> = {};
 let dirty = false;
 
@@ -47,6 +47,28 @@ export async function login(name: string, pass: string): Promise<Account | strin
   if (!timingSafeEqual(hash, Buffer.from(acc.hash, 'hex'))) return 'Wrong password.';
   acc.save = repair(acc.save);
   return acc;
+}
+
+// ---- "Stay logged in" tokens. Only a hash is stored; each device gets its own, and the newest 5 are kept. ----
+const sha = (t: string) => createHash('sha256').update(t).digest('hex');
+const TOKEN_DAYS = 30;
+export function issueToken(name: string) {
+  const acc = accounts[name.toLowerCase()]; if (!acc) return '';
+  const token = randomBytes(32).toString('base64url');
+  acc.tokens = [...(acc.tokens || []).filter(t => Date.now() - t.at < TOKEN_DAYS * 864e5), { h: sha(token), at: Date.now() }].slice(-5);
+  dirty = true; return token;
+}
+export function loginToken(name: string, token: string): Account | string {
+  const acc = accounts[String(name).toLowerCase()];
+  const h = sha(String(token));
+  const t = acc?.tokens?.find(t => t.h === h && Date.now() - t.at < TOKEN_DAYS * 864e5);
+  if (!acc || !t) return 'Your saved login has expired. Please log in again.';
+  acc.save = repair(acc.save);
+  return acc;
+}
+export function revokeToken(name: string, token: string) {
+  const acc = accounts[String(name).toLowerCase()]; if (!acc?.tokens) return;
+  const h = sha(String(token)); acc.tokens = acc.tokens.filter(t => t.h !== h); dirty = true;
 }
 
 /** The account's name as its owner typed it, or null if there is no such pilot. */

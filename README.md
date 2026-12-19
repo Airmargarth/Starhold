@@ -106,6 +106,7 @@ Most new content is data in `src/shared/data.ts`:
 - [x] Refining, Tailoring, full armour sets, Titan Ridge
 - [x] Instant-feeling movement (client-side prediction)
 - [x] Strength and Ranged, guns, Health
+- [x] Stay logged in, auto-reconnect after deploys, sell all, withdraw 1/5/10/all, quick eat, zoom, keyboard shortcuts
 - [ ] More skills: piloting, research
 - [ ] More zones, quests and bosses
 - [ ] Proper sprite art, sound and animation

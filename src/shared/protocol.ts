@@ -1,19 +1,21 @@
 // Messages between the browser and the game server, sent as JSON over one WebSocket.
 import type { EnemyKind, EquipSlot, ItemId, PlayerSave, SkillId, Station, Style, UiKind } from './data.ts';
 
-export type ItemOp = 'eat' | 'equip' | 'drop' | 'deposit' | 'sell' | 'offer';
+export type ItemOp = 'eat' | 'equip' | 'drop' | 'dropAll' | 'deposit' | 'sell' | 'sellAll' | 'offer';
 
 /** Browser → server. The server checks every field; the client is never trusted. */
 export type C2S =
-  | { t: 'auth'; mode: 'login' | 'register'; name: string; pass: string }
+  | { t: 'auth'; mode: 'login' | 'register' | 'token'; name: string; pass: string }
+  | { t: 'logout' }
   | { t: 'walk'; x: number; y: number }
   | { t: 'obj'; id: number }
   | { t: 'attack'; id: number }
   | { t: 'take'; id: number }
   | { t: 'item'; slot: number; op: ItemOp }
   | { t: 'unequip'; slot: EquipSlot }
-  | { t: 'withdraw'; item: ItemId; all: boolean }
+  | { t: 'withdraw'; item: ItemId; n: number }
   | { t: 'depositAll' }
+  | { t: 'sellCargo' }
   | { t: 'buy'; item: ItemId }
   | { t: 'craft'; station: Station; idx: number; n: number }
   | { t: 'quest'; op: 'accept' | 'turnin'; q: string }
@@ -41,8 +43,8 @@ export interface TradeView { with: string; stage: 1 | 2; mine: TradeOffer; their
 
 /** Server → browser. */
 export type S2C =
-  | { t: 'authFail'; reason: string }
-  | { t: 'welcome'; id: number; name: string; save: PlayerSave }
+  | { t: 'authFail'; reason: string; mode?: string }
+  | { t: 'welcome'; id: number; name: string; save: PlayerSave; token: string; version: string }
   | { t: 'self'; save: PlayerSave }
   | { t: 'tick'; tk: number; players: PlayerView[]; enemies: EnemyView[]; dep: number[]; ground: GroundView[]; splats: Splat[] }
   | { t: 'msg'; text: string; c?: 'g' | 'w' | 'y' }
@@ -53,4 +55,5 @@ export type S2C =
   | { t: 'tradeReq'; from: string; id: number }
   | { t: 'xp'; skill: SkillId; amt: number }
   | { t: 'lvl'; skill: SkillId; level: number; note: string }
-  | { t: 'online'; names: string[] };
+  | { t: 'online'; names: string[] }
+  | { t: 'kicked'; reason: string };
