@@ -1,0 +1,27 @@
+{
+  "name": "starhold",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A sci-fi, tick-based multiplayer browser RPG for you and your friends.",
+  "type": "module",
+  "scripts": {
+    "dev:server": "tsx watch src/server/main.ts",
+    "dev:client": "vite",
+    "build": "vite build",
+    "start": "tsx src/server/main.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "engines": {
+    "node": ">=20.19"
+  },
+  "dependencies": {
+    "tsx": "^4.20.0",
+    "ws": "^8.18.0",
+    "vite": "^7.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/ws": "^8.5.0",
+    "typescript": "~5.9.0"
+  }
+}

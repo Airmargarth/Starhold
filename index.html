@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Starhold</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+</head>
+<body>
+<header><h1>Star<b>hold</b></h1><p>Haven Outpost, Kessra moon. Mine, salvage, fabricate, fight, level up, together.</p><p id="online"></p></header>
+
+<div id="game">
+  <div id="left">
+    <div id="view">
+      <canvas id="c" aria-label="Game world. Click to walk or act, right-click for options."></canvas>
+      <div id="hover"></div>
+      <div id="drops"></div>
+      <div id="lvl"></div>
+      <div id="menu" role="menu"></div>
+      <div id="win" role="dialog"></div>
+      <form id="login">
+        <h2>Star<b>hold</b></h2>
+        <p>Log in, or create a pilot. Your progress is saved on the server.</p>
+        <label>Pilot name<input id="lname" autocomplete="username" maxlength="12" required></label>
+        <label>Password<input id="lpass" type="password" autocomplete="current-password" maxlength="128" required></label>
+        <p id="lerr" role="alert"></p>
+        <div class="two"><button class="btn" id="blogin" type="submit">Log in</button><button class="btn alt" id="breg" type="button">Create pilot</button></div>
+      </form>
+    </div>
+    <div id="logbox">
+      <div id="log" aria-live="polite"></div>
+      <form id="chatf"><input id="chat" maxlength="120" placeholder="Press Enter to chat with everyone" autocomplete="off"></form>
+    </div>
+  </div>
+
+  <aside id="side">
+    <canvas id="mini" width="160" height="120" aria-label="Minimap. Click to walk there."></canvas>
+    <div id="bars"><div class="hp"><i id="hpBar"></i><span id="hpTxt"></span></div><div id="cr"></div><div id="cb"></div></div>
+    <nav id="tabs"><button data-t="inv" class="on">Cargo</button><button data-t="skills">Skills</button><button data-t="gear">Gear</button><button data-t="quest">Log</button></nav>
+    <div id="tab-inv" class="tab on"><div id="inv"></div><p class="cap" id="invcap"></p></div>
+    <div id="tab-skills" class="tab"><div id="skills"></div></div>
+    <div id="tab-gear" class="tab"><div id="gear"></div></div>
+    <div id="tab-quest" class="tab"><div id="quest"></div></div>
+  </aside>
+</div>
+<script type="module" src="/src/client/main.ts"></script>
+</body>
+</html>

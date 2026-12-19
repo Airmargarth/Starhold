@@ -1,0 +1,82 @@
+# Starhold
+
+A sci-fi, tick-based multiplayer RPG that runs in the browser. It's built for a small group of friends: mine asteroids, salvage wrecks, fabricate gear, fight drones and sentinels, level six skills, and chat with everyone who's online.
+
+## What you need
+
+- [Node.js](https://nodejs.org) 20.19 or newer (the LTS version is fine)
+- This repository, cloned or downloaded
+
+## Play on your own computer
+
+```bash
+npm install
+npm run build
+npm start
+```
+
+Then open **http://localhost:2567** and click **Create pilot**.
+
+## Play with friends
+
+The server is one program. Everyone who opens its address in a browser joins the same world.
+
+**Same Wi-Fi or home network:** run `npm start` and find your computer's local IP address (for example `192.168.1.20`). Friends on the same network open `http://192.168.1.20:2567`.
+
+**Over the internet:** host it somewhere your friends can reach:
+
+- **A cloud host that runs Node or Docker apps.** Point it at this repository. Set the build command to `npm install && npm run build` and the start command to `npm start`, or let it use the included `Dockerfile`. Give it a **persistent disk mounted at `/data`** and set `DATA_DIR=/data`. Otherwise accounts are wiped on every redeploy.
+- **Your own computer plus a tunnel.** Run `npm start`, then expose port 2567 with a tunnelling tool. Your computer has to stay on while people play.
+
+Accounts and progress are saved in `data/accounts.json` (or in `DATA_DIR`). Back that file up.
+
+## Developing
+
+Run these in two terminals:
+
+```bash
+npm run dev:server   # game server on :2567, restarts when you edit server code
+npm run dev:client   # Vite on :5173 with hot reload; open this one
+```
+
+Other commands:
+
+```bash
+npm run typecheck              # TypeScript check across client, server and shared code
+npx tsx scripts/bot-test.ts    # with the server running: a bot plays through the starter quest
+```
+
+## How it's built
+
+```
+src/shared/   data.ts      items, objects, enemies, recipes, shop, XP curve, save format
+              world.ts     map generation (fixed seed, same on server and client) and pathfinding
+              protocol.ts  every message between browser and server
+src/server/   main.ts      HTTP + WebSocket server, login, flood protection, autosave
+              game.ts      the simulation: 600 ms ticks, movement, skilling, combat, AI, loot
+              store.ts     accounts (scrypt-hashed passwords) and saves in a JSON file
+src/client/   main.ts      login, networking, input, side panel and windows
+              render.ts    canvas drawing of the world, characters and minimap
+              icons.ts     item icons
+```
+
+The server has the final say on everything. The browser only sends what the player clicked ("walk to 30,28", "mine rock 12", "eat slot 3"). The server checks each request, runs the game one tick every 600 ms, and sends every player the new state. Players can't cheat by editing their client.
+
+## Adding content
+
+Most new content is data in `src/shared/data.ts`:
+
+- **New item:** add it to `ITEMS`. Set `heal` for food. For gear, set `slot` plus `acc`/`pow`/`spd` (weapons) or `def` (armour), and `req`.
+- **New recipe:** add a line to `RECIPES`: `[item, {ingredients}, level, xp]`.
+- **New rock or salvage spot:** add it to `OBJ`, then place it with `cluster(...)` in `world.ts`.
+- **New enemy:** add it to `ENEMY`, place it with `spawn(...)` in `world.ts`, and add its drawing in `render.ts` (`drawEnemy`).
+- **New skill:** add it to `SKILLS` and the `SkillId` type. Old saves pick up new skills automatically.
+
+## Roadmap
+
+- [x] Multiplayer world, accounts, saving, chat
+- [ ] Player-to-player trading
+- [ ] Friends list and private messages
+- [ ] More skills: piloting, research, cooking
+- [ ] More zones, quests and bosses
+- [ ] Proper sprite art, sound and animation

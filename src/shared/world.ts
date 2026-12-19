@@ -1,0 +1,108 @@
+// The map. It is generated from a fixed seed, so the server and every client build the same world.
+import type { EnemyKind, ObjType } from './data.ts';
+
+export const W = 80, H = 60, TICK_MS = 600;
+export const VOID = 0, GROUND = 1, DECK = 2, WALL = 3, CRATER = 4;
+export const DIRS: [number, number][] = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
+
+export function hash(x: number, y: number) {
+  let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177); h ^= h >>> 16;
+  return (h >>> 0) / 4294967296;
+}
+function vnoise(x: number, y: number) {
+  const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi;
+  const u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy);
+  const a = hash(xi, yi), b = hash(xi + 1, yi), c = hash(xi, yi + 1), d = hash(xi + 1, yi + 1);
+  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+}
+const fbm = (x: number, y: number) => vnoise(x, y) * .6 + vnoise(x * 2.1 + 7, y * 2.1 + 3) * .3 + vnoise(x * 4.3 + 1, y * 4.3 + 9) * .1;
+
+export interface WorldObj { id: number; type: ObjType; x: number; y: number }
+export interface EnemySpawn { id: number; kind: EnemyKind; x: number; y: number }
+
+export class World {
+  map = new Uint8Array(W * H);
+  shade = new Float32Array(W * H);
+  objAt = new Int16Array(W * H).fill(-1);
+  objs: WorldObj[] = [];
+  spawns: EnemySpawn[] = [];
+  private seed = 4242;
+
+  constructor() { this.generate(); }
+
+  private rnd() { this.seed = (Math.imul(this.seed, 1664525) + 1013904223) >>> 0; return this.seed / 4294967296; }
+  tile(x: number, y: number) { return x < 0 || y < 0 || x >= W || y >= H ? VOID : this.map[y * W + x]; }
+  private setT(x: number, y: number, t: number) { if (x > 1 && y > 1 && x < W - 2 && y < H - 2) this.map[y * W + x] = t; }
+  private carve(cx: number, cy: number, r: number, t = GROUND) {
+    for (let y = Math.floor(cy - r); y <= cy + r; y++) for (let x = Math.floor(cx - r); x <= cx + r; x++)
+      if ((x - cx) ** 2 + (y - cy) ** 2 <= r * r) this.setT(x, y, t);
+  }
+  private corridor(pts: [number, number][]) {
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [ax, ay] = pts[i], [bx, by] = pts[i + 1], n = Math.ceil(Math.hypot(bx - ax, by - ay));
+      for (let s = 0; s <= n; s++) { const t = s / n, w = Math.sin(t * Math.PI * 2) * 2; this.carve(ax + (bx - ax) * t + w * .3, ay + (by - ay) * t + w * .3, 1.6); }
+    }
+  }
+  private generate() {
+    const m = this.map;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const i = y * W + x; this.shade[i] = hash(x * 3 + 1, y * 5 + 2);
+      if (x < 2 || y < 2 || x > W - 3 || y > H - 3) { m[i] = VOID; continue; }
+      const n = fbm(x / 9, y / 9); m[i] = n < .32 ? VOID : n > .68 ? CRATER : GROUND;
+    }
+    for (let y = 21; y <= 39; y++) for (let x = 3; x <= 25; x++) this.setT(x, y, GROUND);
+    this.corridor([[23, 30], [32, 28], [50, 20], [68, 10]]);
+    this.corridor([[14, 38], [30, 48], [60, 46], [50, 20]]);
+    this.corridor([[14, 22], [24, 12], [50, 20]]);
+    this.carve(32, 28, 5); this.carve(50, 20, 5); this.carve(68, 10, 5); this.carve(30, 48, 6); this.carve(60, 46, 6, CRATER); this.carve(24, 12, 4);
+    // Haven Outpost
+    for (let y = 24; y <= 36; y++) for (let x = 6; x <= 22; x++) m[y * W + x] = (x === 6 || x === 22 || y === 24 || y === 36) ? WALL : DECK;
+    for (const [x, y] of [[22, 29], [22, 30], [22, 31], [13, 36], [14, 36], [14, 24]]) m[y * W + x] = DECK;
+    for (const [t, x, y] of [['locker', 8, 26], ['locker', 8, 28], ['fab', 8, 31], ['med', 8, 34], ['trader', 19, 26], ['vale', 19, 34]] as [ObjType, number, number][]) this.addObj(t, x, y);
+    this.cluster('ferrite', 32, 28, 9, 5); this.cluster('cobalt', 50, 20, 7, 5); this.cluster('xenite', 68, 10, 5, 4);
+    this.cluster('wreck', 30, 48, 7, 6); this.cluster('hulk', 60, 46, 4, 5); this.cluster('ferrite', 24, 12, 3, 3);
+    this.spawn('drone', 30, 48, 7, 6); this.spawn('crawler', 60, 46, 6, 6); this.spawn('sentinel', 68, 10, 3, 5);
+  }
+  private addObj(type: ObjType, x: number, y: number) { const id = this.objs.length; this.objAt[y * W + x] = id; this.objs.push({ id, type, x, y }); }
+  walkable(x: number, y: number) { const t = this.tile(x, y); return t === GROUND || t === DECK || t === CRATER; }
+  passable(x: number, y: number) { return this.walkable(x, y) && this.objAt[y * W + x] < 0; }
+  private openAround(x: number, y: number) { let n = 0; for (const [dx, dy] of DIRS) if (this.passable(x + dx, y + dy)) n++; return n; }
+  private cluster(type: ObjType, cx: number, cy: number, n: number, r: number) {
+    for (let k = 0, tries = 0; k < n && tries < 400; tries++) {
+      const x = Math.round(cx + (this.rnd() * 2 - 1) * r), y = Math.round(cy + (this.rnd() * 2 - 1) * r);
+      if (this.passable(x, y) && this.openAround(x, y) >= 7) { this.addObj(type, x, y); k++; }
+    }
+  }
+  private spawn(kind: EnemyKind, cx: number, cy: number, n: number, r: number) {
+    for (let k = 0, tries = 0; k < n && tries < 400; tries++) {
+      const x = Math.round(cx + (this.rnd() * 2 - 1) * r), y = Math.round(cy + (this.rnd() * 2 - 1) * r);
+      if (this.passable(x, y) && !this.spawns.some(s => s.x === x && s.y === y)) { this.spawns.push({ id: this.spawns.length, kind, x, y }); k++; }
+    }
+  }
+
+  /** A* over the tile grid with 8-way movement and no corner cutting. Returns the steps after the start, or null. */
+  findPath(sx: number, sy: number, goal: (x: number, y: number) => boolean, hx: number, hy: number): [number, number][] | null {
+    if (goal(sx, sy)) return [];
+    const N = W * H, g = new Float32Array(N).fill(1e9), from = new Int32Array(N).fill(-1), closed = new Uint8Array(N);
+    const heap: [number, number][] = [];
+    const push = (f: number, i: number) => { heap.push([f, i]); let k = heap.length - 1; while (k > 0) { const p = (k - 1) >> 1; if (heap[p][0] <= heap[k][0]) break; [heap[p], heap[k]] = [heap[k], heap[p]]; k = p; } };
+    const pop = () => { const top = heap[0], last = heap.pop()!; if (heap.length) { heap[0] = last; let k = 0; for (;;) { const l = 2 * k + 1, r = l + 1; let m = k; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === k) break; [heap[m], heap[k]] = [heap[k], heap[m]]; k = m; } } return top; };
+    const h = (x: number, y: number) => { const dx = Math.abs(x - hx), dy = Math.abs(y - hy); return Math.max(dx, dy) + .414 * Math.min(dx, dy); };
+    const s = sy * W + sx; g[s] = 0; push(h(sx, sy), s); let n = 0;
+    while (heap.length && n++ < 9000) {
+      const i = pop()[1]; if (closed[i]) continue; closed[i] = 1;
+      const x = i % W, y = (i / W) | 0;
+      if (goal(x, y)) { const out: [number, number][] = []; let c = i; while (c !== s) { out.push([c % W, (c / W) | 0]); c = from[c]; } return out.reverse(); }
+      for (const [dx, dy] of DIRS) {
+        const nx = x + dx, ny = y + dy; if (!this.passable(nx, ny)) continue;
+        if (dx && dy && (!this.passable(x + dx, y) || !this.passable(x, y + dy))) continue;
+        const j = ny * W + nx; if (closed[j]) continue;
+        const ng = g[i] + (dx && dy ? 1.414 : 1);
+        if (ng < g[j]) { g[j] = ng; from[j] = i; push(ng + h(nx, ny), j); }
+      }
+    }
+    return null;
+  }
+}
+export const cheb = (ax: number, ay: number, bx: number, by: number) => Math.max(Math.abs(ax - bx), Math.abs(ay - by));

@@ -1,0 +1,45 @@
+// Messages between the browser and the game server, sent as JSON over one WebSocket.
+import type { EnemyKind, ItemId, PlayerSave, SkillId, UiKind } from './data.ts';
+
+export type ItemOp = 'eat' | 'equip' | 'drop' | 'deposit' | 'sell';
+
+/** Browser → server. The server checks every field; the client is never trusted. */
+export type C2S =
+  | { t: 'auth'; mode: 'login' | 'register'; name: string; pass: string }
+  | { t: 'walk'; x: number; y: number }
+  | { t: 'obj'; id: number }
+  | { t: 'attack'; id: number }
+  | { t: 'take'; id: number }
+  | { t: 'item'; slot: number; op: ItemOp }
+  | { t: 'unequip'; slot: 'weapon' | 'armor' }
+  | { t: 'withdraw'; item: ItemId; all: boolean }
+  | { t: 'depositAll' }
+  | { t: 'buy'; item: ItemId }
+  | { t: 'make'; idx: number }
+  | { t: 'quest'; op: 'accept' | 'turnin' }
+  | { t: 'style'; v: 'attack' | 'defence' }
+  | { t: 'chat'; text: string }
+  | { t: 'close' };
+
+export interface PlayerView {
+  id: number; name: string; x: number; y: number; face: number;
+  hp: number; max: number; cb: number;
+  anim: SkillId | null; animAt: number;
+  w: ItemId | null; a: ItemId | null; swing: boolean; fight: boolean;
+}
+export interface EnemyView { id: number; kind: EnemyKind; x: number; y: number; hp: number; face: number; fight: boolean; swing: boolean }
+export interface GroundView { id: number; x: number; y: number; item: ItemId; q: number; mine: boolean }
+export interface Splat { on: 'p' | 'e'; id: number; d: number }
+
+/** Server → browser. */
+export type S2C =
+  | { t: 'authFail'; reason: string }
+  | { t: 'welcome'; id: number; name: string; save: PlayerSave }
+  | { t: 'self'; save: PlayerSave }
+  | { t: 'tick'; tk: number; players: PlayerView[]; enemies: EnemyView[]; dep: number[]; ground: GroundView[]; splats: Splat[] }
+  | { t: 'msg'; text: string; c?: 'g' | 'w' | 'y' }
+  | { t: 'chat'; id: number; name: string; text: string }
+  | { t: 'ui'; kind: UiKind | null }
+  | { t: 'xp'; skill: SkillId; amt: number }
+  | { t: 'lvl'; skill: SkillId; level: number; note: string }
+  | { t: 'online'; names: string[] };

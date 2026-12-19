@@ -1,0 +1,76 @@
+// Starhold server: serves the built game from ./dist and runs the multiplayer world on /ws.
+import { createServer } from 'node:http';
+import { readFile, stat } from 'node:fs/promises';
+import { extname, join, normalize, sep } from 'node:path';
+import { WebSocketServer, WebSocket } from 'ws';
+import { TICK_MS } from '../shared/world.ts';
+import type { C2S } from '../shared/protocol.ts';
+import { Game, type Player } from './game.ts';
+import { flushStore, loadStore, login, register } from './store.ts';
+
+const PORT = Number(process.env.PORT) || 2567;
+const DIST = join(process.cwd(), 'dist');
+const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json', '.woff2': 'font/woff2' };
+
+loadStore();
+const game = new Game();
+
+const http = createServer(async (req, res) => {
+  try {
+    const url = new URL(req.url || '/', 'http://x');
+    if (url.pathname === '/health') { res.end('ok'); return; }
+    let file = normalize(join(DIST, decodeURIComponent(url.pathname)));
+    if (!file.startsWith(DIST + sep) && file !== DIST) { res.writeHead(403).end(); return; }
+    const st = await stat(file).catch(() => null);
+    if (!st || st.isDirectory()) file = join(DIST, 'index.html');
+    const body = await readFile(file);
+    res.writeHead(200, { 'Content-Type': TYPES[extname(file)] || 'application/octet-stream' });
+    res.end(body);
+  } catch {
+    res.writeHead(404, { 'Content-Type': 'text/plain' }).end('Not built yet. Run "npm run build" first, or use "npm run dev:client" while developing.');
+  }
+});
+
+const wss = new WebSocketServer({ noServer: true, maxPayload: 4096 });
+http.on('upgrade', (req, socket, head) => {
+  if (new URL(req.url || '/', 'http://x').pathname !== '/ws') { socket.destroy(); return; }
+  wss.handleUpgrade(req, socket, head, ws => wss.emit('connection', ws, req));
+});
+
+wss.on('connection', (ws: WebSocket) => {
+  let player: Player | null = null;
+  let authing = false;
+  let budget = 30, lastRefill = Date.now();
+  ws.on('message', async raw => {
+    // simple flood protection: about 15 messages a second, bursts up to 30
+    const now = Date.now(); budget = Math.min(30, budget + (now - lastRefill) * .015); lastRefill = now;
+    if (--budget < 0) return;
+    let m: C2S;
+    try { m = JSON.parse(String(raw)); } catch { return; }
+    if (!m || typeof m !== 'object') return;
+    if (!player) {
+      if (m.t !== 'auth' || authing) return;
+      authing = true;
+      const name = String(m.name ?? '').trim(), pass = String(m.pass ?? '');
+      const acc = m.mode === 'register' ? await register(name, pass) : await login(name, pass);
+      authing = false;
+      if (typeof acc === 'string') { ws.send(JSON.stringify({ t: 'authFail', reason: acc })); return; }
+      if (ws.readyState !== WebSocket.OPEN) return;
+      player = game.join(ws, acc.name, acc.save);
+      flushStore();
+      return;
+    }
+    try { game.handle(player, m); } catch (err) { console.error('Bad message from', player.name, err); }
+  });
+  ws.on('close', () => { if (player) game.leave(player); });
+});
+
+setInterval(() => {
+  try { game.tick(); } catch (err) { console.error('Tick failed', err); }
+  if (game.tk % 25 === 0) { game.persistAll(); flushStore(); }
+}, TICK_MS);
+
+function shutdown() { console.log('Saving and shutting down...'); game.persistAll(); flushStore(); process.exit(0); }
+process.on('SIGINT', shutdown); process.on('SIGTERM', shutdown);
+
+http.listen(PORT, () => console.log(`Starhold server running on http://localhost:${PORT}`));

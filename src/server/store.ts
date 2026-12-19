@@ -1,0 +1,65 @@
+// Accounts and saves, kept in one JSON file. Plenty for a group of friends; swap for a database later if you grow.
+import { randomBytes, scrypt as scryptCb, timingSafeEqual } from 'node:crypto';
+import { promisify } from 'node:util';
+import { mkdirSync, readFileSync, renameSync, writeFileSync, existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { freshSave, INV_SIZE, isItem, START, type PlayerSave } from '../shared/data.ts';
+
+const scrypt = promisify(scryptCb) as (pass: string, salt: Buffer, len: number) => Promise<Buffer>;
+const DIR = process.env.DATA_DIR || join(process.cwd(), 'data');
+const FILE = join(DIR, 'accounts.json');
+
+interface Account { name: string; salt: string; hash: string; save: PlayerSave; created: number }
+let accounts: Record<string, Account> = {};
+let dirty = false;
+
+export function loadStore() {
+  mkdirSync(DIR, { recursive: true });
+  if (existsSync(FILE)) accounts = JSON.parse(readFileSync(FILE, 'utf8'));
+  console.log(`Loaded ${Object.keys(accounts).length} account(s) from ${FILE}`);
+}
+export function flushStore() {
+  if (!dirty) return;
+  const tmp = FILE + '.tmp';
+  writeFileSync(tmp, JSON.stringify(accounts));
+  renameSync(tmp, FILE);
+  dirty = false;
+}
+
+export const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9 _]{1,10}[A-Za-z0-9]$/;
+
+export async function register(name: string, pass: string): Promise<Account | string> {
+  if (!NAME_RE.test(name)) return 'Names are 3 to 12 letters, numbers, spaces or underscores.';
+  if (pass.length < 6 || pass.length > 128) return 'Passwords need at least 6 characters.';
+  const key = name.toLowerCase();
+  if (accounts[key]) return 'That name is taken.';
+  const salt = randomBytes(16);
+  const hash = await scrypt(pass, salt, 32);
+  const acc: Account = { name, salt: salt.toString('hex'), hash: hash.toString('hex'), save: freshSave(), created: Date.now() };
+  accounts[key] = acc; dirty = true;
+  return acc;
+}
+
+export async function login(name: string, pass: string): Promise<Account | string> {
+  const acc = accounts[String(name).toLowerCase()];
+  if (!acc) return 'No pilot by that name. Create an account first.';
+  const hash = await scrypt(pass, Buffer.from(acc.salt, 'hex'), 32);
+  if (!timingSafeEqual(hash, Buffer.from(acc.hash, 'hex'))) return 'Wrong password.';
+  acc.save = repair(acc.save);
+  return acc;
+}
+
+export function store(name: string, save: PlayerSave) {
+  const acc = accounts[name.toLowerCase()];
+  if (acc) { acc.save = save; dirty = true; }
+}
+
+/** Fill in anything missing from older saves, so new fields never break old accounts. */
+function repair(s: Partial<PlayerSave>): PlayerSave {
+  const f = freshSave();
+  const out: PlayerSave = { ...f, ...s, xp: { ...f.xp, ...(s.xp || {}) }, eq: { ...f.eq, ...(s.eq || {}) }, quest: { ...f.quest, ...(s.quest || {}) }, bank: { ...(s.bank || {}) } };
+  if (!Array.isArray(out.inv)) out.inv = f.inv;
+  out.inv = Array.from({ length: INV_SIZE }, (_, i) => isItem(out.inv[i]) ? out.inv[i] : null);
+  if (!Array.isArray(out.pos)) out.pos = [...START];
+  return out;
+}
