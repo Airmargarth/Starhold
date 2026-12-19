@@ -2,30 +2,39 @@
 // Browsers only send intentions ("walk there", "mine that"); the server decides what actually happens.
 import { WebSocket } from 'ws';
 import {
-  ENEMY, INV_SIZE, ITEMS, OBJ, RECIPES, SHOP, SKILL_NAME, START, combatLevel, isItem, levelOf,
-  type EnemyKind, type ItemId, type PlayerSave, type SkillId, type UiKind,
+  COOKING, ENEMY, INV_SIZE, ITEMS, OBJ, QUESTS, RECIPES, SHOP, SKILL_NAME, START, burnChance, combatLevel, isItem, levelOf, questFor,
+  type EnemyKind, type ItemId, type ObjType, type PlayerSave, type QuestState, type SkillId, type UiKind,
 } from '../shared/data.ts';
 import { DIRS, World, cheb, type WorldObj } from '../shared/world.ts';
-import type { C2S, EnemyView, GroundView, PlayerView, S2C, Splat } from '../shared/protocol.ts';
-import { store } from './store.ts';
+import type { C2S, EnemyView, GroundView, PlayerView, S2C, Splat, TradeView } from '../shared/protocol.ts';
+import { accountName, store } from './store.ts';
 
-interface Enemy { id: number; kind: EnemyKind; x: number; y: number; hx: number; hy: number; hp: number; cd: number; dead: boolean; resp: number; target: number | null; face: number; swing: boolean; dmg: Map<number, number> }
+interface Enemy { id: number; kind: EnemyKind; x: number; y: number; hx: number; hy: number; hp: number; cd: number; dead: boolean; resp: number; target: number | null; face: number; swing: boolean; dmg: Map<number, number>; hits: number }
 interface Ground { id: number; x: number; y: number; item: ItemId; q: number; exp: number; owner: number | null; publicAt: number }
-type Action = { type: 'obj'; obj: WorldObj; started: boolean } | { type: 'fight'; e: Enemy } | { type: 'take'; g: Ground };
+type Action =
+  | { type: 'obj'; obj: WorldObj; started: boolean }
+  | { type: 'fight'; e: Enemy }
+  | { type: 'take'; g: Ground }
+  | { type: 'cook'; idx: number; obj: WorldObj };
+interface Trade { a: Player; b: Player; offer: Map<number, { slots: number[]; credits: number }>; ok: Set<number>; stage: 1 | 2 }
 
-const RUN_STEPS = 2; // tiles per tick
+const RUN_STEPS = 2;      // tiles per tick
+const TRADE_RANGE = 6;    // tiles
+const MAX_FRIENDS = 50;
 
 export class Player {
   path: [number, number][] = [];
   action: Action | null = null;
   cd = 0; face = 1; anim: SkillId | null = null; animAt = -1; swing = false;
-  ui: UiKind | null = null; dirty = true; lastChat = 0;
+  ui: UiKind | null = null; uiQuest: string | null = null; dirty = true; lastChat = 0;
+  tradeReq: { to: number; at: number } | null = null; trade: Trade | null = null;
   x: number; y: number;
   constructor(public id: number, public name: string, public save: PlayerSave, public ws: WebSocket) {
     [this.x, this.y] = save.pos;
   }
   lvl(s: SkillId) { return levelOf(this.save.xp[s]); }
   get maxHp() { return this.lvl('hull'); }
+  quest(id: string): QuestState { return this.save.quests[id] ||= { stage: 0, kills: {} }; }
 }
 
 export class Game {
@@ -40,7 +49,7 @@ export class Game {
   private nextGround = 1;
 
   constructor() {
-    this.enemies = this.world.spawns.map(s => ({ id: s.id, kind: s.kind, x: s.x, y: s.y, hx: s.x, hy: s.y, hp: ENEMY[s.kind].hp, cd: 0, dead: false, resp: 0, target: null, face: 1, swing: false, dmg: new Map() }));
+    this.enemies = this.world.spawns.map(s => ({ id: s.id, kind: s.kind, x: s.x, y: s.y, hx: s.x, hy: s.y, hp: ENEMY[s.kind].hp, cd: 0, dead: false, resp: 0, target: null, face: 1, swing: false, dmg: new Map(), hits: 0 }));
   }
 
   // ---------- connections ----------
@@ -60,6 +69,7 @@ export class Game {
   }
   leave(p: Player) {
     if (!this.players.has(p.id)) return;
+    this.cancelTrade(p, `${p.name} left the game.`);
     this.persist(p);
     this.players.delete(p.id);
     for (const e of this.enemies) if (e.target === p.id) e.target = null;
@@ -73,6 +83,7 @@ export class Game {
   broadcast(m: S2C) { const s = JSON.stringify(m); for (const p of this.players.values()) if (p.ws.readyState === WebSocket.OPEN) p.ws.send(s); }
   msg(p: Player, text: string, c?: 'g' | 'w' | 'y') { this.send(p, { t: 'msg', text, c }); }
   sendOnline() { this.broadcast({ t: 'online', names: [...this.players.values()].map(p => p.name) }); }
+  private byName(name: string) { const n = name.toLowerCase(); for (const p of this.players.values()) if (p.name.toLowerCase() === n) return p; return undefined; }
 
   // ---------- input ----------
   handle(p: Player, m: C2S) {
@@ -83,19 +94,28 @@ export class Game {
       case 'attack': { const e = this.enemies.find(e => e.id === m.id && !e.dead); if (e) this.attack(p, e); break; }
       case 'take': { const g = this.ground.find(g => g.id === m.id); if (g) this.take(p, g); break; }
       case 'item': if (int(m.slot, 0, INV_SIZE - 1)) this.itemOp(p, m.slot, m.op); break;
-      case 'unequip': if (m.slot === 'weapon' || m.slot === 'armor') this.unequip(p, m.slot); break;
+      case 'unequip': if ((m.slot === 'weapon' || m.slot === 'armor') && p.ui !== 'trade') this.unequip(p, m.slot); break;
       case 'withdraw': if (p.ui === 'bank' && isItem(m.item)) this.withdraw(p, m.item, !!m.all); break;
       case 'depositAll': if (p.ui === 'bank') { for (const id of p.save.inv) if (id) p.save.bank[id] = (p.save.bank[id] || 0) + 1; p.save.inv.fill(null); p.dirty = true; } break;
       case 'buy': if (p.ui === 'shop' && isItem(m.item)) this.buy(p, m.item); break;
       case 'make': if (p.ui === 'fab' && int(m.idx, 0, RECIPES.length - 1)) this.make(p, m.idx); break;
-      case 'quest': if (p.ui === 'quest') this.quest(p, m.op); break;
+      case 'cook': if (p.ui === 'galley' && int(m.idx, 0, COOKING.length - 1)) this.startCooking(p, m.idx); break;
+      case 'quest': if (p.ui === 'quest' && p.uiQuest === m.q && QUESTS[m.q]) this.quest(p, m.q, m.op); break;
       case 'style': if (m.v === 'attack' || m.v === 'defence') { p.save.style = m.v; p.dirty = true; } break;
       case 'chat': this.chat(p, m.text); break;
+      case 'pm': this.pm(p, m.to, m.text); break;
+      case 'friend': this.friend(p, m.op, m.name); break;
+      case 'trade': this.tradeMsg(p, m); break;
       case 'close': this.setUi(p, null); break;
     }
   }
 
-  private setUi(p: Player, kind: UiKind | null) { if (p.ui === kind) return; p.ui = kind; this.send(p, { t: 'ui', kind }); }
+  private setUi(p: Player, kind: UiKind | null, q: string | null = null) {
+    if (p.ui === kind && p.uiQuest === q) return;
+    if (p.ui === 'trade' && kind !== 'trade') this.cancelTrade(p, `${p.name} declined the trade.`);
+    p.ui = kind; p.uiQuest = q;
+    this.send(p, { t: 'ui', kind, q: q ?? undefined });
+  }
   private stop(p: Player) { this.setUi(p, null); p.action = null; p.anim = null; }
 
   private walk(p: Player, x: number, y: number) {
@@ -126,11 +146,18 @@ export class Game {
 
   // ---------- inventory ----------
   private free(p: Player) { return p.save.inv.indexOf(null); }
+  private freeCount(p: Player) { return p.save.inv.filter(x => x === null).length; }
   private count(p: Player, id: ItemId) { return p.save.inv.filter(x => x === id).length; }
   addItem(p: Player, id: ItemId, q = 1) {
     if (id === 'credits') { p.save.credits += q; p.dirty = true; return true; }
     for (let k = 0; k < q; k++) { const i = this.free(p); if (i < 0) return false; p.save.inv[i] = id; }
     p.dirty = true; return true;
+  }
+  /** Give an item, or put it in the locker if the cargo hold is full. */
+  private giveOrBank(p: Player, id: ItemId) {
+    if (this.addItem(p, id)) return;
+    p.save.bank[id] = (p.save.bank[id] || 0) + 1; p.dirty = true;
+    this.msg(p, `Your cargo is full, so the ${ITEMS[id].name.toLowerCase()} was sent to your locker.`);
   }
   private removeItem(p: Player, id: ItemId, q = 1) { for (let k = 0; k < q; k++) { const i = p.save.inv.indexOf(id); if (i >= 0) p.save.inv[i] = null; } p.dirty = true; }
   private dropGround(x: number, y: number, item: ItemId, q: number, owner: number | null, life = 200) {
@@ -139,11 +166,12 @@ export class Game {
 
   private itemOp(p: Player, slot: number, op: string) {
     const id = p.save.inv[slot]; if (!id) return;
+    if (p.ui === 'trade') { if (op === 'offer') this.tradeOffer(p, slot); return; }
     const it = ITEMS[id] as (typeof ITEMS)[ItemId] & { heal?: number; slot?: 'weapon' | 'armor'; req?: [SkillId, number] };
     if (op === 'eat' && it.heal) {
       if (p.save.hp >= p.maxHp) return this.msg(p, 'Your hull is already at full strength.');
       p.save.inv[slot] = null; p.save.hp = Math.min(p.maxHp, p.save.hp + it.heal); p.cd = Math.max(p.cd, 2); p.dirty = true;
-      this.msg(p, `You use the ${it.name.toLowerCase()}. It restores ${it.heal} hull.`, 'g');
+      this.msg(p, `You eat the ${it.name.toLowerCase()}. It restores ${it.heal} hull.`, 'g');
     } else if (op === 'equip' && it.slot && it.req) {
       if (p.lvl(it.req[0]) < it.req[1]) return this.msg(p, `You need ${SKILL_NAME[it.req[0]]} level ${it.req[1]} to equip that.`, 'w');
       p.save.inv[slot] = p.save.eq[it.slot]; p.save.eq[it.slot] = id; p.dirty = true;
@@ -153,6 +181,7 @@ export class Game {
     } else if (op === 'deposit' && p.ui === 'bank') {
       const n = this.count(p, id); this.removeItem(p, id, n); p.save.bank[id] = (p.save.bank[id] || 0) + n;
     } else if (op === 'sell' && p.ui === 'shop') {
+      if (!it.value) return this.msg(p, "Ibo won't pay for that.");
       p.save.inv[slot] = null; p.save.credits += it.value; p.dirty = true;
       this.msg(p, `You sell the ${it.name.toLowerCase()} for ${it.value} credits.`);
     }
@@ -177,6 +206,7 @@ export class Game {
     p.save.credits -= price; this.addItem(p, id);
     this.msg(p, `You buy a ${ITEMS[id].name.toLowerCase()} for ${price} credits.`);
   }
+  private hasAll(p: Player, need: Partial<Record<ItemId, number>>) { return (Object.entries(need) as [ItemId, number][]).every(([n, q]) => this.count(p, n) >= q); }
   private make(p: Player, idx: number) {
     const [id, need, rl, xp] = RECIPES[idx];
     if (p.lvl('fab') < rl) return this.msg(p, `You need Fabrication level ${rl} to make that.`, 'w');
@@ -185,23 +215,157 @@ export class Game {
     this.addItem(p, id); this.gainXp(p, 'fab', xp);
     this.msg(p, `The fabricator whirs and hands you a ${ITEMS[id].name.toLowerCase()}.`);
   }
-  private quest(p: Player, op: string) {
-    const q = p.save.quest;
-    if (op === 'accept' && q.stage === 0) { q.stage = 1; p.dirty = true; this.msg(p, 'Quest started: Clearing the Lanes.', 'g'); this.setUi(p, null); }
-    if (op === 'turnin' && q.stage === 1 && q.kills >= 3 && this.count(p, 'ferrite') >= 5) {
-      this.removeItem(p, 'ferrite', 5); q.stage = 2; p.save.credits += 250; this.gainXp(p, 'attack', 500);
-      if (!this.addItem(p, 'plasma_cutter')) { p.save.bank.plasma_cutter = (p.save.bank.plasma_cutter || 0) + 1; this.msg(p, 'Your cargo is full, so Vale sends the plasma cutter to your locker.'); }
-      this.msg(p, 'Quest complete! You receive 250 credits, a plasma cutter and 500 Attack xp.', 'y');
-      this.broadcast({ t: 'msg', text: `${p.name} has completed Clearing the Lanes!`, c: 'y' });
+  private startCooking(p: Player, idx: number) {
+    const [id, need, rl] = COOKING[idx];
+    if (p.lvl('cook') < rl) return this.msg(p, `You need Cooking level ${rl} to cook that.`, 'w');
+    if (!this.hasAll(p, need)) return this.msg(p, `You don't have the ingredients for ${ITEMS[id].name.toLowerCase()}.`, 'w');
+    const stove = this.world.objs.find(o => o.type === 'galley' && cheb(o.x, o.y, p.x, p.y) === 1);
+    if (!stove) return;
+    this.setUi(p, null);
+    p.action = { type: 'cook', idx, obj: stove };
+    this.msg(p, `You start cooking ${ITEMS[id].name.toLowerCase()}...`);
+  }
+
+  // ---------- quests ----------
+  private openQuest(p: Player, giver: ObjType) {
+    const id = questFor(giver, p.save.quests);
+    if (!id) return this.msg(p, 'They have nothing for you right now.');
+    this.setUi(p, 'quest', id);
+  }
+  private questReady(p: Player, id: string) {
+    const d = QUESTS[id], q = p.quest(id);
+    return q.stage === 1 && this.hasAll(p, d.items || {}) && (Object.entries(d.kills || {}) as [EnemyKind, number][]).every(([k, n]) => (q.kills[k] || 0) >= n);
+  }
+  private quest(p: Player, id: string, op: string) {
+    const d = QUESTS[id], q = p.quest(id);
+    if (op === 'accept' && q.stage === 0) {
+      q.stage = 1; q.kills = {}; p.dirty = true;
+      this.msg(p, `Quest started: ${d.name}.`, 'g'); this.setUi(p, null);
+    }
+    if (op === 'turnin' && this.questReady(p, id)) {
+      for (const [n, c] of Object.entries(d.items || {}) as [ItemId, number][]) this.removeItem(p, n, c);
+      q.stage = 2; p.save.credits += d.reward.credits;
+      for (const [s, x] of d.reward.xp) this.gainXp(p, s, x);
+      for (const it of d.reward.items) this.giveOrBank(p, it);
+      this.msg(p, `Quest complete: ${d.name}! You receive ${d.reward.credits} credits${d.reward.items.length ? ' and ' + d.reward.items.map(i => ITEMS[i].name.toLowerCase()).join(', ') : ''}.`, 'y');
+      this.broadcast({ t: 'msg', text: `${p.name} has completed ${d.name}!`, c: 'y' });
       p.dirty = true;
+      this.send(p, { t: 'ui', kind: 'quest', q: id }); // redraw with the "done" text
     }
   }
+
+  // ---------- social ----------
+  private clean(text: unknown) { return typeof text === 'string' ? text.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 120) : ''; }
+  private spam(p: Player) { const now = Date.now(); if (now - p.lastChat < 700) return true; p.lastChat = now; return false; }
   private chat(p: Player, text: unknown) {
-    if (typeof text !== 'string') return;
-    const t = text.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 120);
-    if (!t) return;
-    const now = Date.now(); if (now - p.lastChat < 700) return; p.lastChat = now;
+    const t = this.clean(text); if (!t || this.spam(p)) return;
     this.broadcast({ t: 'chat', id: p.id, name: p.name, text: t });
+  }
+  private pm(p: Player, to: unknown, text: unknown) {
+    const t = this.clean(text); if (!t || typeof to !== 'string' || this.spam(p)) return;
+    const q = this.byName(to.trim());
+    if (!q) return this.msg(p, `${accountName(to.trim()) ?? to.trim().slice(0, 12)} is not online.`, 'w');
+    if (q === p) return this.msg(p, 'Talking to yourself again?');
+    this.send(q, { t: 'pm', from: p.name, to: q.name, text: t, out: false });
+    this.send(p, { t: 'pm', from: p.name, to: q.name, text: t, out: true });
+  }
+  private friend(p: Player, op: string, name: unknown) {
+    if (typeof name !== 'string') return;
+    const n = name.trim(), real = accountName(n);
+    const list = p.save.friends, i = list.findIndex(f => f.toLowerCase() === n.toLowerCase());
+    if (op === 'remove') { if (i >= 0) { list.splice(i, 1); p.dirty = true; } return; }
+    if (op !== 'add') return;
+    if (!real) return this.msg(p, `There is no pilot called ${n.slice(0, 12)}.`, 'w');
+    if (real.toLowerCase() === p.name.toLowerCase()) return this.msg(p, 'You are already your own best friend.');
+    if (i >= 0) return this.msg(p, `${real} is already on your friends list.`);
+    if (list.length >= MAX_FRIENDS) return this.msg(p, 'Your friends list is full.', 'w');
+    list.push(real); p.dirty = true; this.msg(p, `${real} added to your friends list.`, 'g');
+  }
+
+  // ---------- trading ----------
+  private tradeMsg(p: Player, m: Extract<C2S, { t: 'trade' }>) {
+    if (m.op === 'request') {
+      const q = [...this.players.values()].find(x => x.id === m.id);
+      if (!q || q === p) return;
+      if (p.trade) return;
+      if (cheb(p.x, p.y, q.x, q.y) > TRADE_RANGE) return this.msg(p, `Get closer to ${q.name} to trade.`);
+      if (q.trade) return this.msg(p, `${q.name} is busy trading.`);
+      if (q.tradeReq && q.tradeReq.to === p.id) return this.openTrade(q, p);
+      p.tradeReq = { to: q.id, at: this.tk };
+      this.msg(p, `You ask ${q.name} to trade.`);
+      this.send(q, { t: 'tradeReq', from: p.name, id: p.id });
+      return;
+    }
+    const tr = p.trade; if (!tr) return;
+    const mine = tr.offer.get(p.id)!;
+    if (m.op === 'decline') { this.setUi(p, null); return; }
+    if (m.op === 'accept') {
+      tr.ok.add(p.id);
+      if (tr.ok.size === 2) {
+        if (tr.stage === 1) { tr.stage = 2; tr.ok.clear(); }
+        else return this.completeTrade(tr);
+      }
+      return this.sendTrade(tr);
+    }
+    if (tr.stage === 2) return; // offers are locked on the confirm screen
+    if (m.op === 'unoffer' && Number.isInteger(m.idx) && m.idx >= 0 && m.idx < mine.slots.length) mine.slots.splice(m.idx, 1);
+    else if (m.op === 'credits' && Number.isInteger(m.amount) && m.amount >= 0) mine.credits = Math.min(m.amount, p.save.credits);
+    else return;
+    tr.ok.clear(); this.sendTrade(tr);
+  }
+  private openTrade(a: Player, b: Player) {
+    a.tradeReq = b.tradeReq = null;
+    for (const p of [a, b]) { this.stop(p); p.path = []; }
+    const tr: Trade = { a, b, offer: new Map([[a.id, { slots: [], credits: 0 }], [b.id, { slots: [], credits: 0 }]]), ok: new Set(), stage: 1 };
+    a.trade = b.trade = tr;
+    this.setUi(a, 'trade'); this.setUi(b, 'trade');
+    this.sendTrade(tr);
+  }
+  private tradeOffer(p: Player, slot: number) {
+    const tr = p.trade; if (!tr || tr.stage === 2) return;
+    const mine = tr.offer.get(p.id)!;
+    if (mine.slots.includes(slot)) return;
+    mine.slots.push(slot); tr.ok.clear(); this.sendTrade(tr);
+  }
+  private sendTrade(tr: Trade) {
+    for (const [me, them] of [[tr.a, tr.b], [tr.b, tr.a]] as [Player, Player][]) {
+      const mo = tr.offer.get(me.id)!, to = tr.offer.get(them.id)!;
+      const view: TradeView = {
+        with: them.name, stage: tr.stage,
+        mine: { items: mo.slots.map(s => me.save.inv[s]).filter((x): x is ItemId => !!x), credits: mo.credits },
+        theirs: { items: to.slots.map(s => them.save.inv[s]).filter((x): x is ItemId => !!x), credits: to.credits },
+        mySlots: mo.slots, meOk: tr.ok.has(me.id), themOk: tr.ok.has(them.id), theirFree: this.freeCount(them) + to.slots.length,
+      };
+      this.send(me, { t: 'trade', view });
+    }
+  }
+  private completeTrade(tr: Trade) {
+    const { a, b } = tr, oa = tr.offer.get(a.id)!, ob = tr.offer.get(b.id)!;
+    const items = (p: Player, o: { slots: number[] }) => o.slots.map(s => p.save.inv[s]).filter((x): x is ItemId => !!x);
+    const ia = items(a, oa), ib = items(b, ob);
+    const fail = (why: string) => { this.msg(a, why, 'w'); this.msg(b, why, 'w'); this.endTrade(tr); };
+    if (ia.length !== oa.slots.length || ib.length !== ob.slots.length) return fail('Trade cancelled: something changed.');
+    if (a.save.credits < oa.credits || b.save.credits < ob.credits) return fail('Trade cancelled: not enough credits.');
+    if (this.freeCount(a) + oa.slots.length < ib.length) return fail(`Trade cancelled: ${a.name} doesn't have enough cargo space.`);
+    if (this.freeCount(b) + ob.slots.length < ia.length) return fail(`Trade cancelled: ${b.name} doesn't have enough cargo space.`);
+    for (const s of oa.slots) a.save.inv[s] = null;
+    for (const s of ob.slots) b.save.inv[s] = null;
+    a.save.credits += ob.credits - oa.credits; b.save.credits += oa.credits - ob.credits;
+    for (const id of ib) this.addItem(a, id);
+    for (const id of ia) this.addItem(b, id);
+    a.dirty = b.dirty = true;
+    this.msg(a, `Trade with ${b.name} complete.`, 'g'); this.msg(b, `Trade with ${a.name} complete.`, 'g');
+    console.log(`Trade: ${a.name} gave [${ia}] +${oa.credits}cr, ${b.name} gave [${ib}] +${ob.credits}cr`);
+    this.endTrade(tr);
+  }
+  private endTrade(tr: Trade) {
+    for (const p of [tr.a, tr.b]) { p.trade = null; if (p.ui === 'trade') { p.ui = null; this.send(p, { t: 'ui', kind: null }); } }
+  }
+  private cancelTrade(p: Player, why: string) {
+    const tr = p.trade; if (!tr) return;
+    const other = tr.a === p ? tr.b : tr.a;
+    this.msg(other, why, 'w');
+    this.endTrade(tr);
   }
 
   // ---------- xp ----------
@@ -227,6 +391,7 @@ export class Game {
       p.swing = false;
       if (p.cd > 0) p.cd--;
       if (this.tk % 12 === 0 && p.save.hp < p.maxHp) { p.save.hp++; p.dirty = true; }
+      if (p.tradeReq && this.tk - p.tradeReq.at > 100) p.tradeReq = null;
       this.move(p);
       this.doAction(p);
     }
@@ -240,7 +405,6 @@ export class Game {
       if (!this.world.passable(nx, ny)) { p.path = []; break; }
       if (nx !== p.x) p.face = Math.sign(nx - p.x);
       p.x = nx; p.y = ny; p.path.shift();
-      // stop early when a fight target is already in reach
       const a = p.action; if (a && a.type === 'fight' && cheb(p.x, p.y, a.e.x, a.e.y) === 1) { p.path = []; break; }
     }
   }
@@ -258,6 +422,17 @@ export class Game {
       this.msg(p, g.item === 'credits' ? `You pick up ${g.q} credits.` : `You pick up the ${ITEMS[g.item].name.toLowerCase()}.`);
       return;
     }
+    if (a.type === 'cook') {
+      const [id, need, rl, xp] = COOKING[a.idx];
+      if (cheb(p.x, p.y, a.obj.x, a.obj.y) !== 1) { p.action = null; p.anim = null; return; }
+      if (!this.hasAll(p, need)) { this.msg(p, 'You have nothing left to cook.'); p.action = null; p.anim = null; return; }
+      p.anim = 'cook'; p.animAt = a.obj.id; p.face = Math.sign(a.obj.x - p.x) || p.face;
+      if (this.tk % 2) return; // one item every two ticks
+      for (const [n, q] of Object.entries(need) as [ItemId, number][]) this.removeItem(p, n, q);
+      if (Math.random() < burnChance(p.lvl('cook'), rl)) { this.addItem(p, 'burnt_food'); this.msg(p, `You burn the ${ITEMS[id].name.toLowerCase()}.`); }
+      else { this.addItem(p, id); this.gainXp(p, 'cook', xp); this.msg(p, `You cook a ${ITEMS[id].name.toLowerCase()}.`); }
+      return;
+    }
     if (a.type === 'obj') {
       const o = a.obj, d = OBJ[o.type];
       if (p.path.length) return;
@@ -268,19 +443,21 @@ export class Game {
         if (d.ui === 'med') {
           if (p.save.hp >= p.maxHp) this.msg(p, 'The med pod scans you. No damage found.');
           else { p.save.hp = p.maxHp; p.dirty = true; this.msg(p, 'The med pod hums. Your hull is fully repaired.', 'g'); }
-        } else this.setUi(p, d.ui);
+        } else if (d.ui === 'quest') this.openQuest(p, o.type);
+        else this.setUi(p, d.ui);
         return;
       }
       if (this.depleted.has(o.id)) { this.msg(p, `The ${d.name.toLowerCase()} has been picked clean.`); p.action = null; p.anim = null; return; }
       if (p.lvl(d.skill!) < d.lvl!) { this.msg(p, `You need ${SKILL_NAME[d.skill!]} level ${d.lvl} to ${d.act.toLowerCase()} this.`, 'w'); p.action = null; return; }
       if (this.free(p) < 0) { this.msg(p, 'Your cargo hold is full. Visit your storage locker.', 'w'); p.action = null; p.anim = null; return; }
-      if (!a.started) { a.started = true; this.msg(p, d.skill === 'mining' ? 'You start the drill...' : 'You start cutting into the wreck...'); }
+      const verb = d.skill === 'mining' ? 'mine' : d.skill === 'salvage' ? 'salvage' : 'pick';
+      if (!a.started) { a.started = true; this.msg(p, d.skill === 'mining' ? 'You start the drill...' : d.skill === 'salvage' ? 'You start cutting into the wreck...' : 'You start searching the patch...'); }
       p.anim = d.skill!; p.animAt = o.id;
       const chance = Math.min(.9, Math.max(.25, .32 + (p.lvl(d.skill!) - d.lvl!) * .025));
       if (Math.random() < chance) {
         const it = pick(d.loot!);
         this.addItem(p, it); this.gainXp(p, d.skill!, d.xp!);
-        this.msg(p, `You ${d.skill === 'mining' ? 'mine' : 'salvage'} some ${ITEMS[it].name.toLowerCase()}.`);
+        this.msg(p, `You ${verb} some ${ITEMS[it].name.toLowerCase()}.`);
         if (Math.random() < d.dep!) {
           this.depleted.set(o.id, this.tk + d.resp!);
           for (const q of this.players.values()) { const qa = q.action; if (qa && qa.type === 'obj' && qa.obj === o) { q.action = null; q.anim = null; } }
@@ -314,20 +491,24 @@ export class Game {
   private kill(e: Enemy, killer: Player) {
     const E = ENEMY[e.kind];
     e.dead = true; e.resp = this.tk + E.resp; e.target = null;
-    // loot goes to whoever did the most damage
     let top = killer.id, best = -1;
     for (const [id, d] of e.dmg) if (d > best && this.players.has(id)) { best = d; top = id; }
-    for (const [item, a, b, chance] of E.drops) if (Math.random() < chance) this.dropGround(e.x, e.y, item, a + Math.floor(Math.random() * (b - a + 1)), top);
+    for (const [item, a, b, chance] of E.drops) if (Math.random() < chance) this.dropGround(e.x, e.y, item, a + Math.floor(Math.random() * (b - a + 1)), top, E.boss ? 400 : 200);
+    const crew: string[] = [];
     for (const id of e.dmg.keys()) {
       const p = this.players.get(id); if (!p) continue;
+      crew.push(p.name);
       const pa = p.action; if (pa && pa.type === 'fight' && pa.e === e) p.action = null;
-      this.msg(p, `The ${E.name.toLowerCase()} is destroyed.`, 'y');
-      if (e.kind === 'drone' && p.save.quest.stage === 1 && p.save.quest.kills < 3) {
-        p.save.quest.kills++; p.dirty = true;
-        this.msg(p, `Drones destroyed for Commander Vale: ${p.save.quest.kills}/3.`, 'g');
+      this.msg(p, `${the(E.name)} is destroyed.`, 'y');
+      for (const [qid, d] of Object.entries(QUESTS)) {
+        const need = d.kills?.[e.kind]; const q = p.save.quests[qid];
+        if (!need || !q || q.stage !== 1 || (q.kills[e.kind] || 0) >= need) continue;
+        q.kills[e.kind] = (q.kills[e.kind] || 0) + 1; p.dirty = true;
+        this.msg(p, `${d.name}: ${q.kills[e.kind]}/${need} ${E.name.replace(/^The /, '').toLowerCase()} destroyed.`, 'g');
       }
     }
-    e.dmg.clear();
+    if (E.boss) this.broadcast({ t: 'msg', text: `${crew.join(', ')} destroyed ${E.name}! The loot goes to ${this.players.get(top)?.name ?? killer.name}.`, c: 'y' });
+    e.dmg.clear(); e.hits = 0;
   }
 
   private occupied(x: number, y: number) {
@@ -340,7 +521,10 @@ export class Game {
     for (const e of this.enemies) {
       const E = ENEMY[e.kind]; e.swing = false;
       if (e.dead) {
-        if (this.tk >= e.resp && !this.occupied(e.hx, e.hy)) { e.dead = false; e.hp = E.hp; e.x = e.hx; e.y = e.hy; e.target = null; }
+        if (this.tk >= e.resp && !this.occupied(e.hx, e.hy)) {
+          e.dead = false; e.hp = E.hp; e.x = e.hx; e.y = e.hy; e.target = null;
+          if (E.boss) this.broadcast({ t: 'msg', text: `${E.name} stirs in the south-west hollows...`, c: 'w' });
+        }
         continue;
       }
       let t = e.target !== null ? this.players.get(e.target) : undefined;
@@ -351,13 +535,18 @@ export class Game {
         if (t) e.target = t.id;
       }
       if (t) {
-        const dist = cheb(e.x, e.y, t.x, t.y);
-        if (cheb(e.x, e.y, e.hx, e.hy) > 12 || dist > 14) { e.target = null; e.hp = E.hp; e.dmg.clear(); continue; }
+        const dist = cheb(e.x, e.y, t.x, t.y), leash = E.leash ?? 12;
+        if (cheb(e.x, e.y, e.hx, e.hy) > leash || dist > 14) {
+          // lost the target: switch to another attacker who is still close, before giving up
+          const other = [...e.dmg.keys()].map(id => this.players.get(id)).find(q => q && q !== t && cheb(q.x, q.y, e.hx, e.hy) <= leash);
+          if (other) { e.target = other.id; continue; }
+          e.target = null; e.hp = E.hp; e.dmg.clear(); e.hits = 0; continue;
+        }
         if (dist === 1) { if (--e.cd <= 0) { e.cd = E.spd; this.enemyHit(e, t); } }
         else this.step(e, t);
       } else if (Math.random() < .12) {
         const [dx, dy] = DIRS[Math.floor(Math.random() * 8)], nx = e.x + dx, ny = e.y + dy;
-        if (this.world.passable(nx, ny) && !this.occupied(nx, ny) && cheb(nx, ny, e.hx, e.hy) <= 4) { if (dx) e.face = dx; e.x = nx; e.y = ny; }
+        if (this.world.passable(nx, ny) && !this.occupied(nx, ny) && cheb(nx, ny, e.hx, e.hy) <= (E.boss ? 2 : 4)) { if (dx) e.face = dx; e.x = nx; e.y = ny; }
       }
     }
   }
@@ -375,12 +564,23 @@ export class Game {
   }
   private enemyHit(e: Enemy, p: Player) {
     const E = ENEMY[e.kind];
+    e.swing = true; e.hits++;
+    // the Hollow Queen's every third attack is a spore burst that hits everyone close by
+    if (E.boss && e.hits % 3 === 0) {
+      for (const q of [...this.players.values()].filter(q => cheb(q.x, q.y, e.x, e.y) <= 2)) {
+        this.msg(q, 'The Hollow Queen bursts, showering everyone in spores!', 'w');
+        this.damage(q, e, 2 + Math.floor(Math.random() * 9));
+      }
+      return;
+    }
     const a = p.save.eq.armor ? ITEMS[p.save.eq.armor] as { def?: number } : null;
     const hit = Math.random() < hitChance((E.att + 8) * 64, (p.lvl('defence') + 8) * (64 + (a?.def ?? 0)));
-    const dmg = hit ? 1 + Math.floor(Math.random() * E.max) : 0;
+    this.damage(p, e, hit ? 1 + Math.floor(Math.random() * E.max) : 0);
+  }
+  private damage(p: Player, e: Enemy, dmg: number) {
     p.save.hp = Math.max(0, p.save.hp - dmg); p.dirty = true;
-    this.splats.push({ on: 'p', id: p.id, d: dmg }); e.swing = true;
-    if (!p.action && !p.path.length) p.action = { type: 'fight', e };
+    this.splats.push({ on: 'p', id: p.id, d: dmg });
+    if (!p.action && !p.path.length && !p.trade) p.action = { type: 'fight', e };
     if (p.save.hp <= 0) this.die(p);
   }
   private die(p: Player) {
@@ -401,16 +601,19 @@ export class Game {
     for (const p of this.players.values()) {
       const ground: GroundView[] = this.ground.map(g => ({ id: g.id, x: g.x, y: g.y, item: g.item, q: g.q, mine: g.owner === null || g.owner === p.id || this.tk >= g.publicAt }));
       this.send(p, { t: 'tick', tk: this.tk, players, enemies, dep, ground, splats: this.splats });
-      if (p.dirty) { p.dirty = false; this.send(p, { t: 'self', save: p.save }); }
+      if (p.dirty) { p.dirty = false; this.send(p, { t: 'self', save: p.save }); if (p.trade) this.sendTrade(p.trade); }
     }
   }
 }
 
+/** "Scrap drone" -> "The scrap drone", "The Hollow Queen" stays as it is. */
+function the(n: string) { return n.startsWith('The ') ? n : 'The ' + n.toLowerCase(); }
 function hitChance(att: number, def: number) { return att > def ? 1 - (def + 2) / (2 * (att + 1)) : att / (2 * (def + 1)); }
 function pick(loot: [ItemId, number][]): ItemId { let r = Math.random(); for (const [id, w] of loot) { if ((r -= w) <= 0) return id; } return loot[loot.length - 1][0]; }
 function unlockText(s: SkillId, L: number) {
   for (const o of Object.values(OBJ)) if (o.skill === s && o.lvl === L) return `You can now ${o.act.toLowerCase()} ${o.name.toLowerCase()}s.`;
   if (s === 'fab') for (const r of RECIPES) if (r[2] === L) return `You can now make ${ITEMS[r[0]].name.toLowerCase()}.`;
+  if (s === 'cook') for (const r of COOKING) if (r[2] === L) return `You can now cook ${ITEMS[r[0]].name.toLowerCase()}.`;
   for (const it of Object.values(ITEMS) as { name: string; req?: [SkillId, number] }[]) if (it.req && it.req[0] === s && it.req[1] === L && L > 1) return `You can now equip ${it.name.toLowerCase()}.`;
   return 'Keep going.';
 }

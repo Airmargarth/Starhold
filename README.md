@@ -1,6 +1,13 @@
 # Starhold
 
-A sci-fi, tick-based multiplayer RPG that runs in the browser. It's built for a small group of friends: mine asteroids, salvage wrecks, fabricate gear, fight drones and sentinels, level six skills, and chat with everyone who's online.
+A sci-fi, tick-based multiplayer RPG that runs in the browser. It's built for a small group of friends: mine asteroids, salvage wrecks, forage and cook, fabricate gear, trade with each other, and take down the Hollow Queen together.
+
+## What's in the game
+
+- **Eight skills:** Attack, Defence, Hull, Mining, Salvage, Fabrication, Foraging and Cooking.
+- **Zones:** Haven Outpost, the ferrite and cobalt fields, the drone wreck field, the crawler craters, the Fungal Caverns (north-west, spore stalkers), the sentinel-guarded xenite field (far north-east) and the Hollow Queen's lair (south-west).
+- **Three quests:** Clearing the Lanes, Hungry Crew, and The Hollow Queen (a group boss with a spore burst that hits everyone near her).
+- **Playing together:** chat, whispers (`/w name: message`, `/r message`), a friends list with online status, and two-step player trading for items and credits.
 
 ## What you need
 
@@ -44,6 +51,8 @@ Other commands:
 ```bash
 npm run typecheck              # TypeScript check across client, server and shared code
 npx tsx scripts/bot-test.ts    # with the server running: a bot plays through the starter quest
+npx tsx scripts/social-test.ts # with the server running: two bots test friends, whispers, foraging, cooking and trading
+npx tsx scripts/boss-sim.ts    # offline: a three-pilot crew fights the Hollow Queen
 ```
 
 ## How it's built
@@ -67,7 +76,8 @@ The server has the final say on everything. The browser only sends what the play
 Most new content is data in `src/shared/data.ts`:
 
 - **New item:** add it to `ITEMS`. Set `heal` for food. For gear, set `slot` plus `acc`/`pow`/`spd` (weapons) or `def` (armour), and `req`.
-- **New recipe:** add a line to `RECIPES`: `[item, {ingredients}, level, xp]`.
+- **New recipe:** add a line to `RECIPES` (fabricator) or `COOKING` (galley): `[item, {ingredients}, level, xp]`.
+- **New quest:** add an entry to `QUESTS` with the giver, required items and kills, and rewards. The quest log, dialogue and kill tracking all pick it up automatically.
 - **New rock or salvage spot:** add it to `OBJ`, then place it with `cluster(...)` in `world.ts`.
 - **New enemy:** add it to `ENEMY`, place it with `spawn(...)` in `world.ts`, and add its drawing in `render.ts` (`drawEnemy`).
 - **New skill:** add it to `SKILLS` and the `SkillId` type. Old saves pick up new skills automatically.
@@ -75,8 +85,10 @@ Most new content is data in `src/shared/data.ts`:
 ## Roadmap
 
 - [x] Multiplayer world, accounts, saving, chat
-- [ ] Player-to-player trading
-- [ ] Friends list and private messages
-- [ ] More skills: piloting, research, cooking
+- [x] Player-to-player trading
+- [x] Friends list and private messages
+- [x] Foraging and Cooking
+- [x] Fungal Caverns, the Hollow Queen and two new quests
+- [ ] More skills: piloting, research
 - [ ] More zones, quests and bosses
 - [ ] Proper sprite art, sound and animation

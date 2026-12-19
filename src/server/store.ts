@@ -49,15 +49,22 @@ export async function login(name: string, pass: string): Promise<Account | strin
   return acc;
 }
 
+/** The account's name as its owner typed it, or null if there is no such pilot. */
+export function accountName(name: string) { return accounts[String(name).toLowerCase()]?.name ?? null; }
+
 export function store(name: string, save: PlayerSave) {
   const acc = accounts[name.toLowerCase()];
   if (acc) { acc.save = save; dirty = true; }
 }
 
 /** Fill in anything missing from older saves, so new fields never break old accounts. */
-function repair(s: Partial<PlayerSave>): PlayerSave {
+function repair(s: Partial<PlayerSave> & { quest?: { stage: number; kills: number } }): PlayerSave {
   const f = freshSave();
-  const out: PlayerSave = { ...f, ...s, xp: { ...f.xp, ...(s.xp || {}) }, eq: { ...f.eq, ...(s.eq || {}) }, quest: { ...f.quest, ...(s.quest || {}) }, bank: { ...(s.bank || {}) } };
+  const out: PlayerSave = { ...f, ...s, xp: { ...f.xp, ...(s.xp || {}) }, eq: { ...f.eq, ...(s.eq || {}) }, quests: { ...(s.quests || {}) }, bank: { ...(s.bank || {}) } };
+  // saves from before the quest system kept the first quest in "quest"
+  if (s.quest && !out.quests.lanes) out.quests.lanes = { stage: s.quest.stage, kills: { drone: s.quest.kills } };
+  delete (out as { quest?: unknown }).quest;
+  if (!Array.isArray(out.friends)) out.friends = [];
   if (!Array.isArray(out.inv)) out.inv = f.inv;
   out.inv = Array.from({ length: INV_SIZE }, (_, i) => isItem(out.inv[i]) ? out.inv[i] : null);
   if (!Array.isArray(out.pos)) out.pos = [...START];

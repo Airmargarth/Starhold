@@ -1,11 +1,11 @@
 // Starhold browser client: logs in, sends what the player clicks, and draws what the server says is happening.
 import './style.css';
 import {
-  ENEMY, INV_SIZE, ITEMS, MAX_LEVEL, OBJ, RECIPES, SHOP, SKILLS, SKILL_NAME, combatLevel, levelOf, xpFor,
-  type ItemId, type PlayerSave, type UiKind,
+  COOKING, ENEMY, INV_SIZE, ITEMS, MAX_LEVEL, OBJ, QUESTS, RECIPES, SHOP, SKILLS, SKILL_NAME, burnChance, combatLevel, levelOf, xpFor,
+  type ItemId, type PlayerSave, type Recipe, type UiKind,
 } from '../shared/data.ts';
-import { TICK_MS, World } from '../shared/world.ts';
-import type { C2S, GroundView, ItemOp, S2C } from '../shared/protocol.ts';
+import { TICK_MS, W, World } from '../shared/world.ts';
+import type { C2S, GroundView, ItemOp, S2C, TradeView } from '../shared/protocol.ts';
 import { ICON } from './icons.ts';
 import { T, drawMini, render, type REnemy, type RPlayer, type RSplat, type Scene } from './render.ts';
 
@@ -23,7 +23,9 @@ const enemies = new Map<number, EEnt>();
 let ground: GroundView[] = [];
 let dep = new Set<number>();
 let splats: RSplat[] = [];
-let myId = -1, save: PlayerSave | null = null, ui: UiKind | null = null;
+let myId = -1, myName = '', save: PlayerSave | null = null;
+let ui: UiKind | null = null, uiQuest: string | null = null, trade: TradeView | null = null;
+let online: string[] = [], lastPm: string | null = null;
 let marker: Scene['marker'] = null, hover: Scene['hover'] = null, flash = 0;
 let camX = 0, camY = 0;
 
@@ -33,6 +35,7 @@ const me = () => players.get(myId);
 const name = (id: ItemId) => ITEMS[id].name;
 const lc = (s: string) => s.toLowerCase();
 const esc = (s: string) => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const isFriend = (n: string) => !!save?.friends.some(f => lc(f) === lc(n));
 
 // ---------- networking ----------
 let ws: WebSocket | null = null;
@@ -57,13 +60,13 @@ function onMessage(m: S2C) {
   switch (m.t) {
     case 'authFail': $('lerr').textContent = m.reason; break;
     case 'welcome':
-      myId = m.id; save = m.save; players.clear(); enemies.clear();
+      myId = m.id; myName = m.name; save = m.save; players.clear(); enemies.clear(); ui = null; trade = null;
       $('login').style.display = 'none';
       try { localStorage.setItem('starhold-name', m.name); } catch { /* private mode */ }
       logEl.innerHTML = '';
       msg(`Welcome to Haven Outpost, ${m.name}.`, 'y');
-      msg('Click to walk or act. Right-click (or long-press) a tile for every option. Press Enter to chat.');
-      if (m.save.quest.stage === 0) msg('Commander Vale, in the south-east corner of the outpost, is looking for recruits.', 'g');
+      msg('Click to walk or act. Right-click (or long-press) a tile for every option. Press Enter to chat, or type /w name: message to whisper.');
+      if (!m.save.quests.lanes) msg('Commander Vale, in the south-east corner of the outpost, is looking for recruits.', 'g');
       renderAll(); break;
     case 'self': save = m.save; renderAll(); break;
     case 'tick': onTick(m); break;
@@ -73,10 +76,21 @@ function onMessage(m: S2C) {
       const p = players.get(m.id); if (p) p.say = { text: m.text, until: performance.now() + 5000 };
       break;
     }
-    case 'ui': ui = m.kind; drawWin(); renderInv(); break;
+    case 'pm': {
+      const d = document.createElement('div'); d.className = 'pm'; d.textContent = m.out ? `To ${m.to}: ${m.text}` : `From ${m.from}: ${m.text}`; addLog(d);
+      if (!m.out) lastPm = m.from;
+      break;
+    }
+    case 'tradeReq': {
+      const d = document.createElement('div'); d.className = 'y'; d.append(`${m.from} wants to trade with you. `);
+      const b = document.createElement('button'); b.className = 'link'; b.textContent = 'Accept trade'; b.onclick = () => send({ t: 'trade', op: 'request', id: m.id });
+      d.append(b); addLog(d); break;
+    }
+    case 'trade': trade = m.view; ui = 'trade'; drawWin(); renderInv(); break;
+    case 'ui': ui = m.kind; uiQuest = m.q ?? null; if (ui !== 'trade') trade = null; drawWin(); renderInv(); break;
     case 'xp': { const n = document.createElement('div'); n.className = 'xp'; n.textContent = `+${m.amt} ${SKILL_NAME[m.skill]}`; $('drops').append(n); setTimeout(() => n.remove(), 1700); break; }
     case 'lvl': { const e = $('lvl'); e.textContent = `${SKILL_NAME[m.skill]} level ${m.level}`; const s = document.createElement('small'); s.textContent = m.note; e.append(s); e.classList.add('on'); clearTimeout(lvlTimer); lvlTimer = window.setTimeout(() => e.classList.remove('on'), 2600); break; }
-    case 'online': $('online').textContent = `${m.names.length} online: ${m.names.join(', ')}`; break;
+    case 'online': online = m.names; $('online').textContent = `${m.names.length} online: ${m.names.join(', ')}`; renderFriends(); break;
   }
 }
 let lvlTimer = 0;
@@ -105,13 +119,13 @@ function onTick(m: Extract<S2C, { t: 'tick' }>) {
   }
   for (const id of [...enemies.keys()]) if (!seenE.has(id)) enemies.delete(id);
   ground = m.ground; dep = new Set(m.dep);
-  for (const s of m.splats) { const ent = s.on === 'p' ? players.get(s.id) : enemies.get(s.id); if (ent) splats.push({ x: ent.tx, y: ent.ty, d: s.d, t: now }); }
+  for (const s of m.splats) { const ent = s.on === 'p' ? players.get(s.id) : enemies.get(s.id); if (ent) splats.push({ x: ent.tx + (Math.random() - .5) * .3, y: ent.ty, d: s.d, t: now }); }
   renderBars();
   drawMini(mctx, world, [...players.values()], [...enemies.values()]);
 }
 
 // ---------- messages ----------
-function addLog(d: HTMLElement) { logEl.append(d); while (logEl.children.length > 120) logEl.firstChild!.remove(); logEl.scrollTop = logEl.scrollHeight; }
+function addLog(d: HTMLElement) { logEl.append(d); while (logEl.children.length > 150) logEl.firstChild!.remove(); logEl.scrollTop = logEl.scrollHeight; }
 function msg(t: string, c?: string) { const d = document.createElement('div'); d.textContent = t; if (c) d.className = c; addLog(d); }
 
 // ---------- frame loop ----------
@@ -135,14 +149,20 @@ requestAnimationFrame(frame);
 
 // ---------- world input ----------
 interface Opt { v: string; n: string; f: () => void }
+function whisperTo(n: string) { chatIn.value = `/w ${n}: `; chatIn.focus(); }
 function optionsAt(x: number, y: number): Opt[] {
   const o: Opt[] = [];
   for (const e of enemies.values()) if (e.tx === x && e.ty === y) { const E = ENEMY[e.kind]; o.push({ v: 'Attack', n: `${E.name} (level ${E.lvl})`, f: () => send({ t: 'attack', id: e.id }) }); }
-  const k = world.objAt[y * 80 + x];
-  if (k >= 0 && x >= 0 && x < 80) { const ob = world.objs[k], d = OBJ[ob.type]; o.push({ v: d.act, n: d.name, f: () => send({ t: 'obj', id: ob.id }) }); }
+  const k = x >= 0 && x < W ? world.objAt[y * W + x] ?? -1 : -1;
+  if (k >= 0) { const ob = world.objs[k], d = OBJ[ob.type]; o.push({ v: d.act, n: d.name, f: () => send({ t: 'obj', id: ob.id }) }); }
   for (const g of ground) if (g.x === x && g.y === y) o.push({ v: 'Take', n: g.item === 'credits' ? `${g.q} credits` : name(g.item), f: () => send({ t: 'take', id: g.id }) });
   o.push({ v: 'Walk here', n: '', f: () => { send({ t: 'walk', x, y }); marker = { x, y, t: performance.now() }; } });
-  for (const p of players.values()) if (p.tx === x && p.ty === y && p.id !== myId) o.push({ v: 'Examine', n: p.name, f: () => msg(`${p.name}, a fellow pilot. Hull ${p.hp}/${p.max}.`) });
+  for (const p of players.values()) if (p.tx === x && p.ty === y && p.id !== myId) {
+    o.push({ v: 'Trade with', n: p.name, f: () => send({ t: 'trade', op: 'request', id: p.id }) });
+    o.push({ v: 'Message', n: p.name, f: () => whisperTo(p.name) });
+    if (!isFriend(p.name)) o.push({ v: 'Add friend', n: p.name, f: () => send({ t: 'friend', op: 'add', name: p.name }) });
+    o.push({ v: 'Examine', n: p.name, f: () => msg(`${p.name}, a fellow pilot. Hull ${p.hp}/${p.max}.`) });
+  }
   for (const e of enemies.values()) if (e.tx === x && e.ty === y) o.push({ v: 'Examine', n: ENEMY[e.kind].name, f: () => msg(ENEMY[e.kind].examine) });
   if (k >= 0) o.push({ v: 'Examine', n: OBJ[world.objs[k].type].name, f: () => msg(OBJ[world.objs[k].type].examine) });
   for (const g of ground) if (g.x === x && g.y === y) o.push({ v: 'Examine', n: name(g.item), f: () => msg(ITEMS[g.item].examine) });
@@ -187,10 +207,21 @@ mini.addEventListener('click', e => { const r = mini.getBoundingClientRect(); co
 
 // ---------- chat ----------
 const chatIn = $<HTMLInputElement>('chat');
-$('chatf').addEventListener('submit', e => { e.preventDefault(); const t = chatIn.value.trim(); if (t) send({ t: 'chat', text: t }); chatIn.value = ''; });
+$('chatf').addEventListener('submit', e => {
+  e.preventDefault();
+  const t = chatIn.value.trim(); chatIn.value = '';
+  if (!t) return;
+  // /w Name: message   or   /w Name message   (names with spaces need the colon)
+  const w = t.match(/^\/(?:w|whisper|pm|msg)\s+([^:]+?):\s*(.+)$/i) || t.match(/^\/(?:w|whisper|pm|msg)\s+(\S+)\s+(.+)$/i);
+  if (w) { send({ t: 'pm', to: w[1].trim(), text: w[2] }); return; }
+  const r = t.match(/^\/r\s+(.+)$/i);
+  if (r) { if (lastPm) send({ t: 'pm', to: lastPm, text: r[1] }); else msg('Nobody has messaged you yet.'); return; }
+  if (t.startsWith('/')) { msg('Commands: /w name: message to whisper, /r message to reply.'); return; }
+  send({ t: 'chat', text: t });
+});
 document.addEventListener('keydown', e => {
   if (e.key === 'Enter' && document.activeElement !== chatIn && !(document.activeElement instanceof HTMLInputElement) && myId >= 0) { e.preventDefault(); chatIn.focus(); }
-  if (e.key === 'Escape') { hideMenu(); if (ui) send({ t: 'close' }); chatIn.blur(); }
+  if (e.key === 'Escape') { hideMenu(); if (ui) send({ t: ui === 'trade' ? 'trade' : 'close', op: 'decline' } as C2S); chatIn.blur(); }
 });
 
 // ---------- side panel ----------
@@ -198,7 +229,7 @@ document.querySelectorAll<HTMLButtonElement>('#tabs button').forEach(b => b.oncl
   document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('on', x === b));
   document.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x.id === 'tab-' + b.dataset.t));
 });
-function renderAll() { renderInv(); renderSkills(); renderGear(); renderQuest(); renderBars(); if (ui) drawWin(); }
+function renderAll() { renderInv(); renderSkills(); renderGear(); renderQuest(); renderFriends(); renderBars(); if (ui) drawWin(); }
 function renderBars() {
   if (!save) return; const m = maxHp(), hp = Math.min(save.hp, m);
   $('hpBar').style.width = (hp / m * 100) + '%'; $('hpTxt').textContent = `Hull ${hp} / ${m}`;
@@ -208,6 +239,7 @@ function invOptions(i: number): Opt[] {
   const id = save?.inv[i]; if (!id) return [];
   const it = ITEMS[id] as { name: string; value: number; heal?: number; slot?: string; examine: string }, o: Opt[] = [];
   const op = (v: string, n: string, op: ItemOp): Opt => ({ v, n, f: () => send({ t: 'item', slot: i, op }) });
+  if (ui === 'trade') { if (!trade?.mySlots.includes(i)) o.push(op('Offer', it.name, 'offer')); o.push({ v: 'Examine', n: it.name, f: () => msg(it.examine) }); return o; }
   if (ui === 'bank') o.push(op('Deposit', it.name, 'deposit'));
   if (ui === 'shop') o.push(op('Sell', `${it.name} (${it.value} cr)`, 'sell'));
   if (it.heal) o.push(op('Eat', it.name, 'eat'));
@@ -222,11 +254,12 @@ function renderInv() {
     const id = save.inv[i], b = document.createElement('button');
     if (id) { const im = new Image(); im.src = ICON[id].u; im.alt = name(id); b.append(im); b.title = name(id) + (ui === 'shop' ? ` (sells for ${ITEMS[id].value} cr)` : ''); }
     else b.setAttribute('aria-label', 'Empty slot');
+    if (ui === 'trade' && trade?.mySlots.includes(i)) b.classList.add('offered');
     b.onclick = () => { const o = invOptions(i); if (o.length) o[0].f(); };
     b.oncontextmenu = e => { e.preventDefault(); const o = invOptions(i); if (o.length && id) showMenu(o, e.clientX, e.clientY, name(id)); };
     el.append(b);
   }
-  $('invcap').textContent = ui === 'bank' ? 'Click an item to deposit all of that kind.' : ui === 'shop' ? 'Click an item to sell it.' : `${save.inv.filter(Boolean).length}/28 used. Click to use, right-click for more.`;
+  $('invcap').textContent = ui === 'bank' ? 'Click an item to deposit all of that kind.' : ui === 'shop' ? 'Click an item to sell it.' : ui === 'trade' ? 'Click an item to offer it.' : `${save.inv.filter(Boolean).length}/28 used. Click to use, right-click for more.`;
 }
 function renderSkills() {
   if (!save) return; let tot = 0;
@@ -240,7 +273,7 @@ function renderGear() {
   const wid = save.eq.weapon, aid = save.eq.armor;
   const w = wid ? ITEMS[wid] as { name: string; acc?: number; pow?: number; spd?: number } : null;
   const a = aid ? ITEMS[aid] as { name: string; def?: number } : null;
-  const slot = (id: ItemId | null, lab: string, s: string) => `<button data-s="${s}">${id ? `<img src="${ICON[id].u}" alt=""><br>${name(id)}<small>Click to remove</small>` : `<br>${lab}<small>Empty</small>`}</button>`;
+  const slot = (id: ItemId | null, lab: string, s: string) => `<button data-s="${s}">${id ? `<img src="${ICON[id].u}" alt=""><br>${esc(name(id))}<small>Click to remove</small>` : `<br>${lab}<small>Empty</small>`}</button>`;
   $('gear').innerHTML = `<div class="gear">${slot(wid, 'Weapon', 'weapon')}${slot(aid, 'Armour', 'armor')}</div>
   <div style="margin-top:10px"><div class="stat">Accuracy bonus <b>+${w?.acc ?? 0}</b></div><div class="stat">Power bonus <b>+${w?.pow ?? 0}</b></div><div class="stat">Attack speed <b>${((w?.spd ?? 4) * .6).toFixed(1)}s</b></div><div class="stat">Armour bonus <b>+${a?.def ?? 0}</b></div></div>
   <div class="style"><button data-st="attack" class="${save.style === 'attack' ? 'on' : ''}">Aggressive<br><small>trains Attack</small></button><button data-st="defence" class="${save.style === 'defence' ? 'on' : ''}">Guarded<br><small>trains Defence</small></button></div>`;
@@ -248,16 +281,49 @@ function renderGear() {
   $('gear').querySelectorAll<HTMLButtonElement>('[data-st]').forEach(b => b.onclick = () => send({ t: 'style', v: b.dataset.st as 'attack' | 'defence' }));
 }
 function count(id: ItemId) { return save ? save.inv.filter(x => x === id).length : 0; }
+function questSteps(id: string) {
+  const d = QUESTS[id], q = save!.quests[id];
+  const items = (Object.entries(d.items || {}) as [ItemId, number][]).map(([it, n]) => { const c = Math.min(count(it), n); return `<li class="${c >= n ? 'done' : ''}">Bring ${n} ${lc(name(it))} (${c}/${n})</li>`; });
+  const kills = (Object.entries(d.kills || {}) as [keyof typeof ENEMY, number][]).map(([k, n]) => { const c = Math.min(q?.kills[k] || 0, n); return `<li class="${c >= n ? 'done' : ''}">Destroy ${n === 1 ? ENEMY[k].name : `${n} × ${lc(ENEMY[k].name)}`} (${c}/${n})</li>`; });
+  return `<ul>${[...kills, ...items].join('')}</ul>`;
+}
 function renderQuest() {
-  if (!save) return; const q = save.quest, f = count('ferrite');
-  $('quest').innerHTML = `<h3>Clearing the Lanes</h3>${q.stage === 0 ? '<p class="cap">Commander Vale in Haven Outpost has work for new recruits.</p>' : q.stage === 1 ? `<ul><li class="${f >= 5 ? 'done' : ''}">Mine 5 ferrite ore and carry it to Vale (${Math.min(f, 5)}/5)</li><li class="${q.kills >= 3 ? 'done' : ''}">Destroy 3 scrap drones in the south wreck field (${q.kills}/3)</li></ul>` : '<p class="cap done">Complete. Vale paid you and handed over a plasma cutter.</p>'}
-  <h3 style="margin-top:14px">How to play</h3><ul><li>Click the ground to walk. Click a rock, wreck, person or enemy to use it.</li><li>Right-click (or long-press) for every option on a tile.</li><li>Press Enter to chat with everyone online.</li><li>Mine ferrite east of the outpost. Salvage drone wrecks to the south.</li><li>Bring ore and scrap to the fabricator to make weapons and plating.</li><li>Fight together: loot goes to whoever did the most damage, and everyone who helped gets quest credit.</li><li>Cobalt is northeast. Xenite is guarded by sentinels in the far northeast.</li></ul>`;
+  if (!save) return;
+  const giverName = (id: string) => OBJ[QUESTS[id].giver].name;
+  $('quest').innerHTML = Object.keys(QUESTS).map(id => {
+    const d = QUESTS[id], st = save!.quests[id]?.stage ?? 0;
+    const locked = (d.requires || []).some(r => (save!.quests[r]?.stage ?? 0) < 2);
+    const body = st === 0 ? `<p class="cap">${locked ? 'Finish ' + d.requires!.map(r => QUESTS[r].name).join(', ') + ' first.' : `Talk to ${giverName(id)} in Haven Outpost.`}</p>` : st === 1 ? questSteps(id) : `<p class="cap done">Complete. ${esc(d.summary)}</p>`;
+    return `<div class="q"><h3>${esc(d.name)}${st === 2 ? ' ✓' : ''}</h3>${body}</div>`;
+  }).join('') + `<h3 style="margin-top:14px">How to play</h3><ul><li>Click the ground to walk. Click rocks, wrecks, patches, people or enemies to use them.</li><li>Right-click (or long-press) for every option, including trading with other players.</li><li>Press Enter to chat. Type /w name: message to whisper, /r to reply.</li><li>Ferrite is east, drone wrecks south, glowcaps just north of the outpost.</li><li>Cook at the galley stove. Higher Cooking means less burnt food.</li><li>Crawlers live south-east, stalkers in the north-west caverns, sentinels far north-east.</li><li>The Hollow Queen waits south-west. Bring a crew.</li></ul>`;
+}
+function renderFriends() {
+  if (!save) return; const el = $('friends');
+  const list = [...save.friends].sort((a, b) => Number(online.includes(b)) - Number(online.includes(a)) || a.localeCompare(b));
+  el.innerHTML = `<form id="addf" class="addf"><input id="fname" maxlength="12" placeholder="Pilot name" autocomplete="off" aria-label="Friend's pilot name"><button class="btn">Add</button></form>
+  ${list.length ? list.map(f => { const on = online.some(o => lc(o) === lc(f)); return `<div class="fr"><i class="${on ? 'on' : ''}"></i><span>${esc(f)}<small>${on ? 'Online' : 'Offline'}</small></span>${on ? `<button class="btn alt" data-pm="${esc(f)}">Message</button>` : ''}<button class="btn alt" data-rm="${esc(f)}" aria-label="Remove ${esc(f)}">✕</button></div>`; }).join('') : '<p class="cap">No friends yet. Add someone by name, or right-click a pilot in the world.</p>'}`;
+  $('addf').addEventListener('submit', e => { e.preventDefault(); const n = $<HTMLInputElement>('fname').value.trim(); if (n) send({ t: 'friend', op: 'add', name: n }); });
+  el.querySelectorAll<HTMLButtonElement>('[data-pm]').forEach(b => b.onclick = () => whisperTo(b.dataset.pm!));
+  el.querySelectorAll<HTMLButtonElement>('[data-rm]').forEach(b => b.onclick = () => send({ t: 'friend', op: 'remove', name: b.dataset.rm! }));
 }
 
 // ---------- windows ----------
 const win = $('win'); let bankAll = false;
+function recipeRows(list: Recipe[], skill: 'fab' | 'cook', btn: string) {
+  const L = lvl(skill);
+  return list.map(([id, need, rl, xp], i) => {
+    const parts = Object.entries(need) as [ItemId, number][];
+    const ok = L >= rl && parts.every(([n, q]) => count(n) >= q);
+    const burn = skill === 'cook' && L >= rl ? ` · ${Math.round(burnChance(L, rl) * 100)}% burn` : '';
+    return `<div class="row"><img src="${ICON[id].u}" alt=""><div class="t">${esc(name(id))} <small>Level ${rl} · ${parts.map(([n, q]) => `${q} ${lc(name(n))}`).join(', ')} · ${xp} xp${burn}</small></div><button class="btn ${ok ? '' : 'off'}" data-m="${i}">${btn}</button></div>`;
+  }).join('');
+}
+function offerList(o: { items: ItemId[]; credits: number }, mine: boolean) {
+  const items = o.items.map((id, i) => `<button ${mine && trade!.stage === 1 ? `data-un="${i}"` : 'disabled'} title="${esc(name(id))}"><img src="${ICON[id].u}" alt="${esc(name(id))}"></button>`).join('');
+  return `<div class="bank">${items || '<p>Nothing yet.</p>'}</div><p>${o.credits ? `+ ${o.credits.toLocaleString()} credits` : 'No credits'}</p>`;
+}
 function drawWin() {
-  if (!ui || !save) { win.style.display = 'none'; return; }
+  if (!ui || !save || (ui === 'trade' && !trade)) { win.style.display = 'none'; return; }
   win.style.display = 'block'; let h = '';
   if (ui === 'bank') {
     const e = (Object.entries(save.bank) as [ItemId, number][]).filter(([, q]) => q > 0);
@@ -265,37 +331,45 @@ function drawWin() {
     <div class="style" style="margin:6px 0"><button data-ba="0" class="${bankAll ? '' : 'on'}">Withdraw 1</button><button data-ba="1" class="${bankAll ? 'on' : ''}">Withdraw all</button></div>
     <div class="bank">${e.length ? e.map(([id, q]) => `<button data-w="${id}" title="${esc(name(id))}"><img src="${ICON[id].u}" alt="${esc(name(id))}"><b>${q}</b></button>`).join('') : '<p>Empty.</p>'}</div><button class="btn" id="depall">Deposit all cargo</button>`;
   }
-  if (ui === 'shop') h = `<h2>Quartermaster Ibo</h2><p class="say">"Credits up front. I buy anything you haul in, at fair-ish prices."</p>${SHOP.map(([id, p]) => `<div class="row"><img src="${ICON[id].u}" alt=""><div class="t">${name(id)}<small>${ITEMS[id].examine}</small></div><button class="btn ${save!.credits < p ? 'off' : ''}" data-b="${id}">${p} cr</button></div>`).join('')}<p>Click an item in your cargo to sell it.</p>`;
-  if (ui === 'fab') {
-    const L = lvl('fab');
-    h = `<h2>Fabricator</h2><p>Fabrication level ${L}.</p>${RECIPES.map(([id, need, rl, xp], i) => {
-      const parts = Object.entries(need) as [ItemId, number][];
-      const ok = L >= rl && parts.every(([n, q]) => count(n) >= q);
-      return `<div class="row"><img src="${ICON[id].u}" alt=""><div class="t">${name(id)} <small>Level ${rl} · ${parts.map(([n, q]) => `${q} ${lc(name(n))}`).join(', ')} · ${xp} xp</small></div><button class="btn ${ok ? '' : 'off'}" data-m="${i}">Make</button></div>`;
-    }).join('')}`;
+  if (ui === 'shop') h = `<h2>Quartermaster Ibo</h2><p class="say">"Credits up front. I buy anything you haul in, at fair-ish prices."</p>${SHOP.map(([id, p]) => `<div class="row"><img src="${ICON[id].u}" alt=""><div class="t">${esc(name(id))}<small>${esc(ITEMS[id].examine)}</small></div><button class="btn ${save!.credits < p ? 'off' : ''}" data-b="${id}">${p} cr</button></div>`).join('')}<p>Click an item in your cargo to sell it.</p>`;
+  if (ui === 'fab') h = `<h2>Fabricator</h2><p>Fabrication level ${lvl('fab')}.</p>${recipeRows(RECIPES, 'fab', 'Make')}`;
+  if (ui === 'galley') h = `<h2>Galley stove</h2><p>Cooking level ${lvl('cook')}. Pick a dish and you'll keep cooking until you run out.</p>${recipeRows(COOKING, 'cook', 'Cook all')}`;
+  if (ui === 'quest' && uiQuest && QUESTS[uiQuest]) {
+    const d = QUESTS[uiQuest], st = save.quests[uiQuest]?.stage ?? 0, giver = OBJ[d.giver].name;
+    const ready = st === 1 && (Object.entries(d.items || {}) as [ItemId, number][]).every(([it, n]) => count(it) >= n) && (Object.entries(d.kills || {}) as [keyof typeof ENEMY, number][]).every(([k, n]) => (save!.quests[uiQuest!]?.kills[k] || 0) >= n);
+    const reward = `<p>Reward: ${d.reward.credits.toLocaleString()} credits${d.reward.items.length ? ', ' + d.reward.items.map(i => lc(name(i))).join(', ') : ''}${d.reward.xp.length ? ', ' + d.reward.xp.map(([s, x]) => `${x.toLocaleString()} ${SKILL_NAME[s]} xp`).join(', ') : ''}.</p>`;
+    if (st === 0) h = `<h2>${esc(giver)}</h2><h3>${esc(d.name)}</h3><p class="say">"${esc(d.intro)}"</p>${reward}<button class="btn" id="qa">I'll do it</button> <button class="btn alt" id="qn">Not now</button>`;
+    else if (st === 1) h = `<h2>${esc(giver)}</h2><h3>${esc(d.name)}</h3><p class="say">"${esc(ready ? 'You have everything? Hand it over.' : d.nag)}"</p>${questSteps(uiQuest)}${ready ? '<button class="btn" id="qd">Hand it over</button>' : '<button class="btn alt" id="qn">Back to work</button>'}`;
+    else h = `<h2>${esc(giver)}</h2><h3>${esc(d.name)} ✓</h3><p class="say">"${esc(d.thanks)}"</p><button class="btn alt" id="qn">Thanks</button>`;
   }
-  if (ui === 'quest') {
-    const q = save.quest, f = count('ferrite');
-    if (q.stage === 0) h = `<h2>Commander Vale</h2><p class="say">"New recruit? Good. The mining lanes are choked with rogue drones, and the fabricators are starved for ore. Bring me five ferrite ore from the field east of here, and scrap three of those drones in the southern wreck field. Bring friends if you like."</p><button class="btn" id="qa">I'll do it</button> <button class="btn alt" id="qn">Not now</button>`;
-    else if (q.stage === 1) { const done = f >= 5 && q.kills >= 3; h = `<h2>Commander Vale</h2><p class="say">${done ? '"Ore and a clean wreck field. Nice work."' : `"Still need ${Math.max(0, 5 - f)} more ferrite ore and ${Math.max(0, 3 - q.kills)} more drones. Try the fabricator if you want a blade first."`}</p>${done ? '<button class="btn" id="qd">Hand over the ore</button>' : '<button class="btn alt" id="qn">Back to work</button>'}`; }
-    else h = `<h2>Commander Vale</h2><p class="say">"Cobalt asteroids are northeast. Xenite is further out, but sentinels guard it. Gear up, and take a crew."</p><button class="btn alt" id="qn">Will do</button>`;
+  if (ui === 'trade' && trade) {
+    const t = trade, s2 = t.stage === 2;
+    h = `<h2>Trading with ${esc(t.with)}</h2><p>${s2 ? '<b class="warn">Check carefully.</b> These are the final offers.' : 'Click your cargo to offer items. Click an offered item to take it back.'}</p>
+    <div class="trade"><div><h3>You give</h3>${offerList(t.mine, true)}${s2 ? '' : `<form id="crf" class="addf"><input id="cramt" type="number" min="0" max="${save.credits}" value="${t.mine.credits}" aria-label="Credits to offer"><button class="btn alt">Set credits</button></form>`}</div>
+    <div><h3>${esc(t.with)} gives</h3>${offerList(t.theirs, false)}</div></div>
+    <p>${t.themOk ? `<b class="okc">${esc(t.with)} has accepted.</b>` : `${esc(t.with)} hasn't accepted yet.`}${t.meOk ? ' Waiting for them...' : ''}</p>
+    <div class="two"><button class="btn ${t.meOk ? 'off' : ''}" id="tacc">${s2 ? 'Confirm trade' : 'Accept'}</button><button class="btn alt" id="tdec">Decline</button></div>`;
   }
   win.innerHTML = `<button class="x" aria-label="Close">✕</button>` + h;
-  win.querySelector<HTMLButtonElement>('.x')!.onclick = () => send({ t: 'close' });
+  win.querySelector<HTMLButtonElement>('.x')!.onclick = () => send(ui === 'trade' ? { t: 'trade', op: 'decline' } : { t: 'close' });
   win.querySelectorAll<HTMLButtonElement>('[data-ba]').forEach(b => b.onclick = () => { bankAll = b.dataset.ba === '1'; drawWin(); });
   win.querySelectorAll<HTMLButtonElement>('[data-w]').forEach(b => b.onclick = () => send({ t: 'withdraw', item: b.dataset.w as ItemId, all: bankAll }));
   win.querySelector<HTMLButtonElement>('#depall')?.addEventListener('click', () => send({ t: 'depositAll' }));
   win.querySelectorAll<HTMLButtonElement>('[data-b]').forEach(b => b.onclick = () => send({ t: 'buy', item: b.dataset.b as ItemId }));
-  win.querySelectorAll<HTMLButtonElement>('[data-m]').forEach(b => b.onclick = () => send({ t: 'make', idx: Number(b.dataset.m) }));
-  win.querySelector<HTMLButtonElement>('#qa')?.addEventListener('click', () => send({ t: 'quest', op: 'accept' }));
-  win.querySelector<HTMLButtonElement>('#qd')?.addEventListener('click', () => send({ t: 'quest', op: 'turnin' }));
+  win.querySelectorAll<HTMLButtonElement>('[data-m]').forEach(b => b.onclick = () => send(ui === 'galley' ? { t: 'cook', idx: Number(b.dataset.m) } : { t: 'make', idx: Number(b.dataset.m) }));
+  win.querySelector<HTMLButtonElement>('#qa')?.addEventListener('click', () => send({ t: 'quest', op: 'accept', q: uiQuest! }));
+  win.querySelector<HTMLButtonElement>('#qd')?.addEventListener('click', () => send({ t: 'quest', op: 'turnin', q: uiQuest! }));
   win.querySelector<HTMLButtonElement>('#qn')?.addEventListener('click', () => send({ t: 'close' }));
+  win.querySelectorAll<HTMLButtonElement>('[data-un]').forEach(b => b.onclick = () => send({ t: 'trade', op: 'unoffer', idx: Number(b.dataset.un) }));
+  win.querySelector('#crf')?.addEventListener('submit', e => { e.preventDefault(); send({ t: 'trade', op: 'credits', amount: Math.max(0, Math.floor(Number($<HTMLInputElement>('cramt').value) || 0)) }); });
+  win.querySelector<HTMLButtonElement>('#tacc')?.addEventListener('click', () => send({ t: 'trade', op: 'accept' }));
+  win.querySelector<HTMLButtonElement>('#tdec')?.addEventListener('click', () => send({ t: 'trade', op: 'decline' }));
 }
 
 // ---------- login ----------
 const lname = $<HTMLInputElement>('lname'), lpass = $<HTMLInputElement>('lpass');
 try { lname.value = localStorage.getItem('starhold-name') || ''; } catch { /* private mode */ }
-function showLogin(err = '') { $('login').style.display = 'grid'; $('lerr').textContent = err; win.style.display = 'none'; ui = null; lpass.value = ''; }
+function showLogin(err = '') { $('login').style.display = 'grid'; $('lerr').textContent = err; win.style.display = 'none'; ui = null; trade = null; lpass.value = ''; }
 async function auth(mode: 'login' | 'register') {
   $('lerr').textContent = '';
   if (!lname.value.trim() || !lpass.value) { $('lerr').textContent = 'Enter a pilot name and password.'; return; }
@@ -305,3 +379,4 @@ async function auth(mode: 'login' | 'register') {
 $('login').addEventListener('submit', e => { e.preventDefault(); auth('login'); });
 $('breg').addEventListener('click', () => auth('register'));
 showLogin();
+void myName;

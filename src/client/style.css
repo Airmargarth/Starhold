@@ -66,8 +66,8 @@ header p{margin:0;color:var(--dim);font-size:14px}
 .hp i{position:absolute;inset:0 auto 0 0;background:linear-gradient(#ff7a5c,#e0482f);transition:width .3s}
 .hp span{position:absolute;inset:0;display:grid;place-items:center;font:700 13px "Chakra Petch",sans-serif;z-index:1;text-shadow:0 1px 2px #000}
 #cr{color:var(--gold);font-weight:600}#cb{color:var(--dim);text-align:right}
-#tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
-#tabs button{background:var(--panel2);border:1px solid var(--edge);border-radius:8px;min-height:40px;font:600 13px "Chakra Petch",sans-serif;color:var(--dim)}
+#tabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}
+#tabs button{background:var(--panel2);border:1px solid var(--edge);border-radius:8px;min-height:40px;padding:0 2px;font:600 12.5px "Chakra Petch",sans-serif;color:var(--dim)}
 #tabs button.on{background:var(--accent);color:#1a0a05;border-color:var(--accent)}
 .tab{display:none}.tab.on{display:block}
 #inv{display:grid;grid-template-columns:repeat(4,1fr);gap:5px}
@@ -89,3 +89,19 @@ header p{margin:0;color:var(--dim);font-size:14px}
 #tab-quest h3{font-size:17px}#tab-quest ul{padding-left:18px;margin:6px 0;color:var(--dim);font-size:13.5px}
 .done{color:var(--tech)}
 @media(max-width:840px){#game{grid-template-columns:minmax(0,1fr)}#view{height:58vh;min-height:360px}#mini{display:none}#log{height:110px}#online{margin-left:0}}
+
+#inv button.offered{border-color:var(--gold);opacity:.45}
+#log .pm{color:#d6a8ff}
+.link{background:none;border:0;padding:0;color:var(--tech);text-decoration:underline;font-weight:600;cursor:pointer}
+.q{padding:4px 0 8px;border-bottom:1px solid #ffffff10}.q h3{font-size:16px}
+#win h3{font-size:16px;margin:4px 0}
+.addf{display:flex;gap:6px;margin:6px 0 8px}
+.addf input{flex:1;font:16px Inter,sans-serif;padding:8px 10px;min-height:40px;border-radius:8px;border:1px solid var(--edge);background:#120e1a;color:var(--ink)}
+.fr{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid #ffffff10}
+.fr i{width:10px;height:10px;border-radius:50%;background:#4a4058;flex:none}.fr i.on{background:var(--tech)}
+.fr span{flex:1}.fr small{display:block;color:var(--dim);font-size:12px}
+.fr .btn{min-height:36px;padding:4px 10px}
+.trade{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.trade>div{background:#120e1a;border:1px solid var(--edge);border-radius:10px;padding:8px}
+.warn{color:var(--accent)}.okc{color:var(--tech)}
+@media(max-width:480px){.trade{grid-template-columns:1fr}}

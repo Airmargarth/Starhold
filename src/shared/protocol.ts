@@ -1,7 +1,7 @@
 // Messages between the browser and the game server, sent as JSON over one WebSocket.
 import type { EnemyKind, ItemId, PlayerSave, SkillId, UiKind } from './data.ts';
 
-export type ItemOp = 'eat' | 'equip' | 'drop' | 'deposit' | 'sell';
+export type ItemOp = 'eat' | 'equip' | 'drop' | 'deposit' | 'sell' | 'offer';
 
 /** Browser → server. The server checks every field; the client is never trusted. */
 export type C2S =
@@ -16,9 +16,16 @@ export type C2S =
   | { t: 'depositAll' }
   | { t: 'buy'; item: ItemId }
   | { t: 'make'; idx: number }
-  | { t: 'quest'; op: 'accept' | 'turnin' }
+  | { t: 'cook'; idx: number }
+  | { t: 'quest'; op: 'accept' | 'turnin'; q: string }
   | { t: 'style'; v: 'attack' | 'defence' }
   | { t: 'chat'; text: string }
+  | { t: 'pm'; to: string; text: string }
+  | { t: 'friend'; op: 'add' | 'remove'; name: string }
+  | { t: 'trade'; op: 'request'; id: number }
+  | { t: 'trade'; op: 'unoffer'; idx: number }
+  | { t: 'trade'; op: 'credits'; amount: number }
+  | { t: 'trade'; op: 'accept' | 'decline' }
   | { t: 'close' };
 
 export interface PlayerView {
@@ -30,6 +37,8 @@ export interface PlayerView {
 export interface EnemyView { id: number; kind: EnemyKind; x: number; y: number; hp: number; face: number; fight: boolean; swing: boolean }
 export interface GroundView { id: number; x: number; y: number; item: ItemId; q: number; mine: boolean }
 export interface Splat { on: 'p' | 'e'; id: number; d: number }
+export interface TradeOffer { items: ItemId[]; credits: number }
+export interface TradeView { with: string; stage: 1 | 2; mine: TradeOffer; theirs: TradeOffer; mySlots: number[]; meOk: boolean; themOk: boolean; theirFree: number }
 
 /** Server → browser. */
 export type S2C =
@@ -39,7 +48,10 @@ export type S2C =
   | { t: 'tick'; tk: number; players: PlayerView[]; enemies: EnemyView[]; dep: number[]; ground: GroundView[]; splats: Splat[] }
   | { t: 'msg'; text: string; c?: 'g' | 'w' | 'y' }
   | { t: 'chat'; id: number; name: string; text: string }
-  | { t: 'ui'; kind: UiKind | null }
+  | { t: 'pm'; from: string; to: string; text: string; out: boolean }
+  | { t: 'ui'; kind: UiKind | null; q?: string }
+  | { t: 'trade'; view: TradeView }
+  | { t: 'tradeReq'; from: string; id: number }
   | { t: 'xp'; skill: SkillId; amt: number }
   | { t: 'lvl'; skill: SkillId; level: number; note: string }
   | { t: 'online'; names: string[] };

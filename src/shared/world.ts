@@ -2,7 +2,7 @@
 import type { EnemyKind, ObjType } from './data.ts';
 
 export const W = 80, H = 60, TICK_MS = 600;
-export const VOID = 0, GROUND = 1, DECK = 2, WALL = 3, CRATER = 4;
+export const VOID = 0, GROUND = 1, DECK = 2, WALL = 3, CRATER = 4, FUNGAL = 5;
 export const DIRS: [number, number][] = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
 
 export function hash(x: number, y: number) {
@@ -59,13 +59,19 @@ export class World {
     // Haven Outpost
     for (let y = 24; y <= 36; y++) for (let x = 6; x <= 22; x++) m[y * W + x] = (x === 6 || x === 22 || y === 24 || y === 36) ? WALL : DECK;
     for (const [x, y] of [[22, 29], [22, 30], [22, 31], [13, 36], [14, 36], [14, 24]]) m[y * W + x] = DECK;
-    for (const [t, x, y] of [['locker', 8, 26], ['locker', 8, 28], ['fab', 8, 31], ['med', 8, 34], ['trader', 19, 26], ['vale', 19, 34]] as [ObjType, number, number][]) this.addObj(t, x, y);
+    for (const [t, x, y] of [['locker', 8, 26], ['locker', 8, 28], ['fab', 8, 31], ['med', 8, 34], ['galley', 11, 34], ['marrow', 13, 33], ['trader', 19, 26], ['vale', 19, 34]] as [ObjType, number, number][]) this.addObj(t, x, y);
     this.cluster('ferrite', 32, 28, 9, 5); this.cluster('cobalt', 50, 20, 7, 5); this.cluster('xenite', 68, 10, 5, 4);
     this.cluster('wreck', 30, 48, 7, 6); this.cluster('hulk', 60, 46, 4, 5); this.cluster('ferrite', 24, 12, 3, 3);
     this.spawn('drone', 30, 48, 7, 6); this.spawn('crawler', 60, 46, 6, 6); this.spawn('sentinel', 68, 10, 3, 5);
+    // Added later: the glowcap meadow, the Fungal Caverns (north-west) and the Hollow Queen's lair (south-west).
+    // New areas go at the end so the rest of the map keeps its layout.
+    this.carve(15, 19, 3); this.corridor([[14, 22], [8, 12]]); this.carve(8, 12, 6, FUNGAL);
+    this.corridor([[14, 38], [11, 51]]); this.carve(11, 51, 5, CRATER);
+    this.cluster('glowcap', 16, 19, 4, 3); this.cluster('glowcap', 9, 13, 3, 5); this.cluster('sporepod', 6, 10, 5, 4);
+    this.spawn('stalker', 8, 12, 5, 5); this.spawn('queen', 11, 51, 1, 0);
   }
   private addObj(type: ObjType, x: number, y: number) { const id = this.objs.length; this.objAt[y * W + x] = id; this.objs.push({ id, type, x, y }); }
-  walkable(x: number, y: number) { const t = this.tile(x, y); return t === GROUND || t === DECK || t === CRATER; }
+  walkable(x: number, y: number) { const t = this.tile(x, y); return t === GROUND || t === DECK || t === CRATER || t === FUNGAL; }
   passable(x: number, y: number) { return this.walkable(x, y) && this.objAt[y * W + x] < 0; }
   private openAround(x: number, y: number) { let n = 0; for (const [dx, dy] of DIRS) if (this.passable(x + dx, y + dy)) n++; return n; }
   private cluster(type: ObjType, cx: number, cy: number, n: number, r: number) {
