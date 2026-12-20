@@ -2,7 +2,7 @@
 // Browsers only send intentions ("walk there", "mine that"); the server decides what actually happens.
 import { WebSocket } from 'ws';
 import {
-  TANKS, hasTank, tankOk, gradedId, BOUNTY_SHOP, CROPS, WORLD_BOSS, plotCount, CRAFT, ENEMY, EQUIP_SLOTS, GEMS, PETS, isNote, unnote, SKILLS, INV_SIZE, ITEMS, MAX_SOCKETS, MAX_UPGRADE, gemOf, isOffWeapon, mergeCost, parseItem, socketCost, upgradeCost, variantId, OBJ, SHOPS, SKILL_NAME, STATION_SKILL, START, burnChance, cleanLook, combatLevel, combatStats, enemyXpMul, isItem, levelOf, maxLevel, moveSpeed, rollRare,
+  CHARMS, TANKS, hasTank, tankOk, gradedId, BOUNTY_SHOP, CROPS, WORLD_BOSS, plotCount, CRAFT, ENEMY, EQUIP_SLOTS, GEMS, PETS, isNote, unnote, SKILLS, INV_SIZE, ITEMS, MAX_SOCKETS, MAX_UPGRADE, gemOf, isOffWeapon, mergeCost, parseItem, socketCost, upgradeCost, variantId, OBJ, SHOPS, SKILL_NAME, STATION_SKILL, START, burnChance, cleanLook, combatLevel, combatStats, enemyXpMul, isItem, levelOf, maxLevel, moveSpeed, rollRare,
   type EnemyKind, type EquipSlot, type ItemId, type Job, type ObjType, type PlayerSave, type QuestState, type SkillId, type Station, type UiKind,
 } from '../shared/data.ts';
 import { DUNGEONS, dungeonOf, type DungeonTier, H, TICK_MS, ARENA_CENTER, COURSES, DIRS, PAD_NAMES, SHRINE_LVL, W, WORLDS, WORLD_ORDER, World, cheb, isArena, los, type MapId, type PadId, type WorldId, type WorldObj } from '../shared/world.ts';
@@ -77,6 +77,8 @@ export interface Hub {
   wbossView(): Extract<S2C, { t: 'wboss' }>['b'];
 }
 const MARKET_TAX = .02, MARKET_MAX = 10, MARKET_DAYS = 7;
+/** Gem types that drop: Insight gems (xp) are only ever found by luck while mining. */
+const GEM_DROP = ['luck', 'fury', 'focus', 'guard'];
 const int = (v: unknown, lo: number, hi: number) => Number.isInteger(v) && (v as number) >= lo && (v as number) <= hi;
 let nextPlayer = 1; // ids are unique across all worlds
 let nextConfirm = 1;
@@ -178,7 +180,7 @@ export class Game {
     const mat = t === 'normal' ? 'titan_ingot' : t === 'hard' ? 'viridium_ingot' : 'aetherium_ingot';
     for (const p of crew) {
       const cr = [4000, 12000, 30000][tierN - 1] + Math.floor(Math.random() * 2000 * tierN); p.save.credits += cr;
-      const types = Object.keys(GEMS), gem = `gem_${types[Math.floor(Math.random() * types.length)]}_${Math.min(5, tierN + 1 + (Math.random() < .25 ? 1 : 0))}`; this.giveOrBank(p, gem);
+      const types = GEM_DROP, gem = `gem_${types[Math.floor(Math.random() * types.length)]}_${Math.min(5, tierN + 1 + (Math.random() < .25 ? 1 : 0))}`; this.giveOrBank(p, gem);
       const n = 6 + Math.floor(Math.random() * 8); this.giveStack(p, mat, n);
       p.save.stats[`dungeon_${t}`] = (p.save.stats[`dungeon_${t}`] || 0) + 1; p.dirty = true;
       this.msg(p, `Derelict cleared! Your loot: ${cr.toLocaleString()} credits, a ${ITEMS[gem].name.toLowerCase()} and ${n} × ${ITEMS[mat].name.toLowerCase()}.`, 'y');
@@ -893,7 +895,7 @@ export class Game {
       const it = BOUNTY_SHOP.find(x => x.id === id); if (!it) return;
       if (sv.bpts < it.cost) return this.msg(p, `That costs ${it.cost} bounty points. You have ${sv.bpts}.`, 'w');
       if (it.id === 'skip') { if (!sv.bounty) return this.msg(p, 'You have no bounty to skip.'); sv.bounty = null; }
-      else if (it.id === 'gem') { const types = Object.keys(GEMS); this.giveOrBank(p, `gem_${types[Math.floor(Math.random() * types.length)]}_3`); }
+      else if (it.id === 'gem') { const types = GEM_DROP; this.giveOrBank(p, `gem_${types[Math.floor(Math.random() * types.length)]}_3`); }
       else if (it.id === 'seeds') { const ok = CROPS.filter(c => c.lvl <= p.lvl('hydro') && c.crop !== 'moonpetal'); for (let k = 0; k < 5; k++) this.giveOrBank(p, ok[Math.floor(Math.random() * ok.length)].seed); }
       else if (it.item) this.giveOrBank(p, it.item, it.n ?? 1);
       sv.bpts -= it.cost; p.dirty = true;
@@ -961,10 +963,12 @@ export class Game {
       const d = e.dmg.get(p.id) ?? 0; if (d < E.hp * .005) { if (crew.size) this.msg(p, 'You did not do enough damage to earn a share of the loot.'); continue; }
       const share = Math.min(1, Math.max(.3, d / E.hp * 4)), luck = 1 + p.stats().luck / 100;
       const cr = Math.round(wb.credits * share); p.save.credits += cr;
-      const types = Object.keys(GEMS), gem = `gem_${types[Math.floor(Math.random() * types.length)]}_${Math.min(5, wb.gem + (Math.random() < .3 ? 1 : 0))}`; this.giveOrBank(p, gem);
+      const types = GEM_DROP, gem = `gem_${types[Math.floor(Math.random() * types.length)]}_${Math.min(5, wb.gem + (Math.random() < .3 ? 1 : 0))}`; this.giveOrBank(p, gem);
       const n = wb.mats[0] + Math.floor(Math.random() * (wb.mats[1] - wb.mats[0] + 1)); this.giveStack(p, wb.mat, n);
       p.dirty = true;
       this.msg(p, `Your share of the loot: ${cr.toLocaleString()} credits, a ${ITEMS[gem].name.toLowerCase()} and ${n} × ${ITEMS[wb.mat].name.toLowerCase()}.`, 'y');
+      const cuff = ({ behemoth: 'titan_cuff', leviathan: 'tide_band', starwyrm: 'wyrm_bangle' } as Record<string, ItemId>)[e.kind];
+      if (cuff && Math.random() < share / 30 * luck) { this.giveOrBank(p, cuff); this.send(p, { t: 'rare', item: cuff }); this.hub.broadcastAll({ t: 'msg', text: `★ ${p.name} received a ${ITEMS[cuff].name} from ${E.name}!`, c: 'r' }); }
       if (Math.random() < share / 20 * luck) {
         this.giveOrBank(p, wb.unique); this.send(p, { t: 'rare', item: wb.unique });
         this.hub.broadcastAll({ t: 'msg', text: `★ ${p.name} received ${ITEMS[wb.unique].name} from ${E.name}!`, c: 'r' });
@@ -1017,7 +1021,7 @@ export class Game {
   }
   /** A gem, scaled to how tough the thing was. */
   private gemFor(lvl: number, bonus = 0): ItemId {
-    const types = Object.keys(GEMS), t = types[Math.floor(Math.random() * types.length)];
+    const types = GEM_DROP, t = types[Math.floor(Math.random() * types.length)];
     const tier = Math.max(1, Math.min(5, (lvl < 30 ? 1 : lvl < 60 ? 1 + Math.round(Math.random()) : lvl < 90 ? 2 : 2 + Math.round(Math.random())) + bonus));
     return `gem_${t}_${tier}`;
   }
@@ -1239,6 +1243,7 @@ export class Game {
   gainXp(p: Player, s: SkillId, amt: number) {
     if (s === 'agility' && !p.save.agility) return;
     if (p.save.job && (s === 'attack' || s === 'strength' || s === 'defence' || s === 'ranged')) this.jobXp(p, amt * .15);
+    const st = p.stats(); amt *= 1 + (st.xpBonus + (st.skillXp[s] ?? 0)) / 100;
     const before = p.lvl(s); p.save.xp[s] += Math.round(amt); p.dirty = true;
     this.send(p, { t: 'xp', skill: s, amt: Math.round(amt) });
     const L = p.lvl(s);
@@ -1366,7 +1371,7 @@ export class Game {
       const verb = d.skill === 'mining' ? 'mine' : d.skill === 'salvage' ? 'salvage' : 'pick';
       if (!a.started) { a.started = true; this.msg(p, d.skill === 'mining' ? 'You start the drill...' : d.skill === 'salvage' ? 'You start cutting into the wreck...' : 'You start searching the patch...'); }
       p.anim = d.skill; p.animAt = o.id;
-      const chance = Math.min(.9, Math.max(.25, .32 + (p.lvl(d.skill) - d.lvl!) * .025));
+      const chance = Math.min(.9, Math.max(.25, .32 + (p.lvl(d.skill) - d.lvl!) * .025)) + p.stats().gatherPct / 100;
       if (Math.random() < chance) {
         const it = pick(d.loot);
         this.addItem(p, it); this.gainXp(p, d.skill, d.xp!);
@@ -1376,6 +1381,13 @@ export class Game {
         this.jobEvent(p, 'gather', o.type);
         const lk = 1 + p.stats().luck / 100, rare = rollRare(d.skill, d.lvl!, p.lvl(d.skill), Math.random() / lk, Math.random() / lk);
         if (rare) this.rareFind(p, rare, d.skill);
+        if (d.skill === 'mining' && Math.random() < (1 + p.stats().luck / 100) * (1 + p.lvl('mining') / 99) / 2500) {
+          // sheer luck: an Insight gem (xp in every skill) in the rock
+          const L = d.lvl!, tier = L < 30 ? 1 : L < 60 ? 2 : L < 90 ? 3 : Math.random() < .15 ? 4 : 3, gem = `gem_insight_${tier}`;
+          this.giveOrBank(p, gem); this.send(p, { t: 'rare', item: gem });
+          this.msg(p, `Sheer luck! A ${ITEMS[gem].name.toLowerCase()} was hiding in the rock.`, 'r');
+          if (tier >= 3) this.hub.broadcastAll({ t: 'msg', text: `★ ${p.name} found a ${ITEMS[gem].name} while mining!`, c: 'r' });
+        }
         const seedC = d.skill === 'forage' ? CROPS.find(c => c.from === o.type) : null; if (seedC && Math.random() < 1 / 12) { this.giveOrBank(p, seedC.seed); this.msg(p, `You find a ${ITEMS[seedC.seed].name.toLowerCase()}.`); }
         const sp = d.skill === 'mining' ? 'pet_golem' : d.skill === 'forage' ? 'pet_sprout' : d.skill === 'salvage' ? 'pet_scrapper' : null; if (sp) this.rollPet(p, sp, 4000);
         if (Math.random() < d.dep!) {
@@ -1400,14 +1412,17 @@ export class Game {
     const hit = Math.random() < hitChance(st.accuracy, (E.def + 8) * 64);
     const shatter = p.shatterUntil >= this.tk; if (shatter) p.shatterUntil = 0;
     const mult = (e.markUntil && e.markUntil >= this.tk ? 1 + (e.markPct ?? 0) / 100 : 1) * (shatter ? 1.6 : 1);
-    const dmg = hit || shatter ? Math.min(e.hp, Math.round((1 + Math.floor(Math.random() * st.maxHit)) * mult)) : 0;
+    let dmg = hit || shatter ? Math.min(e.hp, Math.round((1 + Math.floor(Math.random() * st.maxHit)) * mult)) : 0;
+    // boss amulets: sometimes strike twice; some heal you by part of the damage
+    if (dmg && st.twice && Math.random() < st.twice / 100 && e.hp > dmg) { const d2 = Math.min(e.hp - dmg, 1 + Math.floor(Math.random() * st.maxHit)); dmg += d2; this.splats.push({ on: 'e', id: e.id, d: d2 }); }
+    if (dmg && st.leech) { const h = Math.max(0, Math.round(dmg * st.leech / 100)); if (h) p.save.hp = Math.min(p.maxHp, p.save.hp + h); }
     p.cd = st.spd; p.swing = true; p.shotAt = e.id;
     e.hp -= dmg; this.splats.push({ on: 'e', id: e.id, d: dmg });
     if (dmg) {
       e.dmg.set(p.id, (e.dmg.get(p.id) || 0) + dmg);
       // Melee styles train Attack, Strength or Defence. Guns always train Ranged, and some Defence too;
       // Longrange splits evenly. Health trains with every hit. Tougher enemies give more.
-      const k = dmg * enemyXpMul(E.lvl) * (1 + st.xpBonus / 100);
+      const k = dmg * enemyXpMul(E.lvl);
       if (st.ranged) { if (p.save.style === 'defence') { this.gainXp(p, 'ranged', k * 2); this.gainXp(p, 'defence', k * 2); } else { this.gainXp(p, 'ranged', k * 3); this.gainXp(p, 'defence', k); } }
       else this.gainXp(p, p.save.style, k * 4);
       this.gainXp(p, 'hull', k * 1.4);
@@ -1417,7 +1432,7 @@ export class Game {
       if (o === e || o.dead || cheb(o.x, o.y, e.x, e.y) > 1 || (o.owner && o.owner !== p.id)) continue;
       const O = ENEMY[o.kind], d3 = Math.random() < hitChance(st.accuracy, (O.def + 8) * 64) ? Math.min(o.hp, 1 + Math.floor(Math.random() * st.maxHit * .6)) : 0;
       o.hp -= d3; this.splats.push({ on: 'e', id: o.id, d: d3 }); if (o.target === null) o.target = p.id;
-      if (d3) { o.dmg.set(p.id, (o.dmg.get(p.id) || 0) + d3); const k3 = d3 * enemyXpMul(O.lvl) * (1 + st.xpBonus / 100); this.gainXp(p, 'ranged', k3 * 3); this.gainXp(p, 'defence', k3); this.gainXp(p, 'hull', k3 * 1.4); }
+      if (d3) { o.dmg.set(p.id, (o.dmg.get(p.id) || 0) + d3); const k3 = d3 * enemyXpMul(O.lvl); this.gainXp(p, 'ranged', k3 * 3); this.gainXp(p, 'defence', k3); this.gainXp(p, 'hull', k3 * 1.4); }
       if (o.hp <= 0) this.kill(o, p);
     }
     // dual wielding: the offhand strikes right after the main hand
@@ -1494,8 +1509,10 @@ export class Game {
     let top = killer.id, best = -1;
     for (const [id, d] of e.dmg) if (d > best && this.players.has(id)) { best = d; top = id; }
     const drops: number[] = [];
-    const luck = 1 + (this.players.get(top)?.stats().luck ?? 0) / 100;
-    for (const [item, a, b, chance] of E.drops) if (Math.random() < Math.min(1, chance * (chance < 1 ? luck : 1))) drops.push(this.dropGround(e.x, e.y, item, a + Math.floor(Math.random() * (b - a + 1)), top, E.boss ? 400 : 200).id);
+    const tp = this.players.get(top), luck = 1 + (tp?.stats().luck ?? 0) / 100, cred = 1 + (tp?.stats().credPct ?? 0) / 100;
+    for (const [item, a, b, chance] of E.drops) if (Math.random() < Math.min(1, chance * (chance < 1 ? luck : 1))) { const q = a + Math.floor(Math.random() * (b - a + 1)); drops.push(this.dropGround(e.x, e.y, item, item === 'credits' ? Math.round(q * cred) : q, top, E.boss ? 400 : 200).id); }
+    // charms: very rare, from ordinary enemies, better in tougher places
+    if (!E.boss && !e.owner && Math.random() < luck / 500) { const c = CHARMS.find(([, , , lo, hi]) => E.lvl >= lo && E.lvl < hi); if (c) { drops.push(this.dropGround(e.x, e.y, c[0], 1, top, 400).id); if (tp) { this.send(tp, { t: 'rare', item: c[0] }); this.hub.broadcastAll({ t: 'msg', text: `★ ${tp.name} found a ${ITEMS[c[0]].name}!`, c: 'r' }); } } }
     // gems: rare from ordinary enemies, likely from bosses
     if (Math.random() < (E.boss ? .35 : 1 / 300) * luck) drops.push(this.dropGround(e.x, e.y, this.gemFor(E.lvl, E.boss ? 1 : 0), 1, top, 400).id);
     if (e.kind === 'goldbot') {
@@ -1790,6 +1807,7 @@ export class Game {
     if (mates.some(q => q.save.job === 'lightwarden')) k *= .95;
     if (tele) {
       if (p.phaseUntil >= this.tk) return 0;
+      const td = p.stats().teleDr; if (td) k *= 1 - Math.min(40, td) / 100;
       const eng = mates.map(q => q.save.job === 'artificer' ? .2 + .15 * Math.min(1, jobLevel(q.save) / 99) : q.save.job === 'engineer' ? .1 + .1 * Math.min(1, jobLevel(q.save) / 99) : 0);
       k *= 1 - Math.max(0, ...eng);
     }

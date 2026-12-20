@@ -1,5 +1,5 @@
 // The collection log, achievements and item categories (for bank tabs).
-import { setTankRefs, ENEMY, ITEMS, PETS, SKILLS, combatLevel, gemOf, levelOf, maxLevel, type ItemId, type PlayerSave, type SkillId } from './data.ts';
+import { CHARMS, setTankRefs, ENEMY, ITEMS, PETS, SKILLS, combatLevel, gemOf, levelOf, maxLevel, type ItemId, type PlayerSave, type SkillId } from './data.ts';
 import { QUESTS } from './quests.ts';
 
 // ---- Collection log ----
@@ -11,7 +11,8 @@ export const COLLECTION: { title: string; items: ItemId[] }[] = [
   { title: 'Boss drops', items: bossDrops },
   { title: 'Gems', items: baseIds.filter(id => gemOf(id)) },
   { title: 'Pets', items: Object.keys(PETS) },
-  { title: 'World bosses', items: ['behemoth_plate', 'leviathan_fang', 'starwyrm_cannon'] },
+  { title: 'World bosses', items: ['behemoth_plate', 'leviathan_fang', 'starwyrm_cannon', 'titan_cuff', 'tide_band', 'wyrm_bangle'] },
+  { title: 'Charms', items: CHARMS.map(c => c[0]) },
   { title: 'The Derelict', items: ['overseer_core', 'overseer_visor', 'omega_core'] },
   { title: 'Umbra', items: ['eclipse_crown', 'umbrite_ore', 'aetherium_ore'] },
   { title: 'Events', items: ['space_carrot', 'meteorite'] },

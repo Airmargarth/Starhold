@@ -40,6 +40,8 @@ export interface ItemDef {
   rare?: boolean; // a rare find from gathering: shown in gold
   /** Extra effects (tanks and bracelets): luck %, combat xp %, damage %, evasion %, health back every 5 ticks. */
   luck?: number; xpPct?: number; dmgPct?: number; evaPct?: number; regen?: number;
+  /** Boss and charm effects: % chance to strike twice, % of damage healed, % less red-tile damage, % more credits, % better gathering, xp % in one skill. */
+  twice?: number; leech?: number; teleDr?: number; credPct?: number; gatherPct?: number; skillXp?: [SkillId, number];
   /** Skill tanks: what you must have done to wear it (see TANKS). */
   tank?: string;
   grade?: number;  // graded gear from the Heir of the First Forge: 1 Fine .. 4 Legendary
@@ -387,7 +389,7 @@ export const GEMS: Record<GemType, { name: string; color: string; stat: string; 
   fury: { name: 'Fury', color: '#ff4a4a', stat: 'damage', vals: [2, 3, 5, 7, 10] },
   focus: { name: 'Focus', color: '#6ab8ff', stat: 'accuracy', vals: [3, 5, 8, 11, 15] },
   guard: { name: 'Bulwark', color: '#ffd25a', stat: 'damage reduction', vals: [1, 2, 3, 4, 6] },
-  insight: { name: 'Insight', color: '#c89aff', stat: 'combat xp', vals: [3, 5, 8, 12, 18] },
+  insight: { name: 'Insight', color: '#c89aff', stat: 'xp in every skill', vals: [2, 3, 5, 7, 10] }, // only ever found by luck while mining
 };
 export const GEM_TIERS = ['Chipped', 'Flawed', 'Clear', 'Flawless', 'Radiant'];
 for (const [t, g] of Object.entries(GEMS) as [GemType, (typeof GEMS)[GemType]][]) g.vals.forEach((v, i) => {
@@ -432,7 +434,7 @@ export const hasTank = (s: PlayerSave, k: SkillId) => s.eq.back === `tank_${k}` 
 // ---- Bracelets: worn on the wrist ----
 const BANDS: [ItemId, string, string, number, Partial<ItemDef>, Record<ItemId, number>, string][] = [
   ['band_fortune', 'Band of Fortune', '#7dffb0', 55, { luck: 6 }, { titan_ingot: 3, gem_luck_3: 1 }, 'Luck +6%'],
-  ['band_insight', 'Band of Insight', '#8ad8ff', 60, { xpPct: 5 }, { emberite_ingot: 3, gem_insight_3: 1 }, 'Combat xp +5%'],
+  ['band_insight', 'Band of Precision', '#8ad8ff', 60, { acc: 14 }, { emberite_ingot: 3, gem_focus_2: 1 }, 'Accuracy +14'],
   ['band_swift', 'Band of the Wind', '#e0f0ff', 70, { evaPct: 4 }, { viridium_ingot: 3, gem_focus_3: 1 }, 'Evasion +4%'],
   ['band_vigour', 'Band of Vigour', '#ff7a9a', 75, { regen: 1 }, { viridium_ingot: 3, gem_guard_3: 1 }, 'Heals 1 health every 5 ticks'],
   ['band_wrath', 'Band of Wrath', '#ff5a4a', 85, { dmgPct: 5 }, { voidsteel_ingot: 3, gem_fury_3: 1 }, 'Damage +5%'],
@@ -442,6 +444,33 @@ for (const [id, name, color, lvl, st, need, perk] of BANDS) {
   BASE_ITEMS[id] = { name, value: Math.round(Object.entries(need).reduce((a, [i, n]) => a + (BASE_ITEMS[i]?.value ?? 2000) * n, 0) * 1.3), slot: 'wrist', ...st, icon: ['band', color], examine: `A bracelet set with a gem. ${perk}.` };
   CRAFT.fab.push({ out: id, need, lvl, xp: lvl * 12 });
 }
+// ---- Boss amulets and bracelets (the only gear with an xp boost), and rare charms from ordinary enemies ----
+const fx = (it: Partial<ItemDef>) => [it.acc ? `accuracy +${it.acc}` : '', it.pow ? `power +${it.pow}` : '', it.def ? `armour +${it.def}` : '', it.twice ? `${it.twice}% chance to strike twice` : '', it.leech ? `heals ${it.leech}% of the damage you deal` : '', it.teleDr ? `${it.teleDr}% less damage from red tiles` : '',
+  it.evaPct ? `evasion +${it.evaPct}%` : '', it.dmgPct ? `damage +${it.dmgPct}%` : '', it.luck ? `luck +${it.luck}%` : '', it.regen ? 'heals slowly' : '', it.credPct ? `+${it.credPct}% credits from kills` : '', it.gatherPct ? `+${it.gatherPct}% gathering success` : '',
+  it.xpPct ? `+${it.xpPct}% xp in every skill` : '', it.skillXp ? `+${it.skillXp[1]}% ${SKILL_NAME[it.skillXp[0]]} xp` : ''].filter(Boolean).join(', ');
+export const BOSS_GEAR: [ItemId, string, 'neck' | 'wrist', string, Partial<ItemDef>, string][] = [
+  ['queen_locket', "Hollow Queen's locket", 'neck', '#c89aff', { acc: 18, pow: 10, def: 10, leech: 3, skillXp: ['forage', 4] }, 'Spun from the Queen\'s glowing thread.'],
+  ['warden_eye', "Warden's eye", 'neck', '#9ee8ff', { acc: 22, pow: 12, def: 12, teleDr: 10, xpPct: 2 }, 'It still sees the red tiles coming.'],
+  ['hydra_fang', 'Hydra fang necklace', 'neck', '#7dffb0', { acc: 30, pow: 18, def: 16, twice: 4 }, 'Three fangs, one for each head.'],
+  ['sovereign_seal', "Sovereign's seal", 'neck', '#ffd25a', { acc: 40, pow: 24, def: 24, luck: 3, xpPct: 3 }, 'The seal of a fallen ruler.'],
+  ['empress_tear', "Empress's tear", 'neck', '#ffe08a', { acc: 56, pow: 32, def: 36, twice: 6, leech: 3 }, 'A drop of the eaten sun.'],
+  ['chitin_cuff', 'Chitin cuff', 'wrist', '#b07ae0', { def: 8, regen: 1, skillXp: ['forage', 5] }, 'Hollow Queen chitin, warm to the touch.'],
+  ['rift_bangle', 'Rift bangle', 'wrist', '#8ad8ff', { evaPct: 3, skillXp: ['agility', 5] }, 'It flickers in and out of the world.'],
+  ['hydra_coil', 'Hydra coil', 'wrist', '#5fd47a', { regen: 1, dmgPct: 2, skillXp: ['cook', 5] }, 'It tightens when you are hungry.'],
+  ['sovereign_band', "Sovereign's band", 'wrist', '#ffd25a', { dmgPct: 4, xpPct: 3 }, 'Gold that remembers a crown.'],
+  ['eclipse_cuff', 'Eclipse cuff', 'wrist', '#ffb35a', { dmgPct: 3, luck: 3, xpPct: 4 }, 'Black gold with a burning rim.'],
+  ['titan_cuff', 'Behemoth cuff', 'wrist', '#c06a3e', { def: 12, skillXp: ['mining', 6] }, 'A ring of the Behemoth\'s molten hide.'],
+  ['tide_band', 'Leviathan band', 'wrist', '#6ab8ff', { evaPct: 2, skillXp: ['salvage', 6] }, 'Cold as the deep dark.'],
+  ['wyrm_bangle', 'Starwyrm bangle', 'wrist', '#ff9ad8', { dmgPct: 3, skillXp: ['fab', 6] }, 'Starfire, bent into a ring.'],
+];
+export const CHARMS: [ItemId, string, string, number, number, Partial<ItemDef>][] = [
+  ['scavenger_charm', "Scavenger's charm", '#c8a050', 0, 30, { credPct: 15 }],
+  ['prospector_charm', "Prospector's charm", '#e0a050', 30, 60, { gatherPct: 6 }],
+  ['hunter_charm', "Hunter's charm", '#ff6b4a', 60, 95, { acc: 14, pow: 8, dmgPct: 2 }],
+  ['void_charm', 'Void charm', '#b48aff', 95, 999, { evaPct: 3, teleDr: 6, acc: 10 }],
+];
+for (const [id, name, slot, color, st, ex] of BOSS_GEAR) BASE_ITEMS[id] = { name, value: 40000, slot, ...st, rare: true, icon: [slot === 'neck' ? 'amulet' : 'band', color], examine: `${ex} ${fx(st)[0].toUpperCase() + fx(st).slice(1)}. (A boss drop.)` };
+for (const [id, name, color, , , st] of CHARMS) BASE_ITEMS[id] = { name, value: 15000, slot: 'neck', ...st, rare: true, icon: ['amulet', color], examine: `A lucky charm, very rarely carried by ordinary enemies. ${fx(st)[0].toUpperCase() + fx(st).slice(1)}.` };
 // ---- Job scrolls: read one to claim a limited job, if a place is free ----
 for (const [id, name, col, epic] of [['scroll_bulwark', 'Bulwark', '#c89aff', 'Vanguard'], ['scroll_lifeweaver', 'Lifeweaver', '#c89aff', 'Medic'], ['scroll_artificer', 'Artificer', '#c89aff', 'Engineer'], ['scroll_pathfinder', 'Pathfinder', '#c89aff', 'Scout'], ['scroll_deadeye', 'Deadeye', '#c89aff', 'Marksman'], ['scroll_voidwalker', 'Void Walker', '#ffb35a', ''], ['scroll_lightwarden', 'Warden of Light', '#ffb35a', '']] as const)
   BASE_ITEMS[id] = { name: `${name} scroll`, value: epic ? 250000 : 1000000, rare: true, icon: ['scroll', col], examine: epic ? `An Epic job scroll. A ${epic} who reads it becomes a ${name}, if one of the 3 places is free.` : `A Legendary job scroll. Read it to become a ${name}, if a place is free.` };
@@ -696,10 +725,10 @@ export const ENEMY: Record<EnemyKind, EnemyDef> = {
   stinger: { name: 'Vesper stinger', lvl: 62, hp: 140, att: 58, def: 56, max: 16, spd: 4, aggro: 4, resp: 35, drops: [['credits', 200, 380, 1], ['viridium', 1, 1, .45], ['glowfruit', 1, 2, .4], ['reactor_cell', 1, 1, .06]], examine: 'A wasp the size of a dog. With a dog\'s attitude.' },
   brute: { name: 'Moss brute', lvl: 70, hp: 190, att: 66, def: 64, max: 19, spd: 5, aggro: 3, resp: 40, drops: [['credits', 260, 480, 1], ['brute_meat', 1, 1, .7], ['lumen_silk', 1, 2, .5], ['solarite', 1, 1, .2]], examine: 'Mostly moss. Partly fists.' },
   shade: { name: 'Jungle shade', lvl: 76, hp: 210, att: 72, def: 70, max: 21, spd: 4, aggro: 4, resp: 40, drops: [['credits', 320, 560, 1], ['solarite', 1, 1, .45], ['reactor_cell', 1, 1, .1]], examine: 'A darkness with eyes, drifting between the trees.' },
-  hydra: { name: 'The Vesper Hydra', boss: true, leash: 30, tele: { every: 7, warn: 3, r: 6, dmg: [26, 40], pats: ['circle', 'ring', 'circle', 'cross'], msg: 'The Hydra rears back. Acid is coming!' }, lvl: 88, hp: 3600, att: 84, def: 82, max: 28, spd: 5, aggro: 30, resp: 999999, drops: [['credits', 6000, 10000, 1], ['hydra_heart', 1, 1, 1], ['solarite', 4, 6, 1], ['reactor_cell', 2, 3, 1], ['glowfruit_salad', 3, 5, 1]], examine: 'Five heads, one temper.' },
+  hydra: { name: 'The Vesper Hydra', boss: true, leash: 30, tele: { every: 7, warn: 3, r: 6, dmg: [26, 40], pats: ['circle', 'ring', 'circle', 'cross'], msg: 'The Hydra rears back. Acid is coming!' }, lvl: 88, hp: 3600, att: 84, def: 82, max: 28, spd: 5, aggro: 30, resp: 999999, drops: [['hydra_fang', 1, 1, 0.04], ['hydra_coil', 1, 1, 0.025], ['credits', 6000, 10000, 1], ['hydra_heart', 1, 1, 1], ['solarite', 4, 6, 1], ['reactor_cell', 2, 3, 1], ['glowfruit_salad', 3, 5, 1]], examine: 'Five heads, one temper.' },
   seraph: { name: 'Glass seraph', lvl: 84, hp: 260, att: 80, def: 80, max: 24, spd: 4, aggro: 4, resp: 40, drops: [['credits', 450, 800, 1], ['voidsteel', 1, 1, .45], ['starbloom', 1, 1, .4], ['reactor_cell', 1, 1, .1]], examine: 'Wings of glass. A song like breaking windows.' },
   devourer: { name: 'Void devourer', lvl: 92, hp: 320, att: 88, def: 88, max: 27, spd: 5, aggro: 4, resp: 45, drops: [['credits', 600, 1100, 1], ['starcore', 1, 1, .4], ['reactor_cell', 1, 1, .15]], examine: 'A mouth in the shape of a hole in space.' },
-  sovereign: { name: 'The Zenith Sovereign', boss: true, leash: 30, tele: { every: 7, warn: 3, r: 9, dmg: [42, 60], pats: ['circle', 'nova', 'ring', 'circle', 'cross'], msg: 'The Sovereign raises its blade. Starfire is falling!' }, lvl: 110, hp: 8000, att: 102, def: 100, max: 34, spd: 5, aggro: 30, resp: 999999, drops: [['credits', 20000, 40000, 1], ['starcore', 6, 10, 1], ['reactor_cell', 3, 5, 1], ['starbloom_tea', 3, 5, 1], ['sovereign_crown', 1, 1, .3], ['sovereign_blade', 1, 1, .3]], examine: 'The last ruler of a shattered empire.' },
+  sovereign: { name: 'The Zenith Sovereign', boss: true, leash: 30, tele: { every: 7, warn: 3, r: 9, dmg: [42, 60], pats: ['circle', 'nova', 'ring', 'circle', 'cross'], msg: 'The Sovereign raises its blade. Starfire is falling!' }, lvl: 110, hp: 8000, att: 102, def: 100, max: 34, spd: 5, aggro: 30, resp: 999999, drops: [['sovereign_seal', 1, 1, 0.04], ['sovereign_band', 1, 1, 0.025], ['credits', 20000, 40000, 1], ['starcore', 6, 10, 1], ['reactor_cell', 3, 5, 1], ['starbloom_tea', 3, 5, 1], ['sovereign_crown', 1, 1, .3], ['sovereign_blade', 1, 1, .3]], examine: 'The last ruler of a shattered empire.' },
   guardian: { name: 'The Ring Guardian', boss: true, story: true, leash: 30, tele: { every: 7, warn: 3, r: 4, dmg: [20, 30], pats: ['circle', 'cross', 'nova', 'circle'], msg: 'Glyphs blaze on the Guardian. Get clear!' }, lvl: 66, hp: 2000, att: 60, def: 58, max: 19, spd: 5, aggro: 30, resp: 999999, drops: [['credits', 4000, 6000, 1], ['reactor_cell', 2, 3, 1], ['titan_ingot', 3, 5, 1]], examine: 'A Builder machine left to guard the ring. It has waited a very long time.' },
   colossus: { name: 'The Gate Colossus', boss: true, story: true, leash: 30, tele: { every: 7, warn: 3, r: 8, dmg: [34, 48], pats: ['circle', 'ring', 'nova', 'circle', 'cross'], msg: 'The Colossus channels the gate. Move!' }, lvl: 96, hp: 5200, att: 90, def: 88, max: 29, spd: 5, aggro: 30, resp: 999999, drops: [['credits', 12000, 18000, 1], ['reactor_cell', 3, 5, 1], ['viridium_ingot', 4, 6, 1]], examine: 'The Super Stargate\'s last guardian, built from the gate itself.' },
   behemoth: { name: 'The Starborn Behemoth', boss: true, world: true, leash: 40, tele: { every: 7, warn: 3, r: 4, dmg: [20, 32], pats: ['circle', 'ring', 'cross', 'circle'], msg: 'The Behemoth stamps. The ground cracks red!' }, lvl: 75, hp: 7000, att: 66, def: 62, max: 22, spd: 5, aggro: 6, resp: 999999, drops: [], examine: 'It fell out of the sky, and it is not happy about it.' },
@@ -709,7 +738,7 @@ export const ENEMY: Record<EnemyKind, EnemyDef> = {
   nightstalker: { name: 'Nightstalker', lvl: 115, hp: 500, att: 108, def: 106, max: 33, spd: 4, aggro: 5, resp: 32, drops: [['credits', 180, 360, 1], ['aetherium_ore', 1, 3, .45], ['umbrite_ore', 1, 1, .12], ['voidbloom_stew', 1, 1, .15]], examine: 'You only see it when it wants you to.' },
   eclipse_knight: { name: 'Eclipse knight', lvl: 126, hp: 680, att: 120, def: 124, max: 37, spd: 5, aggro: 4, resp: 36, drops: [['credits', 260, 520, 1], ['umbrite_ore', 1, 2, .35], ['aetherium_ingot', 1, 1, .15], ['reactor_cell', 1, 2, .25]], examine: 'Sworn to the Empress, a thousand years ago and forever.' },
   abyss_titan: { name: 'Abyss titan', lvl: 140, hp: 950, att: 134, def: 136, max: 42, spd: 6, aggro: 3, resp: 45, drops: [['credits', 400, 800, 1], ['umbrite_ore', 2, 3, .5], ['umbrite_ingot', 1, 1, .12], ['circuit', 3, 6, .4]], examine: 'A mountain that decided to walk.' },
-  empress: { name: 'The Eclipse Empress', boss: true, leash: 30, tele: { every: 6, warn: 3, r: 9, dmg: [48, 66], pats: ['nova', 'circle', 'ring', 'cross', 'circle', 'nova'], msg: 'The Empress raises her hand and the light dies. Move!' }, lvl: 150, hp: 18000, att: 145, def: 142, max: 52, spd: 5, aggro: 30, resp: 999999, drops: [['credits', 8000, 15000, 1], ['umbrite_ingot', 4, 8, 1], ['aetherium_ingot', 5, 10, 1], ['reactor_cell', 4, 8, 1], ['eclipse_crown', 1, 1, .08]], examine: 'She ate the sun of this world. Yours is next.' },
+  empress: { name: 'The Eclipse Empress', boss: true, leash: 30, tele: { every: 6, warn: 3, r: 9, dmg: [48, 66], pats: ['nova', 'circle', 'ring', 'cross', 'circle', 'nova'], msg: 'The Empress raises her hand and the light dies. Move!' }, lvl: 150, hp: 18000, att: 145, def: 142, max: 52, spd: 5, aggro: 30, resp: 999999, drops: [['empress_tear', 1, 1, 0.04], ['eclipse_cuff', 1, 1, 0.025], ['credits', 8000, 15000, 1], ['umbrite_ingot', 4, 8, 1], ['aetherium_ingot', 5, 10, 1], ['reactor_cell', 4, 8, 1], ['eclipse_crown', 1, 1, .08]], examine: 'She ate the sun of this world. Yours is next.' },
   overseer: { name: 'The Rogue Overseer', boss: true, leash: 40, tele: { every: 7, warn: 3, r: 4, dmg: [16, 26], pats: ['circle', 'cross', 'ring'], msg: 'The Overseer spins up its arc cannons!' }, lvl: 75, hp: 3200, att: 68, def: 64, max: 22, spd: 5, aggro: 8, resp: 999999, drops: [], examine: 'The derelict ship\'s security AI. It does not like visitors.' },
   overseer_mk2: { name: 'Overseer Mk II', boss: true, leash: 40, tele: { every: 7, warn: 3, r: 6, dmg: [28, 40], pats: ['circle', 'nova', 'ring', 'cross'], msg: 'Overseer Mk II charges its arc cannons!' }, lvl: 105, hp: 5500, att: 98, def: 96, max: 32, spd: 5, aggro: 8, resp: 999999, drops: [], examine: 'Rebuilt, upgraded, angrier.' },
   overseer_omega: { name: 'Overseer Omega', boss: true, leash: 40, tele: { every: 6, warn: 3, r: 8, dmg: [42, 58], pats: ['nova', 'circle', 'ring', 'cross', 'circle'], msg: 'Overseer Omega overloads. Everything goes red!' }, lvl: 140, hp: 10000, att: 132, def: 130, max: 46, spd: 5, aggro: 8, resp: 999999, drops: [], examine: 'The last mind of the derelict. It has been waiting for you.' },
@@ -717,8 +746,8 @@ export const ENEMY: Record<EnemyKind, EnemyDef> = {
   rat: { name: 'Scrap rat', lvl: 4, hp: 9, att: 4, def: 3, max: 2, spd: 4, aggro: 0, resp: 15, drops: [['credits', 8, 20, 1], ['scrap', 1, 1, .4], ['aurium', 1, 1, .25]], examine: 'Chews cables for fun.' },
   hound: { name: 'Magma hound', lvl: 38, hp: 80, att: 34, def: 30, max: 10, spd: 4, aggro: 4, resp: 35, drops: [['credits', 90, 180, 1], ['emberite', 1, 1, .45], ['emberroot', 1, 2, .35], ['chitin', 1, 2, .4], ['reactor_cell', 1, 1, .05]], examine: 'Its breath is literally on fire.' },
   wraith: { name: 'Rime wraith', lvl: 50, hp: 110, att: 46, def: 44, max: 13, spd: 5, aggro: 4, resp: 40, drops: [['credits', 140, 260, 1], ['cryonite', 1, 1, .45], ['frostberry', 1, 2, .5], ['reactor_cell', 1, 1, .1]], examine: 'A shape of frost that hates warmth.' },
-  warden: { name: 'The Rift Warden', boss: true, leash: 30, tele: { every: 8, warn: 3, r: 3, dmg: [18, 28], pats: ['circle', 'cross', 'nova'], msg: 'The Rift Warden lifts its fists. Frost is coming!' }, lvl: 62, hp: 1500, att: 56, def: 54, max: 18, spd: 5, aggro: 30, resp: 999999, drops: [['credits', 1500, 3000, 1], ['cryonite', 4, 7, 1], ['reactor_cell', 1, 2, 1], ['frostberry_tart', 2, 4, 1], ['warden_edge', 1, 1, .3]], examine: 'An ancient guardian of ice and old machinery.' },
-  queen: { name: 'The Hollow Queen', boss: true, leash: 30, tele: { every: 8, warn: 3, r: 2, dmg: [12, 20], pats: ['circle', 'cross'], msg: 'The Hollow Queen swells. Spores are coming!' }, lvl: 45, hp: 650, att: 42, def: 40, max: 14, spd: 5, aggro: 30, resp: 999999, drops: [['credits', 400, 800, 1], ['xenite', 2, 4, 1], ['circuit', 3, 5, 1], ['chitin', 4, 6, 1], ['spore_pie', 2, 3, 1], ['reactor_cell', 1, 1, .5], ['queen_carapace', 1, 1, .25]], examine: 'The fungus remembers what it ate. All of it.' },
+  warden: { name: 'The Rift Warden', boss: true, leash: 30, tele: { every: 8, warn: 3, r: 3, dmg: [18, 28], pats: ['circle', 'cross', 'nova'], msg: 'The Rift Warden lifts its fists. Frost is coming!' }, lvl: 62, hp: 1500, att: 56, def: 54, max: 18, spd: 5, aggro: 30, resp: 999999, drops: [['warden_eye', 1, 1, 0.04], ['rift_bangle', 1, 1, 0.025], ['credits', 1500, 3000, 1], ['cryonite', 4, 7, 1], ['reactor_cell', 1, 2, 1], ['frostberry_tart', 2, 4, 1], ['warden_edge', 1, 1, .3]], examine: 'An ancient guardian of ice and old machinery.' },
+  queen: { name: 'The Hollow Queen', boss: true, leash: 30, tele: { every: 8, warn: 3, r: 2, dmg: [12, 20], pats: ['circle', 'cross'], msg: 'The Hollow Queen swells. Spores are coming!' }, lvl: 45, hp: 650, att: 42, def: 40, max: 14, spd: 5, aggro: 30, resp: 999999, drops: [['queen_locket', 1, 1, 0.04], ['chitin_cuff', 1, 1, 0.025], ['credits', 400, 800, 1], ['xenite', 2, 4, 1], ['circuit', 3, 5, 1], ['chitin', 4, 6, 1], ['spore_pie', 2, 3, 1], ['reactor_cell', 1, 1, .5], ['queen_carapace', 1, 1, .25]], examine: 'The fungus remembers what it ate. All of it.' },
 };
 
 /** Collector Vexa's prices: four times what the gear is worth, so it is never worth buying to resell. */
@@ -737,7 +766,7 @@ export const SHOPS: Partial<Record<ObjType, ShopDef>> = {
     'alloyweave_body', 'alloyweave_targe', 'gem_luck_2', 'gem_fury_2']) },
   vexa_v: { title: 'Collector Vexa', greeting: 'Jungle-tested. Every piece. The price is also jungle-tested.', stock: specialty([
     variantId('cryonite_greatsword', 4, ['gem_fury_3', null]), variantId('viridium_rifle', 4, ['gem_focus_3', null]), variantId('solarite_flamethrower', 3, ['gem_fury_3']), variantId('viridium_dagger', 3, ['gem_fury_2']),
-    'verdweave_body', 'verdweave_targe', 'solarite_shield', 'gem_luck_3', 'gem_insight_3']) },
+    'verdweave_body', 'verdweave_targe', 'solarite_shield', 'gem_luck_3', 'gem_focus_3']) },
   vexa_z: { title: 'Collector Vexa', greeting: 'My finest. You will not see the like again. Not at these prices, anyway.', stock: specialty([
     variantId('voidsteel_maul', 5, ['gem_fury_4', 'gem_focus_3']), variantId('voidsteel_greatsword', 5, ['gem_fury_4', null]), variantId('starcore_longrifle', 4, ['gem_focus_4', null]), variantId('voidsteel_railgun', 5, ['gem_focus_3', 'gem_fury_3']),
     'starweave_body', 'starcore_shield', 'starcore_body', 'gem_luck_4', 'gem_guard_4']) },
@@ -787,7 +816,7 @@ export function combatStats(xp: Record<SkillId, number>, eq: Record<EquipSlot, I
   const w = eq.weapon ? ITEMS[eq.weapon] : null, off = eq.off ? ITEMS[eq.off] : null, neck = eq.neck ? ITEMS[eq.neck] : null;
   // tanks and bracelets add to everything
   const ex = [eq.back, eq.wrist, eq.neck].map(i => i ? ITEMS[i] : null).filter((x): x is ItemDef => !!x);
-  const xs = (k: 'acc' | 'pow' | 'luck' | 'xpPct' | 'dmgPct' | 'evaPct' | 'regen') => ex.reduce((a, it) => a + (k === 'acc' || k === 'pow' ? (it === neck ? 0 : it[k] ?? 0) : it[k] ?? 0), 0);
+  const xs = (k: 'acc' | 'pow' | 'luck' | 'xpPct' | 'dmgPct' | 'evaPct' | 'regen' | 'twice' | 'leech' | 'teleDr' | 'credPct' | 'gatherPct') => ex.reduce((a, it) => a + (k === 'acc' || k === 'pow' ? (it === neck ? 0 : it[k] ?? 0) : it[k] ?? 0), 0);
   const ranged = !!w?.range, set = armourSet(eq);
   const L = levelOf(xp[ranged ? 'ranged' : 'strength'] || 0, ranged ? 'ranged' : 'strength'), La = levelOf(xp[ranged ? 'ranged' : 'attack'] || 0, ranged ? 'ranged' : 'attack');
   // a weapon in the offhand strikes on its own instead of adding its numbers to the main hand
@@ -812,6 +841,8 @@ export function combatStats(xp: Record<SkillId, number>, eq: Record<EquipSlot, I
     accuracy: Math.round((La + 8) * (64 + acc) * (1 + gem.focus / 100)),
     armour, evasion: eva, dr: Math.min(45, set.dr + gem.guard + (bonus?.dr ?? 0)), offhand, splash: !!w?.splash,
     luck: gem.luck + xs('luck'), xpBonus: gem.insight + xs('xpPct'), regen: xs('regen'),
+    twice: xs('twice'), leech: xs('leech'), teleDr: xs('teleDr'), credPct: xs('credPct'), gatherPct: xs('gatherPct'),
+    skillXp: ex.reduce((m, it) => { if (it.skillXp) m[it.skillXp[0]] = (m[it.skillXp[0]] ?? 0) + it.skillXp[1]; return m; }, {} as Partial<Record<SkillId, number>>),
   };
 }
 /** Weapons that can go in the offhand: any one-handed weapon (dual wielding), and daggers. */

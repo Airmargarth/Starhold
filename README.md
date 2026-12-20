@@ -49,6 +49,12 @@ Amulets go in the new Amulet slot and add accuracy, power and armour. Sell all l
 - **Tanks for great deeds**: Storyteller (every quest), Collector's (40 collection log slots), Max (99 in every skill, with every skill tank's bonus), Legend (150 in all five combat skills) and Completionist (every achievement). Only pilots who earned a tank can wear it, even if it is traded.
 - **Bracelets** (wrist slot), made at the fabricator: a plain band for every metal (a little accuracy, power and armour), and gem-set bands: Fortune (luck +6%), Insight (combat xp +5%), the Wind (evasion +4%), Vigour (slow healing), Wrath (damage +5%) and the Eclipse band (damage, luck and evasion).
 
+## Boss amulets, bracelets and charms
+
+- Every story boss now drops a **signature amulet** (1 in 25) and a **bracelet** (1 in 40), and each world boss can drop a bracelet. They have effects nothing else has: striking twice, healing from damage dealt, less damage from red tiles, and **xp boosts**. Boss gear is the only gear with an xp boost (in one skill, or every skill).
+- **Insight gems** (xp in every skill, for weapon sockets) are only ever found by sheer luck while mining: about 1 in 2,500 ores, better with Mining level and luck.
+- **Charms**: very rare amulets (1 in 500) from ordinary enemies, by the level of the area: Scavenger's (+15% credits), Prospector's (+6% gathering), Hunter's (accuracy, power, damage) and Void (evasion, less red-tile damage).
+
 ## Occupations
 
 At combat level 60 every pilot picks an occupation (J). It levels up from fighting and from using its abilities (keys 1 and 2, or the bar at the bottom of the screen). Changing later costs 25,000 credits.

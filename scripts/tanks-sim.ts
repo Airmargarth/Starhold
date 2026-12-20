@@ -40,4 +40,26 @@ nova.save.eq.wrist = 'band_vigour'; nova.save.hp = 5; for (let i = 0; i < 10; i+
 // saves
 const s2 = repair(JSON.parse(JSON.stringify(nova.save))); check(s2.eq.back === 'tank_mining' && s2.eq.wrist === 'band_vigour', 'tanks and bracelets survive saving');
 const old = repair({ eq: { weapon: 'ferrite_blade' } } as never); check(old.eq.back === null && old.eq.wrist === null && old.eq.weapon === 'ferrite_blade', 'old saves get empty back and wrist slots');
+// ---------- boss amulets, boss bracelets, charms and xp ----------
+const { ENEMY, BOSS_GEAR, CHARMS } = await import('../src/shared/data.ts');
+for (const b of ['queen', 'warden', 'hydra', 'sovereign', 'empress'] as const) check(ENEMY[b].drops.filter(d => ITEMS[d[0]].slot === 'neck' || ITEMS[d[0]].slot === 'wrist').length === 2, `${ENEMY[b].name} drops an amulet and a bracelet`);
+const xpGear = Object.entries(ITEMS).filter(([, it]) => (it.xpPct || it.skillXp) && (it.slot === 'neck' || it.slot === 'wrist')).map(([id]) => id);
+check(xpGear.every(id => BOSS_GEAR.some(b => b[0] === id)), `only boss amulets and bracelets give xp (${xpGear.length} of them)`);
+check(!ITEMS.band_insight.xpPct, 'the crafted Band of Insight no longer gives xp');
+const gf = (k as never as { gemFor: (l: number) => string }).gemFor.bind(k); let ins = 0; for (let i = 0; i < 2000; i++) if (gf(50).includes('insight')) ins++;
+check(ins === 0, 'Insight gems never drop from enemies or events');
+nova.save.eq.back = null; nova.save.eq.wrist = null; nova.save.eq.neck = null; nova.save.xp.forage = 0;
+k.gainXp(nova, 'forage', 1000); const base = nova.save.xp.forage; nova.save.eq.neck = 'queen_locket'; k.gainXp(nova, 'forage', 1000);
+check(nova.save.xp.forage - base === 1040, "the Hollow Queen's locket gives +4% Foraging xp");
+nova.save.eq.neck = 'warden_eye'; const c0 = nova.save.xp.cook; k.gainXp(nova, 'cook', 1000); check(nova.save.xp.cook - c0 === 1020, "the Warden's eye gives +2% xp in every skill");
+const sh = (k as never as { jobShield: (p: unknown, d: number, t: boolean) => number }).jobShield.bind(k); check(sh(nova, 100, true) === 90, "the Warden's eye takes 10% off red-tile hits");
+// mining luck
+nova.save.inv.fill(null); nova.save.invQ.fill(0); nova.save.eq.neck = null; [nova.x, nova.y] = k.world.spotNear(rock); nova.path = []; nova.action = null;
+Math.random = () => 0.0001; u.handle(nova, { t: 'obj', id: rock.id }); for (let i = 0; i < 6; i++) u.tick(); Math.random = r;
+check(nova.save.inv.some(x => x?.startsWith('gem_insight')) || Object.keys(nova.save.bank).some(x => x.startsWith('gem_insight')), 'mining can turn up an Insight gem by sheer luck');
+// charms
+const foe = k.enemies.find(e => !e.dead && !e.owner && !ENEMY[e.kind].boss && ENEMY[e.kind].lvl < 30)!;
+Math.random = () => 0.0001; (k as never as { kill: (e: unknown, p: unknown) => void }).kill.call(k, foe, nova); Math.random = r;
+check(k.ground.some(g => g.item === 'scavenger_charm'), `ordinary enemies very rarely drop a charm (${CHARMS.length} kinds)`);
+check(combatStats(nova.save.xp, { ...nova.save.eq, neck: 'hydra_fang' }).twice === 4, 'the Hydra fang necklace has a 4% chance to strike twice');
 console.log(ok ? '\nAll tank and bracelet checks passed.' : '\nSome checks FAILED.'); process.exit(ok ? 0 : 1);
