@@ -1,7 +1,7 @@
 // Starhold browser client: logs in, sends what the player clicks, and draws what the server says is happening.
 import './style.css';
 import {
-  ACCENT, BODIES, CRAFT, ENEMY, EQUIP_SLOTS, HEADS, INV_SIZE, ITEMS, SKIN, SUIT, isRanged, reqText, type Style, OBJ, SHOPS, SKILLS, SKILL_NAME, SLOT_NAME, STATION_SKILL, burnChance, combatLevel, combatStats, levelOf, maxLevel, moveSpeed, xpFor,
+  ACCENT, BODIES, CRAFT, isOffWeapon, ENEMY, EQUIP_SLOTS, HEADS, INV_SIZE, ITEMS, SKIN, SUIT, isRanged, reqText, type Style, OBJ, SHOPS, SKILLS, SKILL_NAME, SLOT_NAME, STATION_SKILL, burnChance, combatLevel, combatStats, levelOf, maxLevel, moveSpeed, xpFor,
   type EquipSlot, type ItemId, type Job, type Look, type ObjType, type PlayerSave, type SkillId, type Station, type UiKind,
 } from '../shared/data.ts';
 import { COURSES, SHRINE_LVL, TICK_MS, W, WORLDS, WORLD_ORDER, World, isArena, los, type MapId, type WorldId } from '../shared/world.ts';
@@ -197,6 +197,7 @@ function onTick(m: Extract<S2C, { t: 'tick' }>) {
     if (v.swing) p.swingAt = now;
     if (v.cleave) { p.cleave = v.cleave; p.cleaveAt = now; }
     if (v.shot >= 0 && isRanged(v.w)) shots.push([p, v.shot, ITEMS[v.w!].icon[1]]);
+    if (v.off2) { p.offAt = now + 180; if (v.o && isRanged(v.o) && v.shot >= 0) { const pp = p, sh = v.shot, c = ITEMS[v.o].icon[1]; setTimeout(() => { const e = enemies.get(sh); if (e) { bolts.push({ x0: pp.px, y0: pp.py, x1: e.tx, y1: e.ty, t: performance.now(), c }); sfx.shoot(); } }, 180); } }
   }
   for (const id of [...players.keys()]) if (!seenP.has(id)) players.delete(id);
   const seenE = new Set<number>();
@@ -464,6 +465,7 @@ function invOptions(i: number): Opt[] {
   if (ui === 'shop') { o.push(op('Sell', `${it.name} (${it.value} cr)`, 'sell')); if (n > 1) o.push(op('Sell all', `${n} × ${it.name} (${(it.value * n).toLocaleString()} cr)`, 'sellAll')); }
   if (it.heal) o.push(op('Eat', it.name, 'eat'));
   if (it.slot) o.push(op('Equip', it.name, 'equip'));
+  if (it.slot === 'weapon' && isOffWeapon(id)) o.push(op('Equip offhand', it.name, 'offhand'));
   o.push(op('Drop', it.name, 'drop'));
   if (n > 1) o.push(op('Drop all', `${n} × ${it.name}`, 'dropAll'));
   o.push({ v: 'Examine', n: it.name, f: () => msg(it.examine + (ITEMS[id].req ? ` ${reqText(id)}.` : '')) });
@@ -511,7 +513,7 @@ function unlocksFor(s: SkillId): { lvl: number; text: string; icon?: string }[] 
 function renderGear() {
   if (!save) return;
   const eq = save.eq, st = combatStats(save.xp, eq, lvl('agility'), save.agility), w = eq.weapon ? ITEMS[eq.weapon] : null, gun = st.ranged;
-  const note = (s: EquipSlot, id: ItemId) => { const it = ITEMS[id]; if (s === 'weapon') return gun ? `Range ${w!.range}` : it.twoHand ? 'Two-handed' : 'Melee'; if (s === 'neck') return `+${it.acc ?? 0} acc · +${it.pow ?? 0} pow`; if (s === 'off' && it.acc) return `+${it.acc} acc`; return `+${it.def ?? 0} armour${it.weight ? ` · ${it.weight}` : ''}`; };
+  const note = (s: EquipSlot, id: ItemId) => { const it = ITEMS[id]; if (s === 'weapon') return gun ? `Range ${w!.range}` : it.twoHand ? 'Two-handed' : 'Melee'; if (s === 'neck') return `+${it.acc ?? 0} acc · +${it.pow ?? 0} pow`; if (s === 'off' && isOffWeapon(id)) return st.offhand?.active ? `Offhand strike, max ${st.offhand.maxHit}` : 'Inactive: needs a matching main weapon'; if (s === 'off' && it.acc) return `+${it.acc} acc`; return `+${it.def ?? 0} armour${it.weight ? ` · ${it.weight}` : ''}`; };
   const slot = (s: EquipSlot) => { const id = eq[s], blocked = s === 'off' && w?.twoHand; return `<button data-s="${s}" class="${id ? 'full' : ''}" title="${id ? esc(reqText(id)) : blocked ? 'Your weapon needs both hands' : ''}">${id ? `<img src="${ICON[id].u}" alt=""><span>${esc(name(id))}</span><small>${esc(note(s, id))}</small>` : `<span>${SLOT_NAME[s]}</span><small>${blocked ? 'Two-handed' : 'Empty'}</small>`}</button>`; };
   const styles: [Style, string, string][] = gun
     ? [['attack', 'Accurate', 'Ranged + some Defence'], ['strength', 'Rapid', 'Ranged + some Defence'], ['defence', 'Longrange', 'Ranged + Defence']]
@@ -522,6 +524,7 @@ function renderGear() {
     <div class="stat">Fighting with <b>${gun ? 'Ranged' : 'Melee'}</b></div>
     <div class="stat">Max hit <b>${st.maxHit}</b></div>
     <div class="stat">Accuracy <b>${Math.round(st.accuracy / 64)}</b></div>
+    ${st.offhand?.active ? `<div class="stat">Offhand max hit <b>${st.offhand.maxHit}</b></div>` : ''}
     <div class="stat">Attack speed <b>${(st.spd * .6).toFixed(1)}s</b></div>
     <div class="stat">Armour <b>+${st.armour}</b></div>
     <div class="stat">Damage reduction <b>${st.dr.toFixed(1)}%</b></div>
@@ -530,7 +533,7 @@ function renderGear() {
   </div>
   <p class="cap">Armour types: heavy ${set.heavy}/5, medium ${set.medium}/5, light ${set.light}/5.${set.set ? ` <b>${esc(set.set)}.</b>` : ''} Heavy armour reduces damage and adds melee power; light armour adds evasion and Ranged accuracy; medium does a little of both.</p>
   <div class="style three">${styles.map(([v, a, b]) => `<button data-st="${v}" class="${save!.style === v ? 'on' : ''}">${a}<br><small>${b}</small></button>`).join('')}</div>
-  <p class="cap">Attack decides how often you hit, Strength how hard. Ranged does both for guns, and trains Defence too. Two-handed weapons hit hardest but leave no room for a shield. Amulets are cut from rare finds at the fabricator.</p>
+  <p class="cap">Attack decides how often you hit, Strength how hard. Ranged does both for guns, and trains Defence too. Two-handed weapons hit hardest and swing across the enemies around you, but leave no room for a shield. Dual wield by putting a one-handed weapon or a dagger in your offhand (right-click a weapon: Equip offhand); it strikes alongside your main hand. Amulets are cut from rare finds at the fabricator.</p>
   <button class="btn alt" id="editlook">Change my look</button>`;
   $('gear').querySelectorAll<HTMLButtonElement>('[data-s]').forEach(b => b.onclick = () => send({ t: 'unequip', slot: b.dataset.s as EquipSlot }));
   $('gear').querySelectorAll<HTMLButtonElement>('[data-st]').forEach(b => b.onclick = () => send({ t: 'style', v: b.dataset.st as Style }));

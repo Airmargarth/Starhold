@@ -192,6 +192,31 @@ check(!!ITEMS.titan_greatsword.twoHand && ITEMS.titan_greatsword.pow! > ITEMS.ti
   u.leave(sw);
 }
 
+// ---------- dual wielding ----------
+{
+  const c = freshSave(); for (const sk of ['attack', 'strength', 'defence', 'hull', 'ranged'] as SkillId[]) c.xp[sk] = xpFor(60); c.hp = 60;
+  c.eq.weapon = 'titan_greatsword'; c.inv = ['cobalt_blade', 'titan_dagger', 'aurium_revolver', ...Array(25).fill(null)]; c.pos = [60, 30];
+  const dw = u.join(fake('Dual'), 'Dual', c);
+  u.handle(dw, { t: 'item', slot: 0, op: 'offhand' });
+  check(dw.save.eq.off === 'cobalt_blade' && dw.save.eq.weapon === null && dw.save.inv.includes('titan_greatsword'), 'a one-handed weapon goes in the offhand (and the two-hander comes off)');
+  u.handle(dw, { t: 'item', slot: dw.save.inv.indexOf('titan_greatsword'), op: 'equip' });
+  check(dw.save.eq.weapon === 'titan_greatsword' && dw.save.eq.off === null, 'putting the greatsword back on takes the offhand weapon off');
+  dw.save.eq.weapon = 'cobalt_blade'; dw.save.eq.off = null;
+  u.handle(dw, { t: 'item', slot: dw.save.inv.indexOf('titan_dagger'), op: 'equip' });
+  const st = dw.stats();
+  check(dw.save.eq.off === 'titan_dagger' && !!st.offhand?.active && st.offhand.maxHit > 0, `a dagger in the offhand strikes too (offhand max hit ${st.offhand?.maxHit}, main ${st.maxHit})`);
+  dw.save.eq.weapon = 'aurium_revolver';
+  check(dw.stats().offhand?.active === false, 'a blade in the offhand does nothing for a gunner');
+  dw.save.eq.weapon = 'cobalt_blade'; dw.save.eq.off = 'cobalt_blade';
+  const foe = dw.game.enemies.find(e => !e.dead)!; [foe.x, foe.y] = [61, 30]; foe.hp = 9999; [dw.x, dw.y] = [60, 30];
+  let both = 0; const orig = dw.game.splats;
+  u.handle(dw, { t: 'attack', id: foe.id });
+  for (let i = 0; i < 30; i++) { u.tick(); [foe.x, foe.y] = [61, 30]; if (dw.game.splats.filter(sp => sp.on === 'e' && sp.id === foe.id).length >= 2) both++; }
+  void orig;
+  check(both > 0, `dual wielding: two strikes land on the same tick (${both} times in 30 ticks)`);
+  u.leave(dw);
+}
+
 // ---------- jobs, debris, xp ----------
 check(remi.save.jobs.daily.length >= 2 && remi.save.jobs.weekly.length >= 1, `daily jobs (${remi.save.jobs.daily.length}) and weekly jobs (${remi.save.jobs.weekly.length}) are handed out`);
 const job = remi.save.jobs.daily[0]; const cr0 = remi.save.credits;

@@ -2,7 +2,7 @@
 import type { EnemyKind, EquipSlot, ItemId, Look, PlayerSave, SkillId, Station, Style, UiKind } from './data.ts';
 import type { MapId } from './world.ts';
 
-export type ItemOp = 'eat' | 'equip' | 'drop' | 'dropAll' | 'deposit' | 'sell' | 'sellAll' | 'offer';
+export type ItemOp = 'eat' | 'equip' | 'offhand' | 'drop' | 'dropAll' | 'deposit' | 'sell' | 'sellAll' | 'offer';
 
 /** Browser → server. The server checks every field; the client is never trusted. */
 export type C2S =
@@ -46,6 +46,7 @@ export interface PlayerView {
   ag: number;   // Agility level, or 0 if the Veyl have not taught them yet: draws the aura
   hop: number;  // the obstacle they are crossing, or -1
   cleave: [number, number] | null; // a two-handed swing this tick, toward this direction
+  off2: boolean; // the offhand weapon struck this tick
 }
 export interface EnemyView { id: number; kind: EnemyKind; x: number; y: number; hp: number; face: number; fight: boolean; swing: boolean }
 export interface GroundView { id: number; x: number; y: number; item: ItemId; q: number; mine: boolean }

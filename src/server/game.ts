@@ -2,7 +2,7 @@
 // Browsers only send intentions ("walk there", "mine that"); the server decides what actually happens.
 import { WebSocket } from 'ws';
 import {
-  CRAFT, ENEMY, EQUIP_SLOTS, INV_SIZE, ITEMS, OBJ, SHOPS, SKILL_NAME, STATION_SKILL, START, burnChance, cleanLook, combatLevel, combatStats, enemyXpMul, isItem, levelOf, maxLevel, moveSpeed, rollRare,
+  CRAFT, ENEMY, EQUIP_SLOTS, INV_SIZE, ITEMS, isOffWeapon, OBJ, SHOPS, SKILL_NAME, STATION_SKILL, START, burnChance, cleanLook, combatLevel, combatStats, enemyXpMul, isItem, levelOf, maxLevel, moveSpeed, rollRare,
   type EnemyKind, type EquipSlot, type ItemId, type Job, type ObjType, type PlayerSave, type QuestState, type SkillId, type Station, type UiKind,
 } from '../shared/data.ts';
 import { ARENA_CENTER, COURSES, DIRS, PAD_NAMES, SHRINE_LVL, W, WORLDS, WORLD_ORDER, World, cheb, isArena, los, type MapId, type PadId, type WorldId, type WorldObj } from '../shared/world.ts';
@@ -33,7 +33,7 @@ export const VERSION = process.env.RAILWAY_GIT_COMMIT_SHA?.slice(0, 7) || Date.n
 export class Player {
   path: [number, number][] = [];
   action: Action | null = null;
-  cd = 0; face = 1; anim: SkillId | null = null; animAt = -1; swing = false; shotAt = -1; cleave: [number, number] | null = null;
+  cd = 0; face = 1; anim: SkillId | null = null; animAt = -1; swing = false; shotAt = -1; cleave: [number, number] | null = null; offSwing = false;
   ui: UiKind | null = null; uiQuest: string | null = null; uiNpc: ObjType | null = null; uiGate: WorldObj | null = null; dirty = true; lastChat = 0;
   tradeReq: { to: number; at: number } | null = null; trade: Trade | null = null;
   x: number; y: number;
@@ -283,6 +283,20 @@ export class Game {
       }
       p.save.inv[slot] = eq[it.slot]; eq[it.slot] = id; p.dirty = true;
       this.msg(p, `You equip the ${it.name.toLowerCase()}.`);
+      this.questEvent(p, { k: 'equip' });
+    } else if (op === 'offhand' && it.slot === 'weapon' && isOffWeapon(id) && it.req) {
+      // dual wield: a one-handed weapon in the offhand
+      if (p.lvl(it.req[0]) < it.req[1]) return this.msg(p, `You need ${SKILL_NAME[it.req[0]]} level ${it.req[1]} to wield that.`, 'w');
+      const eq = p.save.eq;
+      if (eq.weapon && ITEMS[eq.weapon].twoHand) {
+        if (this.freeCount(p) < 1 && eq.off) return this.msg(p, 'You need a free cargo slot to put your two-handed weapon away first.', 'w');
+        p.save.inv[slot] = eq.off; eq.off = id;
+        if (!this.addItem(p, eq.weapon)) { p.save.inv[p.save.inv.indexOf(null)] = eq.weapon; }
+        eq.weapon = null;
+      } else { p.save.inv[slot] = eq.off; eq.off = id; }
+      p.dirty = true;
+      const main = eq.weapon ? ITEMS[eq.weapon] : null;
+      this.msg(p, main && !!main.range === !!it.range ? `You take the ${it.name.toLowerCase()} in your off hand. Dual wielding!` : `You take the ${it.name.toLowerCase()} in your off hand. It will strike once your main hand holds a matching ${it.range ? 'gun' : 'melee weapon'}.`);
       this.questEvent(p, { k: 'equip' });
     } else if (op === 'drop') {
       p.save.inv[slot] = null; p.dirty = true; this.dropGround(p.x, p.y, id, 1, null);
@@ -771,7 +785,7 @@ export class Game {
     this.ground = this.ground.filter(g => this.tk < g.exp);
     for (const p of [...this.players.values()]) {
       if (!this.players.has(p.id)) continue;
-      p.swing = false; p.shotAt = -1; p.cleave = null;
+      p.swing = false; p.shotAt = -1; p.cleave = null; p.offSwing = false;
       if (p.cd > 0) p.cd--;
       if (this.tk % 12 === 0 && p.save.hp < p.maxHp) { p.save.hp++; p.dirty = true; }
       if (p.tradeReq && this.tk - p.tradeReq.at > 100) p.tradeReq = null;
@@ -906,6 +920,18 @@ export class Game {
       if (st.ranged) { if (p.save.style === 'defence') { this.gainXp(p, 'ranged', k * 2); this.gainXp(p, 'defence', k * 2); } else { this.gainXp(p, 'ranged', k * 3); this.gainXp(p, 'defence', k); } }
       else this.gainXp(p, p.save.style, k * 4);
       this.gainXp(p, 'hull', k * 1.4);
+    }
+    // dual wielding: the offhand strikes right after the main hand
+    const oh = st.offhand;
+    if (oh?.active && !e.dead && e.hp > 0 && cheb(p.x, p.y, e.x, e.y) <= oh.range) {
+      const h2 = Math.random() < hitChance(oh.accuracy, (E.def + 8) * 64);
+      const d2 = h2 ? Math.min(e.hp, 1 + Math.floor(Math.random() * oh.maxHit)) : 0;
+      e.hp -= d2; this.splats.push({ on: 'e', id: e.id, d: d2 }); p.offSwing = true;
+      if (d2) {
+        e.dmg.set(p.id, (e.dmg.get(p.id) || 0) + d2); const k2 = d2 * enemyXpMul(E.lvl);
+        if (st.ranged) { this.gainXp(p, 'ranged', k2 * 3); this.gainXp(p, 'defence', k2); } else this.gainXp(p, p.save.style, k2 * 4);
+        this.gainXp(p, 'hull', k2 * 1.4);
+      }
     }
     if (e.hp <= 0) this.kill(e, p);
     // two-handed melee weapons swing in an arc: the tiles in front of you and to either side get hit too
@@ -1115,7 +1141,7 @@ export class Game {
       return {
         id: p.id, name: p.name, x: p.x, y: p.y, face: p.face, hp: p.save.hp, max: p.maxHp, cb: combatLevel(p.save.xp),
         anim: p.anim, animAt: p.animAt, w: p.save.eq.weapon, a: p.save.eq.body, h: p.save.eq.head, l: p.save.eq.legs, o: p.save.eq.off,
-        swing: p.swing, shot: p.shotAt, fight: p.action?.type === 'fight', cleave: p.cleave,
+        swing: p.swing, shot: p.shotAt, fight: p.action?.type === 'fight', cleave: p.cleave, off2: p.offSwing,
         look: [l.skin, l.suit, l.accent, l.head, l.body], ag: p.save.agility ? p.lvl('agility') : 0, hop: p.hop ? p.hop.obj.id : -1,
       };
     });

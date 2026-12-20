@@ -19,7 +19,7 @@ export const SLOT_NAME: Record<EquipSlot, string> = { weapon: 'Weapon', head: 'H
 
 export type IconShape = 'gun' | 'ore' | 'crystal' | 'scrap' | 'chip' | 'ration' | 'gel' | 'blade' | 'lance' | 'cutter' | 'maul' | 'plate' | 'helmet' | 'legs' | 'gloves' | 'boots'
   | 'coin' | 'mushroom' | 'pod' | 'meat' | 'bowl' | 'pie' | 'burnt' | 'ingot' | 'spool' | 'fabric' | 'chitin' | 'cell' | 'weed'
-  | 'gem' | 'relic' | 'amulet' | 'core' | 'flower' | 'shield' | 'targe' | 'scope' | 'greatsword' | 'fibre';
+  | 'gem' | 'relic' | 'amulet' | 'core' | 'flower' | 'shield' | 'targe' | 'scope' | 'greatsword' | 'fibre' | 'dagger';
 export interface ItemDef {
   name: string;
   value: number;
@@ -32,6 +32,7 @@ export interface ItemDef {
   twoHand?: boolean; // takes the offhand slot too
   weight?: 'heavy' | 'medium' | 'light'; // armour type, for set bonuses
   eva?: number; // evasion bonus in percent (targes)
+  dagger?: boolean; // an offhand-only weapon
   req?: [SkillId, number];
   rare?: boolean; // a rare find from gathering: shown in gold
 }
@@ -283,8 +284,13 @@ for (const t of TIERS) {
     pieces.push(w.id);
     // a two-handed greatsword: much harder hits, slower, and no shield
     const gid = `${t.id}_greatsword`, gname = `${t.name === 'Titanium' ? 'Titanium' : t.name} greatsword`;
-    BASE_ITEMS[gid] = { name: gname, value: Math.round(value * 3 * 1.8), slot: 'weapon', twoHand: true, acc: Math.round(w.acc * 1.1), pow: Math.round(w.pow * 1.5), spd: 6, req: ['attack', t.lvl], icon: ['greatsword', t.color], examine: `Two-handed. Slow, but every swing also hits the enemies beside and in front of you. Power +${Math.round(w.pow * 1.5)}.` };
+    BASE_ITEMS[gid] = { name: gname, value: Math.round(value * 3 * 1.8), slot: 'weapon', twoHand: true, acc: Math.round(w.acc * 1.1), pow: Math.round(w.pow * 1.5), spd: 5, req: ['attack', t.lvl], icon: ['greatsword', t.color], examine: `Two-handed. Slow, but every swing also hits the enemies beside and in front of you. Power +${Math.round(w.pow * 1.5)}.` };
     CRAFT[t.station].push({ out: gid, need: { [t.mat]: 3, ...(w.extra || {}) }, lvl: t.lvl + 3, xp: t.xpPer * 3 });
+    // a dagger for the offhand: strikes alongside your main blade
+    const did = `${t.id}_dagger`, dacc = Math.round(w.acc * .8), dpow = Math.round(w.pow * .6);
+    BASE_ITEMS[did] = { name: `${t.name} dagger`, value: Math.round(value * 1.8), slot: 'off', dagger: true, acc: dacc, pow: dpow, spd: 4, req: ['attack', t.lvl], icon: ['dagger', t.color], examine: `Offhand weapon. Strikes alongside a one-handed melee weapon. Accuracy +${dacc}, power +${dpow}.` };
+    CRAFT[t.station].push({ out: did, need: { [t.mat]: 1 }, lvl: t.lvl + 1, xp: t.xpPer });
+    pieces.push(did);
     // a shield for the offhand
     const sid = `${t.id}_shield`, sdef = Math.max(2, Math.round(t.total * .22));
     BASE_ITEMS[sid] = { name: `${t.name} shield`, value: Math.round(value * 2 * 1.6), slot: 'off', def: sdef, weight: 'heavy', req: ['defence', t.lvl], icon: ['shield', t.color], examine: `Offhand. Armour +${sdef}. Can't be used with a two-handed weapon.` };
@@ -487,17 +493,29 @@ export function combatStats(xp: Record<SkillId, number>, eq: Record<EquipSlot, I
   const w = eq.weapon ? ITEMS[eq.weapon] : null, off = eq.off ? ITEMS[eq.off] : null, neck = eq.neck ? ITEMS[eq.neck] : null;
   const ranged = !!w?.range, set = armourSet(eq);
   const L = levelOf(xp[ranged ? 'ranged' : 'strength'] || 0, ranged ? 'ranged' : 'strength'), La = levelOf(xp[ranged ? 'ranged' : 'attack'] || 0, ranged ? 'ranged' : 'attack');
-  const pow = (w?.pow ?? 0) + (neck?.pow ?? 0) + (off?.pow ?? 0) + set.pow + (ranged ? 0 : set.meleePow);
-  const acc = (w?.acc ?? 0) + (neck?.acc ?? 0) + (off?.acc ?? 0) + set.acc + (ranged ? set.rangedAcc : 0);
+  // a weapon in the offhand strikes on its own instead of adding its numbers to the main hand
+  const offWeapon = !!off && isOffWeapon(eq.off!), offGear = offWeapon ? null : off;
+  const pow = (w?.pow ?? 0) + (neck?.pow ?? 0) + (offGear?.pow ?? 0) + set.pow + (ranged ? 0 : set.meleePow);
+  const acc = (w?.acc ?? 0) + (neck?.acc ?? 0) + (offGear?.acc ?? 0) + set.acc + (ranged ? set.rangedAcc : 0);
+  // dual wielding: the offhand weapon strikes too, weaker, as long as it matches the main hand (blade with blade, gun with gun)
+  let offhand: { maxHit: number; accuracy: number; active: boolean; range: number } | null = null;
+  if (offWeapon) {
+    const active = !!w && !w.twoHand && !!off!.range === ranged, mult = off!.dagger ? .55 : .4;
+    const opow = (off!.pow ?? 0) + (neck?.pow ?? 0) + set.pow + (ranged ? 0 : set.meleePow);
+    offhand = { active, range: off!.range || 1, maxHit: Math.max(1, Math.floor((1 + Math.floor((L + 8 + opow * 2) / 7)) * mult)), accuracy: (La + 8) * (64 + (off!.acc ?? 0) + set.acc + (ranged ? set.rangedAcc : 0)) };
+  }
   let armour = 0; for (const s of [...ARMOR_SLOTS, 'neck', 'off'] as EquipSlot[]) { const id = eq[s]; if (id && ITEMS[id]) armour += ITEMS[id].def || 0; }
   const eva = Math.min(50, set.eva + (off?.eva ?? 0) + agilityEvasion(agility, agilityOn));
   return {
-    ranged, range: w?.range || 1, spd: w?.spd ?? 4, set,
-    maxHit: 1 + Math.floor((L + 8 + pow * 2) / 7),
+    // dual wielding swings a little slower; two-handers hit a tenth harder (and cleave)
+    ranged, range: w?.range || 1, spd: (w?.spd ?? 4) + (offhand?.active ? 1 : 0), set,
+    maxHit: Math.floor((1 + Math.floor((L + 8 + pow * 2) / 7)) * (w?.twoHand ? 1.1 : 1)),
     accuracy: (La + 8) * (64 + acc),
-    armour, evasion: eva, dr: Math.min(30, set.dr),
+    armour, evasion: eva, dr: Math.min(30, set.dr), offhand,
   };
 }
+/** Weapons that can go in the offhand: any one-handed weapon (dual wielding), and daggers. */
+export function isOffWeapon(id: ItemId) { const it = ITEMS[id]; return !!it && ((it.slot === 'weapon' && !it.twoHand && !!it.pow) || !!it.dagger); }
 export function reqText(id: ItemId) {
   const r = ITEMS[id]?.req; return r ? `Needs ${SKILL_NAME[r[0]]} ${r[1]} to ${r[0] === 'defence' ? 'wear' : 'wield'}` : '';
 }

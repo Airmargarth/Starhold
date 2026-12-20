@@ -49,7 +49,7 @@ export function northAngle() { return Math.atan2(isoY(0, -1) - isoY(0, 0), isoX(
 /** Screen-space boxes of everything clickable drawn last frame, front-most last, so tall sprites can be clicked. */
 export const hitBoxes: { x0: number; y0: number; x1: number; y1: number; tx: number; ty: number; d: number }[] = [];
 
-export interface RPlayer { id: number; name: string; cb?: number; px: number; py: number; face: number; moving: boolean; walk: number; hp: number; max: number; anim: SkillId | null; animAt: number; w: ItemId | null; a: ItemId | null; h: ItemId | null; l: ItemId | null; o?: ItemId | null; swingAt: number; fight: boolean; me: boolean; say?: { text: string; until: number }; look?: number[]; ag?: number; hop?: number; hopAt?: number; mate?: boolean; cleave?: [number, number]; cleaveAt?: number }
+export interface RPlayer { id: number; name: string; cb?: number; px: number; py: number; face: number; moving: boolean; walk: number; hp: number; max: number; anim: SkillId | null; animAt: number; w: ItemId | null; a: ItemId | null; h: ItemId | null; l: ItemId | null; o?: ItemId | null; swingAt: number; fight: boolean; me: boolean; say?: { text: string; until: number }; look?: number[]; ag?: number; hop?: number; hopAt?: number; mate?: boolean; cleave?: [number, number]; cleaveAt?: number; offAt?: number }
 export interface REnemy { id: number; kind: EnemyKind; px: number; py: number; face: number; hp: number; fight: boolean; swingAt: number; hx: number }
 export interface RSplat { x: number; y: number; d: number; t: number; dodge?: boolean }
 export interface RBolt { x0: number; y0: number; x1: number; y1: number; t: number; c: string }
@@ -597,7 +597,7 @@ const auraColor = (p: RPlayer) => p.look ? ACCENT[p.look[2]] ?? '#8ad8ff' : '#8a
 
 interface Tool { c: string; w: number; l: number; a: number }
 /** A pilot seen from the front or back, facing left (-1) or right (1). walk drives the stride; lunge pushes the body toward the target. */
-interface Style { skin: string; head: number; body: number; accent: string; off: ItemId | null; hop: string | null }
+interface Style { skin: string; head: number; body: number; accent: string; off: ItemId | null; hop: string | null; offSwing?: number }
 function drawHuman(cx: number, cy: number, suit: string, visor: string, face: number, walk: number, tool: Tool | null, helm?: string, legs?: string, back = false, moving = false, lunge = 0, sty?: Style) {
   const st = moving ? Math.sin(walk) : 0, bob = moving ? Math.abs(Math.cos(walk)) * 2 : 0;
   cx += face * lunge * 3; cy -= bob;
@@ -640,6 +640,12 @@ function drawHuman(cx: number, cy: number, suit: string, visor: string, face: nu
   if (sty?.off) {
     const it = ITEMS[sty.off], sh = it.icon[0], c = it.icon[1], ox = cx - face * 10, oy = cy - 4;
     const drawOff = () => {
+      if (sh !== 'shield' && sh !== 'targe' && sh !== 'scope') {
+        // an offhand weapon: a blade or a gun in the other hand, swinging just after the main hand
+        const a = sty.offSwing ?? 0;
+        ctx.save(); ctx.translate(ox, oy); ctx.rotate(-face * (sh === 'gun' ? .25 - a * .5 : -.6 + a * 1.6)); ctx.strokeStyle = c; ctx.lineCap = 'round';
+        ctx.lineWidth = sh === 'gun' || sh === 'maul' ? 5 : 3; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-face * (sh === 'gun' ? 10 : sh === 'dagger' ? 9 : 13), -4); ctx.stroke(); ctx.restore(); return;
+      }
       if (sh === 'scope') { ctx.fillStyle = '#2a2833'; ctx.fillRect(ox - 3, oy - 3, 6, 5); ctx.fillStyle = c; ctx.fillRect(ox - 2, oy - 2, 4, 2); return; }
       const r = sh === 'targe' ? 6 : 8;
       ctx.fillStyle = '#1a1420'; ctx.beginPath(); ctx.ellipse(ox, oy + 1, r * .7 + 1, r + 1, 0, 0, 7); ctx.fill();
@@ -667,7 +673,7 @@ function drawPlayer(p: RPlayer, t: number, now: number) {
   if (p.ag) drawAura(cx, cy, p, t);
   const hopType = p.hop !== undefined && p.hop >= 0 ? S.world.objs[p.hop]?.type ?? null : null;
   drawHuman(cx, cy, ar ? ar.icon[1] : SUIT[lk[1]] ?? SUITS[0], ACCENT[lk[2]] ?? '#5fd4c4', face, p.walk, hopType ? null : tool, hm?.icon[1], lg?.icon[1], back, p.moving, w?.range ? 0 : lunge,
-    { skin: SKIN[lk[0]] ?? SKIN[0], head: lk[3], body: lk[4], accent: ACCENT[lk[2]] ?? '#5fd4c4', off: p.o ?? null, hop: hopType });
+    { skin: SKIN[lk[0]] ?? SKIN[0], head: lk[3], body: lk[4], accent: ACCENT[lk[2]] ?? '#5fd4c4', off: p.o ?? null, hop: hopType, offSwing: p.offAt && now >= p.offAt ? Math.max(0, 1 - (now - p.offAt) / 300) : 0 });
   if (p.anim && p.animAt >= 0) {
     const o = S.world.objs[p.animAt]; if (o) { const [tx, ty] = scr(o.x, o.y);
       for (let k = 0; k < 3; k++) { ctx.fillStyle = k % 2 ? '#ffd25a' : '#ff6b4a'; ctx.fillRect(tx - (tx - cx) * .35 + (Math.random() - .5) * 12, ty - (ty - cy) * .35 + (Math.random() - .5) * 12, 2, 2); } }
