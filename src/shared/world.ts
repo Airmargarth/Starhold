@@ -91,6 +91,8 @@ export class World {
   /** Dungeons: where the crew starts, and the tiles of each door (opened as rooms are cleared). */
   start: [number, number] | null = null;
   doors: number[][] = [];
+  /** A fingerprint of everything the server and the page must agree on: if they differ, the page is out of date. */
+  sig() { let h = 2166136261; const mix = (n: number) => { h = Math.imul(h ^ n, 16777619) >>> 0; }; for (const o of this.objs) { for (const c of o.type) mix(c.charCodeAt(0)); mix(o.x); mix(o.y); } mix(this.spawns.length); return h.toString(36); }
   /** Places that were built on top of something else (checked by the tests). */
   clashes: string[] = [];
   private seed = 4242;

@@ -119,7 +119,7 @@ export class Game {
     const p = new Player(nextPlayer++, name, save, ws);
     p.game = this; this.players.set(p.id, p);
     this.ensureJobs(p);
-    this.send(p, { t: 'welcome', id: p.id, name, save: p.save, token, version: VERSION, map: this.mapId });
+    this.send(p, { t: 'welcome', id: p.id, name, save: p.save, token, version: VERSION, map: this.mapId, sig: this.world.sig() });
     this.hub.broadcastAll({ t: 'msg', text: `${name} has landed on ${WORLDS[this.home].name}.`, c: 'g' });
     this.hub.sendOnline();
     for (const t of takeMail(name)) this.msg(p, t, 'y');
@@ -148,7 +148,7 @@ export class Game {
     p.cds = {}; p.tauntUntil = p.aegisUntil = p.phaseUntil = p.hasteUntil = p.shatterUntil = p.armoryUntil = 0;
     [p.x, p.y] = this.world.passable(at[0], at[1]) ? at : this.world.nearestOpen(at[0], at[1]) ?? this.respawnPoint();
     this.players.set(p.id, p);
-    this.send(p, { t: 'world', id: this.mapId, save: p.save }); this.send(p, { t: 'cds', cds: {}, tk: this.tk });
+    this.send(p, { t: 'world', id: this.mapId, save: p.save, sig: this.world.sig() }); this.send(p, { t: 'cds', cds: {}, tk: this.tk });
     if (note) this.msg(p, note, 'y');
     if (this.dtier && this.openDoors.length) this.send(p, { t: 'doors', open: this.openDoors });
   }

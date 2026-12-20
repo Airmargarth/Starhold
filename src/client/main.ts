@@ -26,6 +26,13 @@ const worldCache: Partial<Record<MapId, World>> = { kessra: world };
 /** The world you are really on: for a boss arena, the world outside it. */
 const homeWorld = (): WorldId => isArena(world.id) ? (save?.world ?? 'kessra') : world.id as WorldId;
 /** Switch the map we draw and predict on. Worlds are built once and kept. */
+/** The server's world and this page's world must match exactly, or clicks land on the wrong things: reload to get the new version. */
+function staleCheck(sig?: string) {
+  if (!sig || sig === world.sig()) { sessionStorage.removeItem('reloads'); return false; }
+  const n = Number(sessionStorage.getItem('reloads') || 0);
+  if (n < 3) { sessionStorage.setItem('reloads', String(n + 1)); location.reload(); return true; }
+  msg('This page is out of date and could not update itself. Please refresh (Ctrl+Shift+R).', 'w'); return false;
+}
 function enterWorld(id: MapId) {
   if (world.id === id) return;
   // dungeons open their doors as you go, so each run gets a fresh copy
@@ -119,7 +126,7 @@ function onMessage(m: S2C) {
     case 'welcome':
       if (serverVersion && serverVersion !== m.version) { location.reload(); return; } // a new version was deployed
       serverVersion = m.version; saveToken({ name: m.name, token: m.token }); $('conn').style.display = 'none'; retries = 0;
-      save = m.save; enterWorld(m.map); myId = m.id; myName = m.name; pred = null; players.clear(); enemies.clear(); ui = null; trade = null;
+      save = m.save; enterWorld(m.map); if (staleCheck(m.sig)) return; myId = m.id; myName = m.name; pred = null; players.clear(); enemies.clear(); ui = null; trade = null;
       if (!m.save.look.made) openCreator(true);
       $('login').style.display = 'none';
       try { localStorage.setItem('starhold-name', m.name); } catch { /* private mode */ }
@@ -159,7 +166,7 @@ function onMessage(m: S2C) {
       e.classList.add('on', 'rare'); clearTimeout(lvlTimer); lvlTimer = window.setTimeout(() => e.classList.remove('on', 'rare'), 3400); break;
     }
     case 'kicked': kickedFor = m.reason; break;
-    case 'world': save = m.save; ui = null; trade = null; win.style.display = 'none'; enterWorld(m.id); flash = performance.now(); sfx.level(); renderAll(); break;
+    case 'world': save = m.save; ui = null; trade = null; win.style.display = 'none'; enterWorld(m.id); if (staleCheck(m.sig)) return; flash = performance.now(); sfx.level(); renderAll(); break;
     case 'confirm': showConfirm(m); break;
     case 'dial': { dials.set(m.obj, { glyphs: m.glyphs, ok: m.ok, t0: performance.now() }); sfx.open(); [0, 1, 2, 3, 4, 5, 6].forEach(k => setTimeout(() => sfx.click(), 380 + k * 600)); if (m.ok) setTimeout(() => sfx.rare(), 7 * 600 + 300); break; }
     case 'puzzle': {

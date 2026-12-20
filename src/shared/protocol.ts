@@ -75,7 +75,7 @@ export interface GroupMember { name: string; hp: number; max: number; world: Map
 /** Server → browser. */
 export type S2C =
   | { t: 'authFail'; reason: string; mode?: string }
-  | { t: 'welcome'; id: number; name: string; save: PlayerSave; token: string; version: string; map: MapId }
+  | { t: 'welcome'; id: number; name: string; save: PlayerSave; token: string; version: string; map: MapId; sig?: string }
   | { t: 'self'; save: PlayerSave }
   | { t: 'tick'; tk: number; players: PlayerView[]; enemies: EnemyView[]; dep: number[]; ground: GroundView[]; splats: Splat[]; tele: TeleView[]; ev: EventView | null; tur: { x: number; y: number }[] }
   | { t: 'msg'; text: string; c?: 'g' | 'w' | 'y' | 'r' }
@@ -110,4 +110,4 @@ export type S2C =
   | { t: 'lvl'; skill: SkillId; level: number; note: string }
   | { t: 'online'; names: string[] }
   | { t: 'kicked'; reason: string }
-  | { t: 'world'; id: MapId; save: PlayerSave };
+  | { t: 'world'; id: MapId; save: PlayerSave; sig?: string };
