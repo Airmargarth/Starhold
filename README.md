@@ -45,6 +45,9 @@ Amulets go in the new Amulet slot and add accuracy, power and armour. Sell all l
 
 ## The forge, gems and random events
 
+- **Mesh press.** Medium armour has its own station in every outpost, next to the fibre loom: it draws ingots into metal fibre (Tailoring 15+) and weaves meshweave, alloyweave, verdweave and starweave armour and targes.
+- **Collector Vexa** is a specialty dealer in Haven Outpost, Verdant Landing and Zenith Spire. She sells pre-forged, socketed weapons, top armour, gems and meteorite, all at four times what they are worth.
+
 - **Two-handed guns.** Every metal tier now has a **longrifle** (long range, hard-hitting, slow) and a **flamethrower** (short range, and the flames splash onto everything next to the target). Longrifles need Ranged 3 levels above that tier's normal gun, flamethrowers 5.
 - **Upgrades.** At a fabricator, open the *Upgrade & sockets* tab to upgrade a weapon from your cargo up to **+10**: each level adds 4% damage and 3% accuracy. It costs credits and the weapon's own metal, and from +5 on it also needs meteorite.
 - **Sockets and gems.** Drill up to 3 sockets into a weapon (credits and meteorite) and set gems in them: **Fortune** (luck: better drop, rare-find and event odds), **Fury** (damage), **Focus** (accuracy), **Bulwark** (damage reduction) and **Insight** (combat xp). Gems come in five tiers, from Chipped to Radiant (for example Fortune goes +2/4/6/8/12%). Taking a gem out costs 300 credits.

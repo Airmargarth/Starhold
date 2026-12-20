@@ -123,7 +123,7 @@ const BASE_ITEMS: Record<string, ItemDef> = {
   emerald_amulet: { name: 'Emerald amulet', value: 24000, slot: 'neck', acc: 24, pow: 12, def: 18, req: ['defence', 60], icon: ['amulet', '#4fe08a'], examine: 'Accuracy +24, power +12, armour +18.' },
   prism_amulet: { name: 'Prism amulet', value: 42000, slot: 'neck', acc: 36, pow: 18, def: 28, req: ['defence', 80], icon: ['amulet', '#eaf6ff'], examine: 'Accuracy +36, power +18, armour +28.' },
   precursor_amulet: { name: 'Precursor amulet', value: 120000, slot: 'neck', acc: 50, pow: 26, def: 40, req: ['defence', 92], icon: ['amulet', '#ffe08a'], examine: 'Accuracy +50, power +26, armour +40. One of a kind, probably.' },
-  // metal fibre: ingots drawn into thread on the loom, for medium armour
+  // metal fibre: ingots drawn into thread at the mesh press, for medium armour
   ferrite_fibre: { name: 'Ferrite fibre', value: 40, icon: ['fibre', '#c06a3e'], examine: 'Ferrite drawn into thread. Weaves into medium armour.' },
   iridium_fibre: { name: 'Iridium fibre', value: 120, icon: ['fibre', '#b8a8ff'], examine: 'Violet metal thread. Weaves into medium armour.' },
   viridium_fibre: { name: 'Viridium fibre', value: 600, icon: ['fibre', '#4fe08a'], examine: 'Living green metal thread.' },
@@ -134,8 +134,8 @@ const BASE_ITEMS: Record<string, ItemDef> = {
 };
 
 // ---- Crafting ----
-export type Station = 'fab' | 'refinery' | 'loom' | 'galley';
-export const STATION_SKILL: Record<Station, SkillId> = { fab: 'fab', refinery: 'refine', loom: 'tailor', galley: 'cook' };
+export type Station = 'fab' | 'refinery' | 'loom' | 'mesh' | 'galley';
+export const STATION_SKILL: Record<Station, SkillId> = { fab: 'fab', refinery: 'refine', loom: 'tailor', mesh: 'tailor', galley: 'cook' };
 export interface Recipe { out: ItemId; need: Record<ItemId, number>; lvl: number; xp: number }
 export const CRAFT: Record<Station, Recipe[]> = {
   refinery: [
@@ -160,14 +160,17 @@ export const CRAFT: Record<Station, Recipe[]> = {
     { out: 'prism_amulet', need: { prism_diamond: 1, voidsteel_ingot: 2, ai_core: 1 }, lvl: 85, xp: 5000 },
     { out: 'precursor_amulet', need: { precursor_relic: 1, starcore_ingot: 2, prism_diamond: 1 }, lvl: 95, xp: 9000 },
   ],
-  loom: [
-    { out: 'fiber_spool', need: { silkweed: 2 }, lvl: 1, xp: 14 },
-    { out: 'mesh_liner', need: { fiber_spool: 2, scrap: 1 }, lvl: 12, xp: 38 },
-    { out: 'lumen_thread', need: { lumen_silk: 2 }, lvl: 60, xp: 95 },
+  // the mesh press draws ingots into metal fibre and weaves it into medium armour
+  mesh: [
     { out: 'ferrite_fibre', need: { ferrite_ingot: 1, fiber_spool: 1 }, lvl: 15, xp: 40 },
     { out: 'iridium_fibre', need: { iridium_ingot: 1, fiber_spool: 1 }, lvl: 35, xp: 90 },
     { out: 'viridium_fibre', need: { viridium_ingot: 1, lumen_thread: 1 }, lvl: 62, xp: 200 },
     { out: 'starcore_fibre', need: { starcore_ingot: 1, lumen_thread: 1 }, lvl: 88, xp: 360 },
+  ],
+  loom: [
+    { out: 'fiber_spool', need: { silkweed: 2 }, lvl: 1, xp: 14 },
+    { out: 'mesh_liner', need: { fiber_spool: 2, scrap: 1 }, lvl: 12, xp: 38 },
+    { out: 'lumen_thread', need: { lumen_silk: 2 }, lvl: 60, xp: 95 },
   ],
   galley: [
     { out: 'glowcap_stew', need: { glowcap: 1 }, lvl: 1, xp: 22 },
@@ -195,7 +198,7 @@ const PIECES: Record<ArmorSlot, { share: number; mats: number; off: number; icon
   body: { share: .4, mats: 3, off: 4, icon: 'plate' },
 };
 interface Tier {
-  id: string; name: string; color: string; lvl: number; total: number; mat: ItemId; xpPer: number; station: 'fab' | 'loom'; weight?: 'medium';
+  id: string; name: string; color: string; lvl: number; total: number; mat: ItemId; xpPer: number; station: 'fab' | 'loom' | 'mesh'; weight?: 'medium';
   names: Record<ArmorSlot, string>; ids?: Partial<Record<ArmorSlot, ItemId>>; extra?: Partial<Record<ArmorSlot | 'weapon', Record<ItemId, number>>>;
   weapon?: { id: ItemId; name: string; icon: IconShape; acc: number; pow: number; spd: number; examine: string; extra?: Record<ItemId, number> };
   gun?: { id: ItemId; name: string; acc: number; pow: number; spd: number; range: number; examine: string; extra?: Record<ItemId, number> };
@@ -261,14 +264,14 @@ const TIERS: Tier[] = [
     extra: { body: { lumen_thread: 2, reactor_cell: 2 }, legs: { lumen_thread: 1, reactor_cell: 1 }, head: { lumen_thread: 1 } },
     weapon: { id: 'voidsteel_maul', name: 'Voidsteel maul', icon: 'maul', acc: 96, pow: 62, spd: 5, examine: 'Things it hits are briefly not there.', extra: { reactor_cell: 2, circuit: 4 } },
     gun: { id: 'voidsteel_railgun', name: 'Voidsteel railgun', acc: 98, pow: 55, spd: 5, range: 9, examine: 'The slug arrives before the sound.', extra: { reactor_cell: 2, circuit: 5 } } },
-  // medium armour: metal fibre woven at the loom (Tailoring 15 and up)
-  { id: 'meshweave', name: 'Meshweave', color: '#b08a6a', lvl: 15, total: 58, mat: 'ferrite_fibre', xpPer: 36, station: 'loom', weight: 'medium',
+  // medium armour: metal fibre woven at the mesh press (Tailoring 15 and up)
+  { id: 'meshweave', name: 'Meshweave', color: '#b08a6a', lvl: 15, total: 58, mat: 'ferrite_fibre', xpPer: 36, station: 'mesh', weight: 'medium',
     names: { head: 'Meshweave cowl', body: 'Meshweave jerkin', legs: 'Meshweave chaps', hands: 'Meshweave wraps', feet: 'Meshweave boots' } },
-  { id: 'alloyweave', name: 'Alloyweave', color: '#a898e8', lvl: 35, total: 125, mat: 'iridium_fibre', xpPer: 80, station: 'loom', weight: 'medium',
+  { id: 'alloyweave', name: 'Alloyweave', color: '#a898e8', lvl: 35, total: 125, mat: 'iridium_fibre', xpPer: 80, station: 'mesh', weight: 'medium',
     names: { head: 'Alloyweave cowl', body: 'Alloyweave jerkin', legs: 'Alloyweave chaps', hands: 'Alloyweave wraps', feet: 'Alloyweave boots' }, extra: { body: { mesh_liner: 1 } } },
-  { id: 'verdweave', name: 'Verdweave', color: '#5fd49a', lvl: 62, total: 262, mat: 'viridium_fibre', xpPer: 200, station: 'loom', weight: 'medium',
+  { id: 'verdweave', name: 'Verdweave', color: '#5fd49a', lvl: 62, total: 262, mat: 'viridium_fibre', xpPer: 200, station: 'mesh', weight: 'medium',
     names: { head: 'Verdweave cowl', body: 'Verdweave jerkin', legs: 'Verdweave chaps', hands: 'Verdweave wraps', feet: 'Verdweave boots' }, extra: { body: { mesh_liner: 2 } } },
-  { id: 'starweave', name: 'Starweave', color: '#ffb8e0', lvl: 88, total: 372, mat: 'starcore_fibre', xpPer: 380, station: 'loom', weight: 'medium',
+  { id: 'starweave', name: 'Starweave', color: '#ffb8e0', lvl: 88, total: 372, mat: 'starcore_fibre', xpPer: 380, station: 'mesh', weight: 'medium',
     names: { head: 'Starweave cowl', body: 'Starweave jerkin', legs: 'Starweave chaps', hands: 'Starweave wraps', feet: 'Starweave boots' }, extra: { body: { lumen_thread: 2, reactor_cell: 1 } } },
   { id: 'starcore', name: 'Starcore', color: '#ff9ad8', lvl: 90, total: 400, mat: 'starcore_ingot', xpPer: 400, station: 'fab',
     names: { head: 'Starcore visor', body: 'Starcore shell', legs: 'Starcore legplates', hands: 'Starcore gauntlets', feet: 'Starcore boots' },
@@ -408,9 +411,9 @@ export function gemBonus(eq: Record<string, ItemId | null>) {
 export type ObjType = 'ferrite' | 'cobalt' | 'xenite' | 'titanium' | 'aurium' | 'iridium' | 'emberite' | 'cryonite' | 'viridium' | 'solarite' | 'voidsteel' | 'starcore' | 'wreck' | 'hulk'
   | 'cruiser' | 'ark'
   | 'glowcap' | 'sporepod' | 'silkweed' | 'emberroot' | 'frostberry' | 'lumen' | 'glowfruit' | 'starbloom'
-  | 'locker' | 'fab' | 'refinery' | 'loom' | 'med' | 'galley' | 'pad' | 'stargate' | 'supergate'
+  | 'locker' | 'fab' | 'refinery' | 'loom' | 'mesh' | 'med' | 'galley' | 'pad' | 'stargate' | 'supergate'
   | 'trader' | 'vale' | 'marrow' | 'kade' | 'rho' | 'fen' | 'tal' | 'iska' | 'oro' | 'lyss' | 'quill' | 'nyx'
-  | 'pip' | 'ilun' | 'sareth' | 'oma' | 'board' | 'debris' | 'lair' | 'exit' | 'shrine' | 'ag_log' | 'ag_gap' | 'ag_rope' | 'ag_wall' | 'ag_pipe';
+  | 'vexa' | 'vexa_v' | 'vexa_z' | 'pip' | 'ilun' | 'sareth' | 'oma' | 'board' | 'debris' | 'lair' | 'exit' | 'shrine' | 'ag_log' | 'ag_gap' | 'ag_rope' | 'ag_wall' | 'ag_pipe';
 export type UiKind = 'bank' | 'med' | 'shop' | 'quest' | 'trade' | 'pads' | 'gate' | 'jobs' | Station;
 export interface ObjDef {
   name: string; act: string; examine: string;
@@ -448,6 +451,7 @@ export const OBJ: Record<ObjType, ObjDef> = {
   fab: { name: 'Fabricator', act: 'Use', ui: 'fab', examine: 'Turns ingots into armour and weapons.' },
   refinery: { name: 'Refinery', act: 'Refine-at', ui: 'refinery', examine: 'Melts ore down into clean ingots.' },
   loom: { name: 'Fibre loom', act: 'Weave-at', ui: 'loom', examine: 'Spins silkweed and stitches suits.' },
+  mesh: { name: 'Mesh press', act: 'Weave-at', ui: 'mesh', examine: 'Draws ingots into metal fibre and weaves medium armour.' },
   med: { name: 'Med pod', act: 'Heal', ui: 'med', examine: 'Patches you up, no questions asked.' },
   galley: { name: 'Galley stove', act: 'Cook-at', ui: 'galley', examine: 'Induction burners, scorched by a thousand meals.' },
   pad: { name: 'Transit pad', act: 'Travel', ui: 'pads', examine: 'Step on, pick a destination, hold your breath.' },
@@ -460,6 +464,9 @@ export const OBJ: Record<ObjType, ObjDef> = {
   rho: { name: 'Gunsmith Rho', act: 'Talk-to', ui: 'quest', alt: { act: 'Trade', ui: 'shop' }, npc: '#ff6b4a', examine: 'Sells guns, circuits and power cells.', where: 'in the Scrapyard Bazaar' },
   fen: { name: 'Botanist Fen', act: 'Talk-to', ui: 'quest', alt: { act: 'Trade', ui: 'shop' }, npc: '#7dd87a', examine: 'Sells seeds, fibre and food. Talks to plants.', where: 'in the Scrapyard Bazaar' },
   tal: { name: 'Forgemaster Tal', act: 'Talk-to', ui: 'quest', alt: { act: 'Trade', ui: 'shop' }, npc: '#ff8f3a', examine: 'Runs the Ember Flats camp. Eyebrows long gone.', where: 'at the Ember Flats camp' },
+  vexa: { name: 'Collector Vexa', act: 'Trade', ui: 'shop', npc: '#d8b04a', examine: 'A travelling dealer in fine gear. Her prices are criminal.', where: 'in Haven Outpost' },
+  vexa_v: { name: 'Collector Vexa', act: 'Trade', ui: 'shop', npc: '#d8b04a', examine: 'Vexa again. She gets everywhere, and so do her prices.', where: 'at Verdant Landing on Vesper' },
+  vexa_z: { name: 'Collector Vexa', act: 'Trade', ui: 'shop', npc: '#d8b04a', examine: 'Vexa, with her finest stock. Bring a lot of credits.', where: 'at Zenith Spire' },
   oro: { name: 'Quartermaster Oro', act: 'Talk-to', ui: 'quest', alt: { act: 'Trade', ui: 'shop' }, npc: '#4fe08a', examine: 'Runs Verdant Landing. Smells of jungle.', where: 'at Verdant Landing on Vesper' },
   lyss: { name: 'Scientist Lyss', act: 'Talk-to', ui: 'quest', npc: '#a8fff0', examine: 'Studies the gates. Rarely sleeps.', where: 'at Verdant Landing on Vesper' },
   quill: { name: 'Archivist Quill', act: 'Talk-to', ui: 'quest', alt: { act: 'Trade', ui: 'shop' }, npc: '#ff9ad8', examine: 'Keeps the records of Zenith. Very old.', where: 'at Zenith Spire' },
@@ -518,6 +525,8 @@ export const ENEMY: Record<EnemyKind, EnemyDef> = {
   queen: { name: 'The Hollow Queen', boss: true, leash: 30, tele: { every: 8, warn: 3, r: 2, dmg: [12, 20], pats: ['circle', 'cross'], msg: 'The Hollow Queen swells. Spores are coming!' }, lvl: 45, hp: 650, att: 42, def: 40, max: 14, spd: 5, aggro: 30, resp: 999999, drops: [['credits', 400, 800, 1], ['xenite', 2, 4, 1], ['circuit', 3, 5, 1], ['chitin', 4, 6, 1], ['spore_pie', 2, 3, 1], ['reactor_cell', 1, 1, .5], ['queen_carapace', 1, 1, .25]], examine: 'The fungus remembers what it ate. All of it.' },
 };
 
+/** Collector Vexa's prices: four times what the gear is worth, so it is never worth buying to resell. */
+function specialty(ids: ItemId[]): [ItemId, number][] { return ids.map(id => { if (!isItem(id)) throw new Error(`bad specialty item ${id}`); return [id, Math.round(ITEMS[id].value * 4 / 50) * 50]; }); }
 export interface ShopDef { title: string; greeting: string; stock: [ItemId, number][] }
 export const SHOPS: Partial<Record<ObjType, ShopDef>> = {
   trader: { title: 'Quartermaster Ibo', greeting: 'Credits up front. I buy anything you haul in, at fair-ish prices.', stock: [['ration', 10], ['medgel', 60], ['plasma_cutter', 150], ['fiber_spool', 30], ['ferrite_ingot', 25]] },
@@ -527,6 +536,15 @@ export const SHOPS: Partial<Record<ObjType, ShopDef>> = {
   tal: { title: 'Forgemaster Tal', greeting: 'If it melts, I sell it. If it does not, I sell it for more.', stock: [['titan_ingot', 560], ['mesh_liner', 150], ['medgel', 55], ['roast_emberroot', 90], ['reactor_cell', 1300]] },
   oro: { title: 'Quartermaster Oro', greeting: 'Welcome to Vesper. Everything here wants to eat you, so buy food.', stock: [['viridium_ingot', 1100], ['lumen_thread', 520], ['mesh_liner', 160], ['reactor_cell', 1250], ['glowfruit_salad', 280], ['frostberry_tart', 170]] },
   quill: { title: 'Archivist Quill', greeting: 'The archives trade in knowledge. And, regrettably, credits.', stock: [['voidsteel_ingot', 2600], ['lumen_thread', 540], ['reactor_cell', 1200], ['starbloom_tea', 520], ['brute_roast', 340]] },
+  vexa: { title: 'Collector Vexa', greeting: 'Forged, socketed, ready to fight. Quality costs, darling.', stock: specialty([
+    variantId('cobalt_blade', 3, ['gem_fury_2']), variantId('iridium_smg', 3, ['gem_focus_2']), variantId('titan_maul', 2, ['gem_fury_2', null]), variantId('titan_longrifle', 2, ['gem_focus_2', null]),
+    'alloyweave_body', 'alloyweave_targe', 'gem_luck_2', 'gem_fury_2', 'meteorite']) },
+  vexa_v: { title: 'Collector Vexa', greeting: 'Jungle-tested. Every piece. The price is also jungle-tested.', stock: specialty([
+    variantId('cryonite_greatsword', 4, ['gem_fury_3', null]), variantId('viridium_rifle', 4, ['gem_focus_3', null]), variantId('solarite_flamethrower', 3, ['gem_fury_3']), variantId('viridium_dagger', 3, ['gem_fury_2']),
+    'verdweave_body', 'verdweave_targe', 'solarite_shield', 'gem_luck_3', 'gem_insight_3', 'meteorite']) },
+  vexa_z: { title: 'Collector Vexa', greeting: 'My finest. You will not see the like again. Not at these prices, anyway.', stock: specialty([
+    variantId('voidsteel_maul', 5, ['gem_fury_4', 'gem_focus_3']), variantId('voidsteel_greatsword', 5, ['gem_fury_4', null]), variantId('starcore_longrifle', 4, ['gem_focus_4', null]), variantId('voidsteel_railgun', 5, ['gem_focus_3', 'gem_fury_3']),
+    'starweave_body', 'starcore_shield', 'starcore_body', 'gem_luck_4', 'gem_guard_4', 'meteorite']) },
   iska: { title: 'Ranger Iska', greeting: 'Out here, food is armour. Buy plenty.', stock: [['frostberry_tart', 170], ['roast_emberroot', 85], ['medgel', 55], ['spore_pie', 110]] },
 };
 

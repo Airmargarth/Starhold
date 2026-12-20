@@ -627,10 +627,11 @@ function renderPuzzle() {
 }
 // ---------- windows ----------
 const win = $('win'); let sellConfirm = 0;
-const STATION_TITLE: Record<Station, string> = { fab: 'Fabricator', refinery: 'Refinery', loom: 'Fibre loom', galley: 'Galley stove' };
+const STATION_TITLE: Record<Station, string> = { fab: 'Fabricator', refinery: 'Refinery', loom: 'Fibre loom', mesh: 'Mesh press', galley: 'Galley stove' };
 const STATION_HELP: Record<Station, string> = {
   fab: 'Turns ingots into weapons and armour.', refinery: 'Melts ore into ingots for the fabricator.',
   loom: 'Spins silkweed into thread, liners and suits. Chitin from crawlers and stalkers makes tougher suits.',
+  mesh: 'Draws ingots into metal fibre (Tailoring 15+) and weaves it into medium armour and targes. Medium armour balances armour and evasion.',
   galley: 'Higher Cooking means less burnt food.',
 };
 let onlyCan = false;

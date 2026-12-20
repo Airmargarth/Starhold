@@ -173,7 +173,7 @@ const heavy = combatStats(g.xp, { weapon: 'titan_maul', head: 'titan_head', body
 const light = combatStats(g.xp, { weapon: 'titan_maul', head: 'lumen_head', body: 'lumen_body', legs: 'lumen_legs', hands: 'lumen_hands', feet: 'lumen_feet', neck: null, off: null });
 const medium = combatStats(g.xp, { weapon: 'titan_maul', head: 'alloyweave_head', body: 'alloyweave_body', legs: 'alloyweave_legs', hands: 'alloyweave_hands', feet: 'alloyweave_feet', neck: null, off: 'alloyweave_targe' });
 check(heavy.dr > medium.dr && medium.dr > light.dr && light.evasion > medium.evasion && medium.evasion > heavy.evasion, `armour types: heavy ${heavy.dr}% damage reduction, medium ${medium.dr}% / ${medium.evasion}% evasion, light ${light.evasion}% evasion`);
-check(CRAFT.loom.some(r => r.out === 'ferrite_fibre' && r.lvl === 15) && CRAFT.loom.some(r => r.out === 'meshweave_body' && r.need.ferrite_fibre), 'metal fibre (Tailoring 15) weaves into medium armour');
+check(CRAFT.mesh.some(r => r.out === 'ferrite_fibre' && r.lvl === 15) && CRAFT.mesh.some(r => r.out === 'meshweave_body' && r.need.ferrite_fibre), 'metal fibre (Tailoring 15) is made and woven into medium armour at the mesh press');
 check(!!ITEMS.titan_greatsword.twoHand && ITEMS.titan_greatsword.pow! > ITEMS.titan_maul.pow!, 'greatswords are two-handed and hit harder');
 
 // ---------- two-handed swings ----------

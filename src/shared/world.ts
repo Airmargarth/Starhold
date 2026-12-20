@@ -149,7 +149,7 @@ export class World {
     // Haven Outpost
     for (let y = 24; y <= 36; y++) for (let x = 6; x <= 22; x++) m[y * W + x] = (x === 6 || x === 22 || y === 24 || y === 36) ? WALL : DECK;
     for (const [x, y] of [[22, 29], [22, 30], [22, 31], [13, 36], [14, 36], [14, 24]]) m[y * W + x] = DECK;
-    for (const [t, x, y] of [['locker', 8, 26], ['locker', 8, 28], ['fab', 8, 31], ['med', 8, 34], ['galley', 11, 34], ['marrow', 13, 33], ['refinery', 11, 26], ['loom', 16, 26], ['trader', 19, 26], ['vale', 19, 34]] as [ObjType, number, number][]) this.addObj(t, x, y);
+    for (const [t, x, y] of [['locker', 8, 26], ['locker', 8, 28], ['fab', 8, 31], ['med', 8, 34], ['galley', 11, 34], ['marrow', 13, 33], ['refinery', 11, 26], ['loom', 16, 26], ['mesh', 14, 26], ['trader', 19, 26], ['vexa', 17, 29], ['vale', 19, 34]] as [ObjType, number, number][]) this.addObj(t, x, y);
     this.cluster('ferrite', 32, 28, 9, 5); this.cluster('cobalt', 50, 20, 7, 5); this.cluster('xenite', 68, 10, 5, 4);
     this.cluster('wreck', 30, 48, 7, 6); this.cluster('hulk', 60, 46, 4, 5); this.cluster('ferrite', 24, 12, 3, 3);
     this.spawn('drone', 30, 48, 7, 6); this.spawn('crawler', 60, 46, 6, 6); this.spawn('sentinel', 68, 10, 3, 5);
@@ -234,7 +234,7 @@ export class World {
     // Verdant Landing: a walled hub with the stargate just north of it
     for (let y = 40; y <= 70; y++) for (let x = 4; x <= 34; x++) this.setT(x, y, MOSS);
     this.building(8, 46, 30, 64, [[30, 54], [30, 55], [30, 56], [19, 64], [20, 64], [19, 46], [20, 46]]);
-    for (const [t, x, y] of [['locker', 10, 48], ['locker', 10, 50], ['fab', 10, 54], ['refinery', 10, 58], ['loom', 10, 62], ['galley', 28, 62], ['med', 28, 48], ['oro', 24, 50], ['lyss', 24, 60]] as [ObjType, number, number][]) this.addObj(t, x, y);
+    for (const [t, x, y] of [['locker', 10, 48], ['locker', 10, 50], ['fab', 10, 54], ['refinery', 10, 58], ['loom', 10, 62], ['mesh', 10, 65], ['galley', 28, 62], ['med', 28, 48], ['oro', 24, 50], ['vexa_v', 26, 52], ['lyss', 24, 60]] as [ObjType, number, number][]) this.addObj(t, x, y);
     this.addPad('landing', 19, 58);
     this.carve(19, 38, 3.5, CRATER); this.addGate('stargate', 19, 37);
     // Viridium jungle (east of the landing)
@@ -287,7 +287,7 @@ export class World {
     // Zenith Spire: the hub, with the gate below it
     for (let y = 8; y <= 40; y++) for (let x = 4; x <= 36; x++) this.setT(x, y, GLASS);
     this.building(8, 10, 30, 28, [[30, 18], [30, 19], [30, 20], [19, 28], [20, 28]]);
-    for (const [t, x, y] of [['locker', 10, 12], ['locker', 10, 14], ['fab', 10, 18], ['refinery', 10, 22], ['loom', 10, 26], ['galley', 28, 26], ['med', 28, 12], ['quill', 24, 14], ['nyx', 24, 24]] as [ObjType, number, number][]) this.addObj(t, x, y);
+    for (const [t, x, y] of [['locker', 10, 12], ['locker', 10, 14], ['fab', 10, 18], ['refinery', 10, 22], ['loom', 10, 26], ['mesh', 10, 29], ['galley', 28, 26], ['med', 28, 12], ['quill', 24, 14], ['vexa_z', 26, 16], ['nyx', 24, 24]] as [ObjType, number, number][]) this.addObj(t, x, y);
     this.addPad('spire', 19, 22);
     this.carve(19, 34, 3.5, CRATER); this.addGate('stargate', 19, 35);
     // Voidsteel fields

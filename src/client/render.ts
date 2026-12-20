@@ -401,6 +401,16 @@ function drawObj(o: WorldObj, sx: number, sy: number, t: number) {
     ctx.strokeStyle = '#e8dcb0'; ctx.lineWidth = 1; for (let k = 0; k < 7; k++) { ctx.beginPath(); ctx.moveTo(cx - 10 + k * 3.4, cy - 13); ctx.lineTo(cx - 10 + k * 3.4, cy + 4); ctx.stroke(); }
     const sh = Math.sin(t * 3) * 8; ctx.fillStyle = '#ff6b4a'; ctx.fillRect(cx + sh - 3, cy - 6, 6, 3); return;
   }
+  if (o.type === 'mesh') {
+    // the mesh press: two rollers drawing glowing metal thread onto a frame
+    shadow(cx, cy + 12, 16); ctx.fillStyle = '#3e4450'; ctx.fillRect(cx - 15, cy - 4, 30, 16); ctx.fillStyle = '#545b69'; ctx.fillRect(cx - 15, cy - 4, 30, 4);
+    ctx.fillStyle = '#2a2e36'; ctx.fillRect(cx - 14, cy - 22, 4, 20); ctx.fillRect(cx + 10, cy - 22, 4, 20); ctx.fillRect(cx - 14, cy - 23, 28, 3);
+    const r = t * 4; for (const ry of [-17, -9]) { ctx.fillStyle = '#8a92a3'; ctx.fillRect(cx - 10, ry + cy - 2, 20, 4); ctx.fillStyle = '#5a6070'; for (let k = 0; k < 4; k++) ctx.fillRect(cx - 9 + ((k * 5 + r * 3) % 18), ry + cy - 2, 1.5, 4); }
+    ctx.save(); ctx.shadowColor = '#ffb35a'; ctx.shadowBlur = 8; ctx.strokeStyle = '#ffcf8a'; ctx.lineWidth = 1;
+    for (let k = 0; k < 5; k++) { ctx.beginPath(); ctx.moveTo(cx - 8 + k * 4, cy - 15); ctx.lineTo(cx - 8 + k * 4, cy - 2); ctx.stroke(); } ctx.restore();
+    ctx.fillStyle = '#b08a6a'; ctx.fillRect(cx - 9, cy + 1, 18, 6); ctx.strokeStyle = '#0004'; for (let k = 0; k < 6; k++) { ctx.beginPath(); ctx.moveTo(cx - 9 + k * 3, cy + 1); ctx.lineTo(cx - 6 + k * 3, cy + 7); ctx.stroke(); }
+    return;
+  }
   if (o.type === 'galley') {
     shadow(cx, cy + 12, 16); ctx.fillStyle = '#4a4552'; ctx.fillRect(cx - 16, cy - 14, 32, 26); ctx.fillStyle = '#5e5868'; ctx.fillRect(cx - 16, cy - 14, 32, 6);
     ctx.save(); ctx.shadowColor = '#ff8f3a'; ctx.shadowBlur = 10; for (const ox of [-8, 8]) { const f = 3 + 2 * Math.sin(t * 9 + ox); ctx.fillStyle = '#ff8f3a'; ctx.beginPath(); ctx.ellipse(cx + ox, cy - 13, 5, f, 0, Math.PI, 0); ctx.fill(); } ctx.restore();
@@ -423,6 +433,12 @@ function drawObj(o: WorldObj, sx: number, sy: number, t: number) {
     ctx.fillStyle = '#c8202a'; ctx.beginPath(); ctx.arc(cx - 7, cy - 21, 1.5, 0, 7); ctx.arc(cx + 6, cy - 20, 1.5, 0, 7); ctx.fill(); return;
   }
   if (VEYL.has(o.type)) return drawVeyl(cx, cy, d.npc!, t + o.x);
+  if (o.type.startsWith('vexa')) {
+    // Collector Vexa: a long violet coat and a glowing case of wares
+    shadow(cx + 12, cy + 12, 8); ctx.fillStyle = '#3a2a4a'; ctx.fillRect(cx + 6, cy - 2, 14, 12); ctx.fillStyle = '#d8b04a'; ctx.fillRect(cx + 6, cy - 2, 14, 2); ctx.fillRect(cx + 12, cy + 2, 2, 3);
+    ctx.save(); ctx.shadowColor = '#ffd25a'; ctx.shadowBlur = 10 + 4 * Math.sin(t * 3); ctx.fillStyle = '#ffe08a'; ctx.fillRect(cx + 9, cy - 4, 8, 2); ctx.restore();
+    drawHuman(cx, cy, '#6a3a8a', '#ffd25a', 1, 0, null); return;
+  }
   if (d.npc) drawHuman(cx, cy, d.npc, '#6b4f3a', 1, 0, null);
 }
 const VEYL = new Set(['ilun', 'sareth', 'oma']);
