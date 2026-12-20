@@ -474,7 +474,7 @@ function drawMap() {
     else if (o.type === 'pad') { txt = 'Transit pad'; col = '#5fd4c4'; }
     else if (o.type === 'locker' || o.type === 'fab' || o.type === 'refinery' || o.type === 'loom' || o.type === 'mesh' || o.type === 'galley' || o.type === 'med' || o.type === 'board') { const k = `${o.type}${Math.round(o.x / 12)},${Math.round(o.y / 12)}`; if (seen.has(k)) continue; seen.add(k); txt = d.name; col = '#e8dcb0'; }
     else if (o.type === 'shrine' && o.glyph !== undefined) { txt = save.glyphs.includes(o.glyph) ? '' : `Shrine (Agility ${SHRINE_LVL[o.glyph]})`; col = '#8ad8ff'; if (!txt) continue; }
-    else if (o.type === 'debris' && o.debris !== undefined && !save.debris.includes(o.debris)) { txt = 'Debris pod'; col = '#ffd25a'; }
+    // debris pods are left off the map on purpose: finding them is the fun
     else continue;
     label(o.x, o.y, txt, col, 3);
   }
