@@ -4,7 +4,7 @@ import {
   ACCENT, BODIES, CRAFT, GEMS, PETS, isNote, unnote, BOUNTY_SHOP, CROPS, plotCount, GEM_TIERS, MAX_SOCKETS, MAX_UPGRADE, gemOf, mergeCost, parseItem, socketCost, upgradeCost, isOffWeapon, ENEMY, EQUIP_SLOTS, HEADS, INV_SIZE, ITEMS, SKIN, SUIT, isRanged, reqText, type Style, OBJ, SHOPS, SKILLS, SKILL_NAME, SLOT_NAME, STATION_SKILL, burnChance, combatLevel, combatStats, levelOf, maxLevel, moveSpeed, xpFor,
   type EquipSlot, type ItemId, type Job, type Look, type ObjType, type PlayerSave, type SkillId, type Station, type UiKind,
 } from '../shared/data.ts';
-import { COURSES, SHRINE_LVL, TICK_MS, W, WORLDS, WORLD_ORDER, World, isArena, los, type MapId, type WorldId } from '../shared/world.ts';
+import { COURSES, DUNGEONS, SHRINE_LVL, TICK_MS, W, WORLDS, WORLD_ORDER, World, dungeonOf, isArena, los, type MapId, type WorldId } from '../shared/world.ts';
 import { QUESTS, jobText, questFor, stepHint, stepNeed, stepText, type Step } from '../shared/quests.ts';
 import { ADDRESS, GLYPH_NAMES, GLYPH_WORLD } from '../shared/glyphs.ts';
 import { glyphImg } from './glyph.ts';
@@ -27,10 +27,12 @@ const homeWorld = (): WorldId => isArena(world.id) ? (save?.world ?? 'kessra') :
 /** Switch the map we draw and predict on. Worlds are built once and kept. */
 function enterWorld(id: MapId) {
   if (world.id === id) return;
-  world = worldCache[id] ??= new World(id);
+  // dungeons open their doors as you go, so each run gets a fresh copy
+  world = isArena(id) && dungeonOf(id.slice(6)) ? new World(id) : worldCache[id] ??= new World(id);
   players.clear(); enemies.clear(); ground = []; dep = new Set(); pred = null; teles = []; dials.clear(); puzzle = null; resetMini();
   const e = $('lvl'); e.classList.remove('rare');
-  if (isArena(id)) { const b = ENEMY[id.slice(6) as keyof typeof ENEMY]; e.textContent = b.name; const sm = document.createElement('small'); sm.textContent = 'Boss arena. Watch for red tiles and get off them!'; e.append(sm); }
+  if (isArena(id) && dungeonOf(id.slice(6))) { const t = dungeonOf(id.slice(6))!; e.textContent = DUNGEONS[t].name; const sm = document.createElement('small'); sm.textContent = 'Clear each room to open the next door.'; e.append(sm); }
+  else if (isArena(id)) { const b = ENEMY[id.slice(6) as keyof typeof ENEMY]; e.textContent = b.name; const sm = document.createElement('small'); sm.textContent = 'Boss arena. Watch for red tiles and get off them!'; e.append(sm); }
   else { e.textContent = WORLDS[id].name; const sm = document.createElement('small'); sm.textContent = WORLDS[id].blurb; e.append(sm); }
   e.classList.add('on'); clearTimeout(lvlTimer); lvlTimer = window.setTimeout(() => e.classList.remove('on'), 3500);
   renderQuest();
@@ -174,6 +176,7 @@ function onMessage(m: S2C) {
     }
     case 'friendReq': msg(`${m.from} wants to be friends. Open the Friends tab to accept.`, 'y'); sfx.open(); break;
     case 'inspect': local = { kind: 'inspect', data: m }; if (!ui) drawWin(); break;
+    case 'doors': for (const i of m.open) { world.block[i] = 0; world.decor[i] = 0; } sfx.open(); break;
     case 'market': market = m.listings; marketTax = m.tax; if (ui === 'market') drawWin(); break;
     case 'wboss': { const was = wboss; wboss = m.b; renderBoss(); if (m.b && !was) sfx.rare(); break; }
     case 'hiscores': if (local?.kind === 'hiscores') { local.rows = m.rows; if (!ui) drawWin(); } break;
@@ -220,7 +223,7 @@ function onTick(m: Extract<S2C, { t: 'tick' }>) {
     seenE.add(v.id);
     let e = enemies.get(v.id);
     if (!e) { e = { id: v.id, kind: v.kind, px: v.x, py: v.y, fx: v.x, fy: v.y, tx: v.x, ty: v.y, t0: now, face: v.face, hp: v.hp, fight: v.fight, swingAt: 0, hx: v.id }; enemies.set(v.id, e); }
-    e.fx = e.px; e.fy = e.py; e.tx = v.x; e.ty = v.y; e.t0 = now; e.face = v.face; e.hp = v.hp; e.fight = v.fight;
+    e.fx = e.px; e.fy = e.py; e.tx = v.x; e.ty = v.y; e.t0 = now; e.face = v.face; e.hp = v.hp; e.fight = v.fight; e.mhp = v.mhp;
     if (v.swing) e.swingAt = now;
   }
   for (const [id, e] of [...enemies]) if (!seenE.has(id)) { fx.burst(e.tx, e.ty, e.kind === 'stalker' || e.kind === 'queen' ? '#c89aff' : e.kind === 'crawler' ? '#8f5bb5' : '#9aa0ad', e.kind === 'queen' ? 60 : 16); enemies.delete(id); }
@@ -301,7 +304,7 @@ function frame(now: number) {
   // how dark it is: the time of day, plus extra gloom in the caverns and the Queen's hollow
   const mp = me(), tile = mp ? world.tile(Math.round(mp.px), Math.round(mp.py)) : 0;
   const cavern = world.id === 'kessra' && (tile === FUNGAL || (tile === CRATER && mp && Math.hypot(mp.px - 11, mp.py - 51) < 7)) ? .32 : world.id === 'vesper' && tile === FUNGAL ? .2 : 0;
-  const target = Math.min(.88, (world.id === 'zenith' ? .3 : world.id === 'vesper' ? .14 : .06) + .58 * nightness() + cavern);
+  const target = Math.min(.88, (world.id === 'umbra' ? .52 : world.id === 'zenith' ? .3 : world.id === 'vesper' ? .14 : .06) + .58 * nightness() + cavern);
   dark += (target - dark) * Math.min(1, dt * 1.5);
   setMood(target > .4 ? 1 : 0);
   // scenery comes alive a little: steam from vents, fireflies in the jungle at night, glints off crystal, drifting snow

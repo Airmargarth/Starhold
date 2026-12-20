@@ -13,12 +13,14 @@ export const GLYPH_WORLD: Record<WorldId, number[]> = {
   kessra: [0, 1, 2, 3, 4, 5, 6, 7, 8],
   vesper: [9, 10, 11, 12, 13, 14, 15, 16, 17],
   zenith: [18, 19, 20, 21, 22, 23, 24, 25],
+  umbra: [],
 };
 /** Stargate addresses. Dialling home uses glyphs you learned on the world you came from. */
 export const ADDRESS: Record<WorldId, number[]> = {
   kessra: [0, 4, 7, 2, 8, 1, 5],
   vesper: [3, 6, 1, 8, 0, 5, 2],
   zenith: [12, 9, 16, 11, 14, 17, 10],
+  umbra: [25, 3, 19, 8, 14, 22, 0],
 };
 export const sameAddress = (a: number[], b: number[]) => a.length === b.length && a.every((g, i) => g === b[i]);
 

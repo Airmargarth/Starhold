@@ -12,6 +12,8 @@ export const COLLECTION: { title: string; items: ItemId[] }[] = [
   { title: 'Gems', items: baseIds.filter(id => gemOf(id)) },
   { title: 'Pets', items: Object.keys(PETS) },
   { title: 'World bosses', items: ['behemoth_plate', 'leviathan_fang', 'starwyrm_cannon'] },
+  { title: 'The Derelict', items: ['overseer_core', 'overseer_visor', 'omega_core'] },
+  { title: 'Umbra', items: ['eclipse_crown', 'umbrite_ore', 'aetherium_ore'] },
   { title: 'Events', items: ['space_carrot', 'meteorite'] },
   { title: 'Hydroponics', items: ['seed_moonpetal'] },
 ];
@@ -20,7 +22,7 @@ export const collected = (s: PlayerSave) => [...COLLECTABLE].filter(id => (s.clo
 
 // ---- Achievements ----
 export const totalLevel = (s: PlayerSave) => SKILLS.reduce((a, [k]) => a + levelOf(s.xp[k], k), 0);
-const BOSSES = ['queen', 'warden', 'guardian', 'hydra', 'colossus', 'sovereign'];
+const BOSSES = ['queen', 'warden', 'guardian', 'hydra', 'colossus', 'sovereign', 'empress'];
 const mainQuests = () => Object.keys(QUESTS);
 export interface Achievement { id: string; name: string; desc: string; credits: number; prog: (s: PlayerSave) => [number, number] }
 const A = (id: string, name: string, desc: string, credits: number, prog: Achievement['prog']): Achievement => ({ id, name, desc, credits, prog });
@@ -39,7 +41,12 @@ export const ACHIEVEMENTS: Achievement[] = [
   A('bosses', 'Boss hunter', 'Defeat every boss at least once.', 30000, s => [BOSSES.filter(b => (s.kc[b] ?? 0) > 0).length, BOSSES.length]),
   A('queen25', 'Royal pain', 'Defeat the Hollow Queen 25 times.', 15000, s => [Math.min(25, s.kc.queen ?? 0), 25]),
   A('sov10', 'Regicide', 'Defeat the Zenith Sovereign 10 times.', 50000, s => [Math.min(10, s.kc.sovereign ?? 0), 10]),
-  A('worlds', 'Gate runner', 'Visit all three worlds.', 5000, s => [1 + s.gates.filter(g => g === 'vesper' || g === 'zenith').length, 3]),
+  A('worlds', 'Gate runner', 'Visit Vesper and Zenith.', 5000, s => [1 + s.gates.filter(g => g === 'vesper' || g === 'zenith').length, 3]),
+  A('umbra', 'Into the dark', 'Open the gate to Umbra.', 25000, s => [s.gates.includes('umbra') ? 1 : 0, 1]),
+  A('empress', 'Sunbringer', 'Defeat the Eclipse Empress.', 150000, s => [Math.min(1, s.kc.empress ?? 0), 1]),
+  A('derelict', 'Salvage rights', 'Clear the Derelict.', 5000, s => [Math.min(1, (s.stats.dungeon_normal ?? 0) + (s.stats.dungeon_hard ?? 0) + (s.stats.dungeon_nightmare ?? 0)), 1]),
+  A('derelict_hard', 'Hard reboot', 'Clear the Derelict on hard.', 20000, s => [Math.min(1, s.stats.dungeon_hard ?? 0), 1]),
+  A('derelict_night', 'Nightmare fuel', 'Clear the Derelict on nightmare.', 75000, s => [Math.min(1, s.stats.dungeon_nightmare ?? 0), 1]),
   A('glyphs', 'Glyph scholar', 'Learn all 26 stargate glyphs.', 20000, s => [s.glyphs.length, 26]),
   A('quests', 'Storyteller', 'Complete every quest.', 50000, s => [mainQuests().filter(q => s.quests[q]?.done).length, mainQuests().length]),
   A('bunny', 'Bunny wrangler', 'Catch a space bunny.', 1000, s => [Math.min(1, s.stats.bunnies ?? 0), 1]),

@@ -57,7 +57,7 @@ export interface PlayerView {
   cleave: [number, number] | null; // a two-handed swing this tick, toward this direction
   off2: boolean; // the offhand weapon struck this tick
 }
-export interface EnemyView { id: number; kind: EnemyKind; x: number; y: number; hp: number; face: number; fight: boolean; swing: boolean }
+export interface EnemyView { mhp?: number; id: number; kind: EnemyKind; x: number; y: number; hp: number; face: number; fight: boolean; swing: boolean }
 export interface GroundView { id: number; x: number; y: number; item: ItemId; q: number; mine: boolean }
 export interface Splat { on: 'p' | 'e'; id: number; d: number; dodge?: boolean }
 /** A telegraphed boss attack: these tiles will be hit at tick `at`. */
@@ -98,6 +98,7 @@ export type S2C =
   | { t: 'minigame'; dur: number }
   | { t: 'forged'; text: string }
   | { t: 'xp'; skill: SkillId; amt: number }
+  | { t: 'doors'; open: number[] }
   | { t: 'hiscores'; rows: HiscoreRow[] }
   | { t: 'market'; listings: MarketListing[]; tax: number; now: number }
   | { t: 'wboss'; b: { world: string; kind: EnemyKind; x: number; y: number; hp: number; max: number; until: number } | null }

@@ -43,6 +43,12 @@ Every successful gather has a small chance of a rare find: about 1 in 800, a lit
 
 Amulets go in the new Amulet slot and add accuracy, power and armour. Sell all leaves rare finds in your cargo.
 
+## Endgame: Umbra and the Derelict
+
+- **Umbra** (levels 100–150), a fourth world whose sun was eaten. After beating the Zenith Sovereign, Seer Oma's quest *The Far Gate* powers up the Zenith stargate (only a gate on Zenith can reach Umbra). At Last Light, Keeper Sol has two more main quests, ending with *The Eclipse Empress* (level 150, best with five).
+- New on Umbra: voidlings, nightstalkers, eclipse knights and abyss titans; aetherium and umbrite ore (Mining 92 and 97), voidbloom (Foraging 92, cooks into a 62-health stew) and Builder relics (Salvage 92). Aetherium gear is worn from level 105 and Umbrite from 125, but both are made at Fabrication 92–99.
+- **The Derelict**, a repeatable group dungeon behind hatches next to each outpost: normal on Kessra (combat 60+), hard on Vesper (90+), nightmare on Zenith and Umbra (120+). Clear four rooms to open the doors, then beat the Overseer. Enemies get tougher for bigger groups. Everyone gets their own loot, with a 1 in 10 chance at the tier's unique (Overseer core, Overseer visor, Omega core) and a 1 in 60 pet.
+
 ## Shared world
 
 - **World bosses.** Every two to three hours a world boss crash-lands on one of the worlds, taking turns: the Starborn Behemoth (Kessra), the Void Leviathan (Vesper) and the Starwyrm (Zenith). Everyone online is told, a banner shows its health and time left, and the map (M) marks it. It leaves after 40 minutes. Everyone who did at least 0.5% of its health gets their own credits, a gem, a stack of noted metal, and a small chance at a unique (Behemoth plate, Leviathan fang, Starwyrm cannon). The timer is saved, so deploys don't reset it.
@@ -130,6 +136,7 @@ npx tsx scripts/social-test.ts # with the server running: two bots test friends,
 npx tsx scripts/craft-test.ts  # with the server running: refining, fabricating, equipping, old-save migration
 npx tsx scripts/boss-sim.ts    # offline: crews fight every boss arena, dodging red tiles, with and without Agility
 npx tsx scripts/story-sim.ts   # offline: tutorial, Veyl, Agility, shrines, arena, dialling, groups, friends, gear
+npx tsx scripts/umbra-sim.ts   # offline: Umbra (layout, gate, gear) and bots clearing every Derelict tier
 npx tsx scripts/world-sim.ts   # offline: market board, bounties, hydroponics, world bosses
 npx tsx scripts/qol-sim.ts     # offline: notes, loadouts, pets, collection log, achievements, hiscores, backups
 npx tsx scripts/forge-sim.ts   # offline: new guns, upgrades, sockets, gems, merging, luck, random events

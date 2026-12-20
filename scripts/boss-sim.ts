@@ -18,6 +18,7 @@ const FIGHTS: Crew[] = [
   { boss: 'hydra', n: 4, lvl: 85, ag: 66, gear: 'solarite', weapon: 'solarite_lance', food: 'glowfruit_salad' },
   { boss: 'colossus', n: 4, lvl: 94, ag: 70, gear: 'voidsteel', weapon: 'voidsteel_maul', food: 'starbloom_tea' },
   { boss: 'sovereign', n: 5, lvl: 112, ag: 95, gear: 'starcore', weapon: 'starcore_sword', food: 'starbloom_tea' },
+  { boss: 'empress', n: 5, lvl: 140, ag: 99, gear: 'umbrite', weapon: 'umbrite_reaver', food: 'voidbloom_stew' },
   // world bosses (fought in the open, here in an arena for the numbers)
   { boss: 'behemoth', n: 4, lvl: 72, ag: 55, gear: 'solarite', weapon: 'solarite_lance', food: 'glowfruit_salad' },
   { boss: 'leviathan', n: 4, lvl: 105, ag: 85, gear: 'starcore', weapon: 'starcore_sword', food: 'starbloom_tea' },

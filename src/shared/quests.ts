@@ -256,6 +256,42 @@ export const QUESTS: Record<string, QuestDef> = {
     steps: [{ k: 'boss', enemy: 'sovereign', hint: "Enter the Sovereign's throne room in the far south-east of Zenith." }, { k: 'talk', npc: 'nyx', say: "It's done." }],
     reward: { credits: 100000, xp: [['attack', 100000], ['strength', 100000], ['defence', 100000], ['ranged', 100000], ['hull', 60000]], items: ['sovereign_crown'] },
   },
+  // ================= Umbra =================
+  far_gate: {
+    name: 'The Far Gate', chain: M, world: 'zenith', giver: 'oma', requires: ['sovereign'], rec: 'Combat 100+',
+    intro: "The Sovereign's throne held one more address. Umbra: the world whose sun was eaten. Our last keeper there, Sol, went silent long ago. To reach it, the Zenith gate needs a stronger heart. Ten starcore ingots, ten voidsteel ingots and eight reactor cells.",
+    outro: "The address is yours. Dial Umbra from the Zenith stargate, and find Keeper Sol at Last Light.",
+    summary: 'You powered up the Zenith gate and learned the address of Umbra.',
+    steps: [
+      { k: 'give', npc: 'oma', items: { starcore_ingot: 10, voidsteel_ingot: 10, reactor_cell: 8 }, say: 'The gate will reach Umbra now. Be careful there.' },
+      { k: 'talk', npc: 'oma', say: 'Umbra: Zan, Dov, Tes, Ira, Oss, Wen, Aun. Find Keeper Sol.' },
+    ],
+    reward: { credits: 50000, xp: [['attack', 80000], ['strength', 80000], ['defence', 80000], ['ranged', 80000], ['hull', 50000]], items: [] },
+    unlock: { address: ['umbra'], gate: 'umbra' },
+  },
+  last_light: {
+    name: 'Last Light', chain: M, world: 'umbra', giver: 'sol', requires: ['far_gate'], rec: 'Combat 105+',
+    intro: "You came. After all this time. The voidlings press against our lamps every night. Thin them out, and bring me voidbloom so I can make more light.",
+    outro: 'The lamps burn brighter. Thank you, pilot. Now for the hard part.',
+    summary: 'You pushed back the voidlings around Last Light.',
+    steps: [
+      { k: 'kill', enemy: 'voidling', n: 25, hint: 'Voidlings swarm the hollows east of Last Light.' },
+      { k: 'give', npc: 'sol', items: { voidbloom: 10 }, say: 'Voidbloom oil. It burns blue for days.' },
+    ],
+    reward: { credits: 60000, xp: [['attack', 120000], ['strength', 120000], ['defence', 120000], ['ranged', 120000], ['forage', 60000]], items: [] },
+  },
+  eclipse: {
+    name: 'The Eclipse Empress', chain: M, world: 'umbra', giver: 'sol', requires: ['last_light'], rec: 'Combat 135+, bring a group',
+    intro: "She ate the sun. Her knights guard the citadel, and she sits on her throne in the south-east, waiting. Break her guard, then end her.",
+    outro: "Light. Real light, for the first time in a thousand years. You did it, pilot.",
+    summary: 'You defeated the Eclipse Empress and brought light back to Umbra.',
+    steps: [
+      { k: 'kill', enemy: 'eclipse_knight', n: 15, hint: 'Eclipse knights hold the ruined citadel in the middle of Umbra.' },
+      { k: 'boss', enemy: 'empress', hint: "Enter the Empress's throne in the far south-east of Umbra." },
+      { k: 'talk', npc: 'sol', say: 'Light!' },
+    ],
+    reward: { credits: 250000, xp: [['attack', 250000], ['strength', 250000], ['defence', 250000], ['ranged', 250000], ['hull', 150000]], items: [] },
+  },
   // ================= side quests =================
   crew: {
     name: 'Hungry Crew', chain: S, world: 'kessra', giver: 'marrow', requires: ['first_steps'], rec: 'Cooking 12',
@@ -341,19 +377,21 @@ const NODE_WORLD: Record<string, WorldId> = {
   ferrite: 'kessra', aurium: 'kessra', cobalt: 'kessra', iridium: 'kessra', xenite: 'kessra', titanium: 'kessra', emberite: 'kessra', cryonite: 'kessra',
   wreck: 'kessra', hulk: 'kessra', glowcap: 'kessra', silkweed: 'kessra', sporepod: 'kessra', emberroot: 'kessra', frostberry: 'kessra',
   viridium: 'vesper', solarite: 'vesper', lumen: 'vesper', glowfruit: 'vesper', cruiser: 'vesper', voidsteel: 'zenith', starcore: 'zenith', starbloom: 'zenith', ark: 'zenith',
+  aetherium: 'umbra', umbrite: 'umbra', voidbloom: 'umbra', relic: 'umbra',
 };
 const ENEMY_WORLD: Partial<Record<EnemyKind, WorldId>> = {
   drone: 'kessra', rat: 'kessra', crawler: 'kessra', stalker: 'kessra', sentinel: 'kessra', golem: 'kessra', hound: 'kessra', wraith: 'kessra',
   stinger: 'vesper', brute: 'vesper', shade: 'vesper', seraph: 'zenith', devourer: 'zenith',
+  voidling: 'umbra', nightstalker: 'umbra', eclipse_knight: 'umbra', abyss_titan: 'umbra',
 };
-const BOSS_WORLD: Partial<Record<EnemyKind, WorldId>> = { queen: 'kessra', warden: 'kessra', hydra: 'vesper', sovereign: 'zenith' };
+const BOSS_WORLD: Partial<Record<EnemyKind, WorldId>> = { queen: 'kessra', warden: 'kessra', hydra: 'vesper', sovereign: 'zenith', empress: 'umbra' };
 export const dayKey = (t = Date.now()) => new Date(t).toISOString().slice(0, 10);
 export const weekKey = (t = Date.now()) => 'w' + Math.floor((t / 86400000 + 3) / 7);
 function rng(seed: string) { let h = 2166136261; for (const c of seed) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return () => { h = Math.imul(h ^ (h >>> 15), 2246822507); h = Math.imul(h ^ (h >>> 13), 3266489909); return ((h ^= h >>> 16) >>> 0) / 4294967296; }; }
 const pickOf = <T>(r: () => number, a: T[]) => a[Math.floor(r() * a.length)];
 /** Jobs scaled to the pilot: the best few things they can already do, in the worlds they can reach. */
 export function makeJobs(save: PlayerSave, name: string, key: string, weekly: boolean): Job[] {
-  const r = rng(name.toLowerCase() + key), worlds: WorldId[] = ['kessra', ...save.gates.filter((g): g is WorldId => g === 'vesper' || g === 'zenith')];
+  const r = rng(name.toLowerCase() + key), worlds: WorldId[] = ['kessra', ...save.gates.filter((g): g is WorldId => g === 'vesper' || g === 'zenith' || g === 'umbra')];
   const L = (s: SkillId) => levelOf(save.xp[s] || 0, s), mult = weekly ? 5 : 1, jobs: Job[] = [];
   const nodes = Object.entries(OBJ).filter(([t, d]) => d.skill && d.skill !== 'agility' && NODE_WORLD[t] && worlds.includes(NODE_WORLD[t]) && L(d.skill) >= d.lvl!).sort((a, b) => b[1].lvl! - a[1].lvl!).slice(0, 4);
   if (nodes.length) {

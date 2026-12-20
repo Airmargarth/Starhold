@@ -140,7 +140,7 @@ export function repair(s: Partial<PlayerSave> & { quest?: unknown }): PlayerSave
   for (const k of Object.keys(out.bank)) if (!isItem(k)) delete out.bank[k];
   for (const k of ['friends', 'friendReqs', 'gates', 'raised', 'addresses', 'glyphs', 'debris'] as const) if (!Array.isArray(out[k])) (out as unknown as Record<string, unknown[]>)[k] = [];
   if (!Array.isArray(out.pads)) out.pads = ['outpost'];
-  if (!['kessra', 'vesper', 'zenith'].includes(out.world)) out.world = 'kessra';
+  if (!['kessra', 'vesper', 'zenith', 'umbra'].includes(out.world)) out.world = 'kessra';
   if (!Array.isArray(out.inv)) out.inv = f.inv;
   out.inv = Array.from({ length: INV_SIZE }, (_, i) => isItem(out.inv[i]) ? out.inv[i] : null);
   if (!Array.isArray(out.pos)) out.pos = [...START];

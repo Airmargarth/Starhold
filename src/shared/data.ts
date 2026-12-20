@@ -78,6 +78,16 @@ const BASE_ITEMS: Record<string, ItemDef> = {
   viridium_ingot: { name: 'Viridium ingot', value: 620, icon: ['ingot', '#4fe08a'], examine: 'A bar of refined viridium.' },
   solarite_core: { name: 'Solarite core', value: 880, icon: ['ingot', '#ffd25a'], examine: 'A core of bottled sunlight.' },
   voidsteel_ingot: { name: 'Voidsteel ingot', value: 1350, icon: ['ingot', '#8a7ab8'], examine: 'Heavy. Cold. Almost alive.' },
+  aetherium_ore: { name: 'Aetherium ore', value: 1400, icon: ['ore', '#7ad8ff'], examine: 'It hums at a pitch you feel in your teeth. From Umbra.' },
+  umbrite_ore: { name: 'Umbrite ore', value: 2200, icon: ['ore', '#6a4aa8'], examine: 'Darker than the dark around it.' },
+  aetherium_ingot: { name: 'Aetherium ingot', value: 3200, icon: ['ingot', '#7ad8ff'], examine: 'Light as air, hard as a star.' },
+  umbrite_ingot: { name: 'Umbrite ingot', value: 5000, icon: ['ingot', '#6a4aa8'], examine: 'Swallows the light that touches it.' },
+  voidbloom: { name: 'Voidbloom', value: 260, icon: ['flower', '#b48aff'], examine: 'A flower that blooms in total darkness. Cook it.' },
+  voidbloom_stew: { name: 'Voidbloom stew', value: 600, heal: 62, icon: ['bowl', '#b48aff'], examine: 'Restores 62 health. Tastes like midnight.' },
+  overseer_core: { name: 'Overseer core', value: 40000, slot: 'neck', acc: 16, pow: 14, req: ['attack', 70], icon: ['amulet', '#ff6b4a'], examine: 'The heart of the Rogue Overseer, still warm. Accuracy +16, power +14.' },
+  overseer_visor: { name: 'Overseer visor', value: 120000, slot: 'head', def: 48, acc: 14, req: ['defence', 95], icon: ['helmet', '#ffd25a'], examine: 'Sees everything. Armour +48, accuracy +14.' },
+  omega_core: { name: 'Omega core', value: 350000, slot: 'neck', acc: 32, pow: 28, def: 8, req: ['attack', 130], icon: ['amulet', '#ff4aff'], examine: 'The last mind of the Derelict. Accuracy +32, power +28, armour +8.' },
+  eclipse_crown: { name: 'Eclipse crown', value: 250000, slot: 'head', def: 70, acc: 20, req: ['defence', 140], icon: ['helmet', '#ffd25a'], examine: 'Worn by the Eclipse Empress. Armour +70, accuracy +20.' },
   starcore_ingot: { name: 'Starcore ingot', value: 1900, icon: ['ingot', '#ff9ad8'], examine: 'Forged from the heart of a star.' },
   lumen_thread: { name: 'Lumen thread', value: 280, icon: ['spool', '#a8fff0'], examine: 'Glowing thread for the finest suits.' },
   cryonite_core: { name: 'Cryonite core', value: 470, icon: ['ingot', '#9ee8ff'], examine: 'A frozen core that never thaws.' },
@@ -154,6 +164,8 @@ export const CRAFT: Record<Station, Recipe[]> = {
     { out: 'solarite_core', need: { solarite: 1, circuit: 1 }, lvl: 70, xp: 205 },
     { out: 'voidsteel_ingot', need: { voidsteel: 1, scrap: 2 }, lvl: 80, xp: 260 },
     { out: 'starcore_ingot', need: { starcore: 1, reactor_cell: 1 }, lvl: 90, xp: 330 },
+    { out: 'aetherium_ingot', need: { aetherium_ore: 2 }, lvl: 92, xp: 420 },
+    { out: 'umbrite_ingot', need: { umbrite_ore: 2, reactor_cell: 1 }, lvl: 97, xp: 560 },
   ],
   fab: [
     { out: 'medgel', need: { scrap: 2, circuit: 1 }, lvl: 10, xp: 32 },
@@ -176,6 +188,7 @@ export const CRAFT: Record<Station, Recipe[]> = {
     { out: 'lumen_thread', need: { lumen_silk: 2 }, lvl: 60, xp: 95 },
   ],
   galley: [
+    { out: 'voidbloom_stew', need: { voidbloom: 1 }, lvl: 92, xp: 380 },
     { out: 'glowcap_stew', need: { glowcap: 1 }, lvl: 1, xp: 22 },
     { out: 'crawler_steak', need: { crawler_meat: 1 }, lvl: 12, xp: 48 },
     { out: 'spore_pie', need: { spore_pod: 1, glowcap: 1 }, lvl: 25, xp: 85 },
@@ -201,11 +214,13 @@ const PIECES: Record<ArmorSlot, { share: number; mats: number; off: number; icon
   body: { share: .4, mats: 3, off: 4, icon: 'plate' },
 };
 interface Tier {
-  id: string; name: string; color: string; lvl: number; total: number; mat: ItemId; xpPer: number; station: 'fab' | 'loom' | 'mesh'; weight?: 'medium';
+  id: string; name: string; color: string; lvl: number; total: number; mat: ItemId; xpPer: number; station: 'fab' | 'loom' | 'mesh'; weight?: 'medium'; cl?: number;
   names: Record<ArmorSlot, string>; ids?: Partial<Record<ArmorSlot, ItemId>>; extra?: Partial<Record<ArmorSlot | 'weapon', Record<ItemId, number>>>;
   weapon?: { id: ItemId; name: string; icon: IconShape; acc: number; pow: number; spd: number; examine: string; extra?: Record<ItemId, number> };
   gun?: { id: ItemId; name: string; acc: number; pow: number; spd: number; range: number; examine: string; extra?: Record<ItemId, number> };
 }
+/** The Fabrication level a tier is made at: its equip level, except for the 100+ tiers, which crafting (capped at 99) has to reach sooner. */
+const CL = (t: Tier) => t.cl ?? t.lvl;
 const TIERS: Tier[] = [
   { id: 'fibre', name: 'Fibre', color: '#d8c8a0', lvl: 1, total: 14, mat: 'fiber_spool', xpPer: 12, station: 'loom',
     names: { head: 'Fibre hood', body: 'Fibre vest', legs: 'Fibre trousers', hands: 'Fibre gloves', feet: 'Fibre boots' } },
@@ -276,6 +291,17 @@ const TIERS: Tier[] = [
     names: { head: 'Verdweave cowl', body: 'Verdweave jerkin', legs: 'Verdweave chaps', hands: 'Verdweave wraps', feet: 'Verdweave boots' }, extra: { body: { mesh_liner: 2 } } },
   { id: 'starweave', name: 'Starweave', color: '#ffb8e0', lvl: 88, total: 372, mat: 'starcore_fibre', xpPer: 380, station: 'mesh', weight: 'medium',
     names: { head: 'Starweave cowl', body: 'Starweave jerkin', legs: 'Starweave chaps', hands: 'Starweave wraps', feet: 'Starweave boots' }, extra: { body: { lumen_thread: 2, reactor_cell: 1 } } },
+  // Umbra (levels 100–150): made at Fabrication 92+ but worn from 105 and 125
+  { id: 'aetherium', name: 'Aetherium', color: '#7ad8ff', lvl: 105, cl: 92, total: 450, mat: 'aetherium_ingot', xpPer: 460, station: 'fab',
+    names: { head: 'Aetherium helm', body: 'Aetherium plating', legs: 'Aetherium legplates', hands: 'Aetherium gauntlets', feet: 'Aetherium boots' },
+    extra: { body: { reactor_cell: 3 }, legs: { reactor_cell: 2 }, head: { reactor_cell: 1 } },
+    weapon: { id: 'aetherium_halberd', name: 'Aetherium halberd', icon: 'lance', acc: 120, pow: 78, spd: 4, examine: 'Sings as it swings.', extra: { reactor_cell: 3, circuit: 5 } },
+    gun: { id: 'aetherium_lance', name: 'Aetherium beamcaster', acc: 122, pow: 70, spd: 4, range: 9, examine: 'A beam of pure cold light.', extra: { reactor_cell: 3, circuit: 6 } } },
+  { id: 'umbrite', name: 'Umbrite', color: '#6a4aa8', lvl: 125, cl: 97, total: 520, mat: 'umbrite_ingot', xpPer: 600, station: 'fab',
+    names: { head: 'Umbrite visor', body: 'Umbrite carapace', legs: 'Umbrite legplates', hands: 'Umbrite gauntlets', feet: 'Umbrite boots' },
+    extra: { body: { reactor_cell: 4, lumen_thread: 2 }, legs: { reactor_cell: 3 }, head: { reactor_cell: 2 } },
+    weapon: { id: 'umbrite_reaver', name: 'Umbrite reaver', icon: 'blade', acc: 136, pow: 88, spd: 4, examine: 'Cuts shadows as easily as steel.', extra: { reactor_cell: 4, circuit: 6 } },
+    gun: { id: 'umbrite_annihilator', name: 'Umbrite annihilator', acc: 138, pow: 79, spd: 4, range: 9, examine: 'Fires slivers of nothing.', extra: { reactor_cell: 4, circuit: 7 } } },
   { id: 'starcore', name: 'Starcore', color: '#ff9ad8', lvl: 90, total: 400, mat: 'starcore_ingot', xpPer: 400, station: 'fab',
     names: { head: 'Starcore visor', body: 'Starcore shell', legs: 'Starcore legplates', hands: 'Starcore gauntlets', feet: 'Starcore boots' },
     extra: { body: { lumen_thread: 3, reactor_cell: 3 }, legs: { lumen_thread: 2, reactor_cell: 2 }, head: { lumen_thread: 1, reactor_cell: 1 } },
@@ -290,51 +316,51 @@ for (const t of TIERS) {
   if (t.weapon) {
     const w = t.weapon;
     BASE_ITEMS[w.id] = { name: w.name, value: Math.round(value * 2 * 1.8), slot: 'weapon', acc: w.acc, pow: w.pow, spd: w.spd, req: ['attack', t.lvl], icon: [w.icon, t.color], examine: w.examine };
-    CRAFT[t.station].push({ out: w.id, need: { [t.mat]: 2, ...(w.extra || {}) }, lvl: t.lvl === 1 ? 1 : t.lvl + 1, xp: t.xpPer * 2 });
+    CRAFT[t.station].push({ out: w.id, need: { [t.mat]: 2, ...(w.extra || {}) }, lvl: CL(t) === 1 ? 1 : Math.min(99, CL(t) + 1), xp: t.xpPer * 2 });
     pieces.push(w.id);
     // a two-handed greatsword: much harder hits, slower, and no shield
     const gid = `${t.id}_greatsword`, gname = `${t.name === 'Titanium' ? 'Titanium' : t.name} greatsword`;
     BASE_ITEMS[gid] = { name: gname, value: Math.round(value * 3 * 1.8), slot: 'weapon', twoHand: true, acc: Math.round(w.acc * 1.1), pow: Math.round(w.pow * 1.5), spd: 5, req: ['attack', t.lvl], icon: ['greatsword', t.color], examine: `Two-handed. Slow, but every swing also hits the enemies beside and in front of you. Power +${Math.round(w.pow * 1.5)}.` };
-    CRAFT[t.station].push({ out: gid, need: { [t.mat]: 3, ...(w.extra || {}) }, lvl: t.lvl + 3, xp: t.xpPer * 3 });
+    CRAFT[t.station].push({ out: gid, need: { [t.mat]: 3, ...(w.extra || {}) }, lvl: Math.min(99, CL(t) + 3), xp: t.xpPer * 3 });
     // a dagger for the offhand: strikes alongside your main blade
     const did = `${t.id}_dagger`, dacc = Math.round(w.acc * .8), dpow = Math.round(w.pow * .6);
     BASE_ITEMS[did] = { name: `${t.name} dagger`, value: Math.round(value * 1.8), slot: 'off', dagger: true, acc: dacc, pow: dpow, spd: 4, req: ['attack', t.lvl], icon: ['dagger', t.color], examine: `Offhand weapon. Strikes alongside a one-handed melee weapon. Accuracy +${dacc}, power +${dpow}.` };
-    CRAFT[t.station].push({ out: did, need: { [t.mat]: 1 }, lvl: t.lvl + 1, xp: t.xpPer });
+    CRAFT[t.station].push({ out: did, need: { [t.mat]: 1 }, lvl: Math.min(99, CL(t) + 1), xp: t.xpPer });
     pieces.push(did);
     // a shield for the offhand
     const sid = `${t.id}_shield`, sdef = Math.max(2, Math.round(t.total * .22));
     BASE_ITEMS[sid] = { name: `${t.name} shield`, value: Math.round(value * 2 * 1.6), slot: 'off', def: sdef, weight: 'heavy', req: ['defence', t.lvl], icon: ['shield', t.color], examine: `Offhand. Armour +${sdef}. Can't be used with a two-handed weapon.` };
-    CRAFT[t.station].push({ out: sid, need: { [t.mat]: 2 }, lvl: t.lvl + 2, xp: t.xpPer * 2 });
+    CRAFT[t.station].push({ out: sid, need: { [t.mat]: 2 }, lvl: Math.min(99, CL(t) + 2), xp: t.xpPer * 2 });
     pieces.push(gid, sid);
   }
   if (t.gun) {
     const g = t.gun;
     BASE_ITEMS[g.id] = { name: g.name, value: Math.round(value * 2 * 1.9), slot: 'weapon', acc: g.acc, pow: g.pow, spd: g.spd, range: g.range, req: ['ranged', t.lvl], icon: ['gun', t.color], examine: g.examine };
-    CRAFT[t.station].push({ out: g.id, need: { [t.mat]: 2, ...(g.extra || {}) }, lvl: t.lvl + 2, xp: t.xpPer * 2 });
+    CRAFT[t.station].push({ out: g.id, need: { [t.mat]: 2, ...(g.extra || {}) }, lvl: Math.min(99, CL(t) + 2), xp: t.xpPer * 2 });
     // two-handed guns: a longrifle for range and big hits, a flamethrower that scorches a crowd up close
     const rid = `${t.id}_longrifle`, racc = Math.round(g.acc * 1.2), rpow = Math.round(g.pow * 1.4);
     BASE_ITEMS[rid] = { name: `${t.name} longrifle`, value: Math.round(value * 3 * 1.9), slot: 'weapon', twoHand: true, acc: racc, pow: rpow, spd: 6, range: g.range + 3, req: ['ranged', t.lvl + 3], icon: ['rifle', t.color], examine: `Two-handed. Slow, long range (${g.range + 3} tiles), hits hard. Power +${rpow}.` };
-    CRAFT[t.station].push({ out: rid, need: { [t.mat]: 3, ...(g.extra || {}) }, lvl: t.lvl + 4, xp: t.xpPer * 3 });
+    CRAFT[t.station].push({ out: rid, need: { [t.mat]: 3, ...(g.extra || {}) }, lvl: Math.min(99, CL(t) + 4), xp: t.xpPer * 3 });
     const fid = `${t.id}_flamethrower`, fpow = Math.round(g.pow * 1.15);
     BASE_ITEMS[fid] = { name: `${t.name} flamethrower`, value: Math.round(value * 3 * 1.9), slot: 'weapon', twoHand: true, splash: true, acc: Math.round(g.acc * 1.05), pow: fpow, spd: 4, range: 3, req: ['ranged', t.lvl + 5], icon: ['flamer', t.color], examine: `Two-handed. Short range (3 tiles); the flames also scorch everything next to your target. Power +${fpow}.` };
-    CRAFT[t.station].push({ out: fid, need: { [t.mat]: 3, reactor_cell: t.lvl >= 25 ? 1 : 0, ...(g.extra || {}) }, lvl: t.lvl + 6, xp: t.xpPer * 3 });
+    CRAFT[t.station].push({ out: fid, need: { [t.mat]: 3, reactor_cell: t.lvl >= 25 ? 1 : 0, ...(g.extra || {}) }, lvl: Math.min(99, CL(t) + 6), xp: t.xpPer * 3 });
     pieces.push(rid, fid);
     // an offhand targeting sight for gunners
     const cid = `${t.id}_sight`, cacc = Math.round(g.acc * .3), cdef = Math.max(1, Math.round(t.total * .05));
     BASE_ITEMS[cid] = { name: `${t.name} sight`, value: Math.round(value * 1.9), slot: 'off', acc: cacc, def: cdef, req: ['ranged', t.lvl], icon: ['scope', t.color], examine: `Offhand targeting sight. Ranged accuracy +${cacc}, armour +${cdef}.` };
-    CRAFT[t.station].push({ out: cid, need: { [t.mat]: 1, circuit: 1 }, lvl: t.lvl + 2, xp: t.xpPer });
+    CRAFT[t.station].push({ out: cid, need: { [t.mat]: 1, circuit: 1 }, lvl: Math.min(99, CL(t) + 2), xp: t.xpPer });
     pieces.push(g.id, cid);
   }
   if (weight === 'medium') {
     const tid = `${t.id}_targe`, tdef = Math.max(2, Math.round(t.total * .16));
     BASE_ITEMS[tid] = { name: `${t.name} targe`, value: Math.round(value * 2 * 1.6), slot: 'off', def: tdef, eva: 3, weight: 'medium', req: ['defence', t.lvl], icon: ['targe', t.color], examine: `Offhand. Armour +${tdef}, evasion +3%.` };
-    CRAFT[t.station].push({ out: tid, need: { [t.mat]: 2 }, lvl: t.lvl + 2, xp: t.xpPer * 2 });
+    CRAFT[t.station].push({ out: tid, need: { [t.mat]: 2 }, lvl: Math.min(99, CL(t) + 2), xp: t.xpPer * 2 });
     pieces.push(tid);
   }
   for (const s of ARMOR_SLOTS) {
     const p = PIECES[s], id = t.ids?.[s] ?? `${t.id}_${s}`, def = Math.max(1, Math.round(t.total * p.share));
     BASE_ITEMS[id] = { name: t.names[s], value: Math.round(value * p.mats * 1.6), slot: s, def, weight, req: ['defence', t.lvl], icon: [p.icon, t.color], examine: `${t.name} armour (${weight}). Defence +${def}.` };
-    CRAFT[t.station].push({ out: id, need: { [t.mat]: p.mats, ...(t.extra?.[s] || {}) }, lvl: t.lvl + p.off, xp: t.xpPer * p.mats });
+    CRAFT[t.station].push({ out: id, need: { [t.mat]: p.mats, ...(t.extra?.[s] || {}) }, lvl: Math.min(99, CL(t) + p.off), xp: t.xpPer * p.mats });
     pieces.push(id);
   }
   GEAR_SETS.push({ id: t.id, name: t.name, lvl: t.lvl, color: t.color, pieces });
@@ -369,6 +395,8 @@ export const PETS: Record<string, { name: string; color: string; kind: 'bug' | '
   pet_golem: { name: 'Ore golem', color: '#c06a3e', kind: 'rock', from: 'Mining (1 in 4000 ores)', examine: 'Made of every ore you ever dug up.' },
   pet_sprout: { name: 'Glow sprout', color: '#5fd4c4', kind: 'sprout', from: 'Foraging (1 in 4000)', examine: 'A walking glowcap. It hums.' },
   pet_scrapper: { name: 'Scrapper', color: '#9aa0ad', kind: 'drone', from: 'Salvaging (1 in 4000)', examine: 'Built itself out of your salvage.' },
+  pet_overseer: { name: 'Mini Overseer', color: '#ff6b4a', kind: 'orb', from: 'Clearing the Derelict (1 in 60)', examine: 'A tiny security eye. It watches your back.' },
+  pet_empress: { name: 'Eclipse moth', color: '#ffd25a', kind: 'wisp', from: 'The Eclipse Empress (1 in 40)', examine: 'A little piece of the dark, with a gold rim.' },
   pet_glider: { name: 'Glider', color: '#8ad8ff', kind: 'wisp', from: 'Agility laps (1 in 250)', examine: 'A Veyl glider-moth. It never touches the ground.' },
 };
 for (const [id, pt] of Object.entries(PETS)) BASE_ITEMS[id] = { name: pt.name, value: 0, pet: id, icon: ['pet', pt.color], examine: `${pt.examine} (A pet: summon it to follow you.)` };
@@ -404,7 +432,7 @@ export const BOUNTY_SHOP: { id: string; name: string; cost: number; desc: string
 BASE_ITEMS.behemoth_plate = { name: 'Behemoth plate', value: 60000, slot: 'body', def: 78, weight: 'heavy', req: ['defence', 60], icon: ['plate', '#c06a3e'], examine: 'Cut from the Starborn Behemoth. Armour +78.' };
 BASE_ITEMS.leviathan_fang = { name: 'Leviathan fang', value: 150000, slot: 'off', dagger: true, acc: 80, pow: 52, spd: 4, req: ['attack', 90], icon: ['dagger', '#6ab8ff'], examine: 'A tooth from the Void Leviathan. Offhand: accuracy +80, power +52.' };
 BASE_ITEMS.starwyrm_cannon = { name: 'Starwyrm cannon', value: 400000, slot: 'weapon', twoHand: true, acc: 150, pow: 105, spd: 5, range: 9, req: ['ranged', 120], icon: ['rifle', '#ff9ad8'], examine: 'Grown from a Starwyrm spine. Two-handed. Range 9, accuracy +150, power +105.' };
-export const WORLD_BOSS: Record<'kessra' | 'vesper' | 'zenith', { kind: EnemyKind; unique: ItemId; credits: number; gem: number; mat: ItemId; mats: [number, number] }> = {
+export const WORLD_BOSS: Partial<Record<'kessra' | 'vesper' | 'zenith' | 'umbra', { kind: EnemyKind; unique: ItemId; credits: number; gem: number; mat: ItemId; mats: [number, number] }>> = {
   kessra: { kind: 'behemoth', unique: 'behemoth_plate', credits: 3000, gem: 2, mat: 'titan_ingot', mats: [10, 20] },
   vesper: { kind: 'leviathan', unique: 'leviathan_fang', credits: 8000, gem: 3, mat: 'viridium_ingot', mats: [8, 16] },
   zenith: { kind: 'starwyrm', unique: 'starwyrm_cannon', credits: 20000, gem: 4, mat: 'voidsteel_ingot', mats: [6, 12] },
@@ -478,7 +506,7 @@ export type ObjType = 'ferrite' | 'cobalt' | 'xenite' | 'titanium' | 'aurium' | 
   | 'glowcap' | 'sporepod' | 'silkweed' | 'emberroot' | 'frostberry' | 'lumen' | 'glowfruit' | 'starbloom'
   | 'locker' | 'fab' | 'refinery' | 'loom' | 'mesh' | 'med' | 'galley' | 'pad' | 'stargate' | 'supergate'
   | 'trader' | 'vale' | 'marrow' | 'kade' | 'rho' | 'fen' | 'tal' | 'iska' | 'oro' | 'lyss' | 'quill' | 'nyx'
-  | 'vexa' | 'vexa_v' | 'vexa_z' | 'market' | 'hydro' | 'kol' | 'kol_v' | 'kol_z' | 'pip' | 'ilun' | 'sareth' | 'oma' | 'board' | 'debris' | 'lair' | 'exit' | 'shrine' | 'ag_log' | 'ag_gap' | 'ag_rope' | 'ag_wall' | 'ag_pipe';
+  | 'vexa' | 'vexa_v' | 'vexa_z' | 'market' | 'hydro' | 'kol' | 'kol_v' | 'kol_z' | 'kol_u' | 'sol' | 'brin' | 'aetherium' | 'umbrite' | 'voidbloom' | 'relic' | 'derelict' | 'pip' | 'ilun' | 'sareth' | 'oma' | 'board' | 'debris' | 'lair' | 'exit' | 'shrine' | 'ag_log' | 'ag_gap' | 'ag_rope' | 'ag_wall' | 'ag_pipe';
 export type UiKind = 'market' | 'hydro' | 'bounty' | 'bank' | 'med' | 'shop' | 'quest' | 'trade' | 'pads' | 'gate' | 'jobs' | Station;
 export interface ObjDef {
   name: string; act: string; examine: string;
@@ -533,6 +561,14 @@ export const OBJ: Record<ObjType, ObjDef> = {
   hydro: { name: 'Hydroponics bay', act: 'Tend', ui: 'hydro', examine: 'Your planters. Seeds grow here in real time, even while you are away.' },
   kol: { name: 'Bounty Master Kol', act: 'Talk-to', ui: 'bounty', npc: '#ff6b4a', examine: 'Hands out bounties and pays in points. Has a lot of scars.', where: 'in Haven Outpost' },
   kol_v: { name: 'Bounty Master Kol', act: 'Talk-to', ui: 'bounty', npc: '#ff6b4a', examine: 'Kol travels wherever the bounties are.', where: 'at Verdant Landing on Vesper' },
+  kol_u: { name: 'Bounty Master Kol', act: 'Talk-to', ui: 'bounty', npc: '#ff6b4a', examine: 'Kol, keeping close to the lamps.', where: 'at Last Light on Umbra' },
+  sol: { name: 'Keeper Sol', act: 'Talk-to', ui: 'quest', npc: '#8ad8ff', examine: 'The last Veyl keeper on Umbra. Her light is very faint.', where: 'at Last Light on Umbra' },
+  brin: { name: 'Quartermaster Brin', act: 'Trade', ui: 'shop', npc: '#e0a040', examine: 'Runs the only shop on Umbra. Charges like it.', where: 'at Last Light on Umbra' },
+  aetherium: { name: 'Aetherium rock', act: 'Mine', skill: 'mining', lvl: 92, xp: 340, loot: [['aetherium_ore', 1]], dep: .5, resp: 24, examine: 'Blue light leaks from the cracks.' },
+  umbrite: { name: 'Umbrite rock', act: 'Mine', skill: 'mining', lvl: 97, xp: 430, loot: [['umbrite_ore', 1]], dep: .55, resp: 28, examine: 'A rock that is hard to look at.' },
+  voidbloom: { name: 'Voidbloom', act: 'Forage', skill: 'forage', lvl: 92, xp: 330, loot: [['voidbloom', 1]], dep: .55, resp: 24, examine: 'It opens wider the darker it gets.' },
+  relic: { name: 'Builder relic', act: 'Salvage', skill: 'salvage', lvl: 92, xp: 340, loot: [['circuit', 3], ['reactor_cell', 1], ['aetherium_ore', 1]], dep: .5, resp: 26, examine: 'Machinery older than the Veyl.' },
+  derelict: { name: 'Derelict hatch', act: 'Enter', examine: 'A hatch into a dead ship. Something inside still moves. (A group dungeon.)' },
   kol_z: { name: 'Bounty Master Kol', act: 'Talk-to', ui: 'bounty', npc: '#ff6b4a', examine: 'Even Kol looks nervous up here.', where: 'at Zenith Spire' },
   vexa: { name: 'Collector Vexa', act: 'Trade', ui: 'shop', npc: '#d8b04a', examine: 'A travelling dealer in fine gear. Her prices are criminal.', where: 'in Haven Outpost' },
   vexa_v: { name: 'Collector Vexa', act: 'Trade', ui: 'shop', npc: '#d8b04a', examine: 'Vexa again. She gets everywhere, and so do her prices.', where: 'at Verdant Landing on Vesper' },
@@ -560,7 +596,7 @@ export const OBJ: Record<ObjType, ObjDef> = {
 
 // ---- Enemies ----
 export type EnemyKind = 'drone' | 'rat' | 'crawler' | 'sentinel' | 'stalker' | 'golem' | 'hound' | 'wraith' | 'queen' | 'warden'
-  | 'stinger' | 'brute' | 'shade' | 'hydra' | 'seraph' | 'devourer' | 'sovereign' | 'guardian' | 'colossus' | 'goldbot' | 'behemoth' | 'leviathan' | 'starwyrm';
+  | 'stinger' | 'brute' | 'shade' | 'hydra' | 'seraph' | 'devourer' | 'sovereign' | 'guardian' | 'colossus' | 'goldbot' | 'behemoth' | 'leviathan' | 'starwyrm' | 'voidling' | 'nightstalker' | 'eclipse_knight' | 'abyss_titan' | 'empress' | 'overseer' | 'overseer_mk2' | 'overseer_omega';
 /** circle: around every player. nova: around the boss. ring: everywhere except close to the boss. cross: lines through the boss. */
 export type TelePattern = 'circle' | 'nova' | 'ring' | 'cross';
 export interface EnemyDef {
@@ -592,6 +628,14 @@ export const ENEMY: Record<EnemyKind, EnemyDef> = {
   behemoth: { name: 'The Starborn Behemoth', boss: true, world: true, leash: 40, tele: { every: 7, warn: 3, r: 4, dmg: [20, 32], pats: ['circle', 'ring', 'cross', 'circle'], msg: 'The Behemoth stamps. The ground cracks red!' }, lvl: 75, hp: 7000, att: 66, def: 62, max: 22, spd: 5, aggro: 6, resp: 999999, drops: [], examine: 'It fell out of the sky, and it is not happy about it.' },
   leviathan: { name: 'The Void Leviathan', boss: true, world: true, leash: 40, tele: { every: 7, warn: 3, r: 6, dmg: [30, 44], pats: ['circle', 'nova', 'ring', 'cross'], msg: 'The Leviathan coils. Void rain is coming!' }, lvl: 105, hp: 16000, att: 96, def: 92, max: 32, spd: 5, aggro: 6, resp: 999999, drops: [], examine: 'A serpent of the deep dark, coiled around a broken moon.' },
   starwyrm: { name: 'The Starwyrm', boss: true, world: true, leash: 40, tele: { every: 6, warn: 3, r: 8, dmg: [40, 58], pats: ['nova', 'circle', 'ring', 'cross', 'circle'], msg: 'The Starwyrm draws breath. Starfire incoming!' }, lvl: 135, hp: 30000, att: 125, def: 120, max: 42, spd: 5, aggro: 6, resp: 999999, drops: [], examine: 'An old god of the void, burning with stolen stars.' },
+  voidling: { name: 'Voidling', lvl: 102, hp: 380, att: 96, def: 96, max: 29, spd: 4, aggro: 4, resp: 30, drops: [['credits', 120, 260, 1], ['aetherium_ore', 1, 2, .35], ['voidbloom', 1, 1, .3], ['reactor_cell', 1, 1, .1]], examine: 'A scrap of living darkness with too many eyes.' },
+  nightstalker: { name: 'Nightstalker', lvl: 115, hp: 500, att: 108, def: 106, max: 33, spd: 4, aggro: 5, resp: 32, drops: [['credits', 180, 360, 1], ['aetherium_ore', 1, 3, .45], ['umbrite_ore', 1, 1, .12], ['voidbloom_stew', 1, 1, .15]], examine: 'You only see it when it wants you to.' },
+  eclipse_knight: { name: 'Eclipse knight', lvl: 126, hp: 680, att: 120, def: 124, max: 37, spd: 5, aggro: 4, resp: 36, drops: [['credits', 260, 520, 1], ['umbrite_ore', 1, 2, .35], ['aetherium_ingot', 1, 1, .15], ['reactor_cell', 1, 2, .25]], examine: 'Sworn to the Empress, a thousand years ago and forever.' },
+  abyss_titan: { name: 'Abyss titan', lvl: 140, hp: 950, att: 134, def: 136, max: 42, spd: 6, aggro: 3, resp: 45, drops: [['credits', 400, 800, 1], ['umbrite_ore', 2, 3, .5], ['umbrite_ingot', 1, 1, .12], ['circuit', 3, 6, .4]], examine: 'A mountain that decided to walk.' },
+  empress: { name: 'The Eclipse Empress', boss: true, leash: 30, tele: { every: 6, warn: 3, r: 9, dmg: [48, 66], pats: ['nova', 'circle', 'ring', 'cross', 'circle', 'nova'], msg: 'The Empress raises her hand and the light dies. Move!' }, lvl: 150, hp: 18000, att: 145, def: 142, max: 52, spd: 5, aggro: 30, resp: 999999, drops: [['credits', 8000, 15000, 1], ['umbrite_ingot', 4, 8, 1], ['aetherium_ingot', 5, 10, 1], ['reactor_cell', 4, 8, 1], ['eclipse_crown', 1, 1, .08]], examine: 'She ate the sun of this world. Yours is next.' },
+  overseer: { name: 'The Rogue Overseer', boss: true, leash: 40, tele: { every: 7, warn: 3, r: 4, dmg: [16, 26], pats: ['circle', 'cross', 'ring'], msg: 'The Overseer spins up its arc cannons!' }, lvl: 75, hp: 3200, att: 68, def: 64, max: 22, spd: 5, aggro: 8, resp: 999999, drops: [], examine: 'The derelict ship\'s security AI. It does not like visitors.' },
+  overseer_mk2: { name: 'Overseer Mk II', boss: true, leash: 40, tele: { every: 7, warn: 3, r: 6, dmg: [28, 40], pats: ['circle', 'nova', 'ring', 'cross'], msg: 'Overseer Mk II charges its arc cannons!' }, lvl: 105, hp: 5500, att: 98, def: 96, max: 32, spd: 5, aggro: 8, resp: 999999, drops: [], examine: 'Rebuilt, upgraded, angrier.' },
+  overseer_omega: { name: 'Overseer Omega', boss: true, leash: 40, tele: { every: 6, warn: 3, r: 8, dmg: [42, 58], pats: ['nova', 'circle', 'ring', 'cross', 'circle'], msg: 'Overseer Omega overloads. Everything goes red!' }, lvl: 140, hp: 10000, att: 132, def: 130, max: 46, spd: 5, aggro: 8, resp: 999999, drops: [], examine: 'The last mind of the derelict. It has been waiting for you.' },
   goldbot: { name: 'Treasure drone', lvl: 1, hp: 60, att: 1, def: 5, max: 1, spd: 6, aggro: 0, resp: 999999, drops: [], examine: 'A golden drone stuffed with loot. It really does not want to be caught.' },
   rat: { name: 'Scrap rat', lvl: 4, hp: 9, att: 4, def: 3, max: 2, spd: 4, aggro: 0, resp: 15, drops: [['credits', 8, 20, 1], ['scrap', 1, 1, .4], ['aurium', 1, 1, .25]], examine: 'Chews cables for fun.' },
   hound: { name: 'Magma hound', lvl: 38, hp: 80, att: 34, def: 30, max: 10, spd: 4, aggro: 4, resp: 35, drops: [['credits', 90, 180, 1], ['emberite', 1, 1, .45], ['emberroot', 1, 2, .35], ['chitin', 1, 2, .4], ['reactor_cell', 1, 1, .05]], examine: 'Its breath is literally on fire.' },
@@ -620,6 +664,7 @@ export const SHOPS: Partial<Record<ObjType, ShopDef>> = {
   vexa_z: { title: 'Collector Vexa', greeting: 'My finest. You will not see the like again. Not at these prices, anyway.', stock: specialty([
     variantId('voidsteel_maul', 5, ['gem_fury_4', 'gem_focus_3']), variantId('voidsteel_greatsword', 5, ['gem_fury_4', null]), variantId('starcore_longrifle', 4, ['gem_focus_4', null]), variantId('voidsteel_railgun', 5, ['gem_focus_3', 'gem_fury_3']),
     'starweave_body', 'starcore_shield', 'starcore_body', 'gem_luck_4', 'gem_guard_4']) },
+  brin: { title: 'Quartermaster Brin', greeting: 'Light costs extra out here. Everything costs extra out here.', stock: [['voidbloom_stew', 900], ['starbloom_tea', 560], ['reactor_cell', 1300], ['medgel', 60], ['lumen_thread', 560]] },
   iska: { title: 'Ranger Iska', greeting: 'Out here, food is armour. Buy plenty.', stock: [['frostberry_tart', 170], ['roast_emberroot', 85], ['medgel', 55], ['spore_pie', 110]] },
 };
 
@@ -748,7 +793,7 @@ export interface PlayerSave {
   friends: string[];
   friendReqs: string[];
   pads: string[];
-  world: 'kessra' | 'vesper' | 'zenith';
+  world: 'kessra' | 'vesper' | 'zenith' | 'umbra';
   gates: string[];     // worlds whose route you have opened
   raised: string[];    // gates you have raised: 'kessra' (the ring) and 'vesper' (the Super Stargate)
   addresses: string[]; // stargate addresses you know

@@ -5,13 +5,22 @@ export const W = 150, H = 110, TICK_MS = 600;
 export const VOID = 0, GROUND = 1, DECK = 2, WALL = 3, CRATER = 4, FUNGAL = 5, LAVA = 6, ICE = 7, MOSS = 8, WATER = 9, GLASS = 10, PLASMA = 11;
 export const DIRS: [number, number][] = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
 
-export type WorldId = 'kessra' | 'vesper' | 'zenith';
+export type WorldId = 'kessra' | 'vesper' | 'zenith' | 'umbra';
 export const WORLDS: Record<WorldId, { name: string; blurb: string; levels: string }> = {
   kessra: { name: 'Kessra', blurb: 'The dusty moon where every pilot starts.', levels: 'levels 1–60' },
   vesper: { name: 'Vesper', blurb: 'A glowing jungle moon, thick with life and danger.', levels: 'levels 60–80' },
   zenith: { name: 'Zenith', blurb: 'A shattered crystal world at the edge of known space.', levels: 'levels 80–99' },
+  umbra: { name: 'Umbra', blurb: 'A world whose sun was eaten. Only the brave and the well-armed come here.', levels: 'levels 100–150' },
 };
-export const WORLD_ORDER: WorldId[] = ['kessra', 'vesper', 'zenith'];
+export const WORLD_ORDER: WorldId[] = ['kessra', 'vesper', 'zenith', 'umbra'];
+/** Group dungeons: the Derelict, at three difficulties. They run in arenas named after their final boss. */
+export type DungeonTier = 'normal' | 'hard' | 'nightmare';
+export const DUNGEONS: Record<DungeonTier, { name: string; boss: EnemyKind; rec: string; rooms: [EnemyKind, number][][] }> = {
+  normal: { name: 'The Derelict', boss: 'overseer', rec: 'combat 60+', rooms: [[['sentinel', 4]], [['golem', 3], ['hound', 2]], [['wraith', 4]], [['hound', 3], ['golem', 2]]] },
+  hard: { name: 'The Derelict (hard)', boss: 'overseer_mk2', rec: 'combat 90+', rooms: [[['stinger', 4]], [['brute', 3], ['shade', 2]], [['seraph', 4]], [['devourer', 3], ['shade', 2]]] },
+  nightmare: { name: 'The Derelict (nightmare)', boss: 'overseer_omega', rec: 'combat 120+', rooms: [[['voidling', 5]], [['nightstalker', 4]], [['eclipse_knight', 3], ['voidling', 2]], [['abyss_titan', 2], ['eclipse_knight', 1]]] },
+};
+export const dungeonOf = (boss: string) => (Object.keys(DUNGEONS) as DungeonTier[]).find(t => DUNGEONS[t].boss === boss) ?? null;
 /** Boss fights happen in their own small maps, one per group: 'arena_queen', 'arena_sovereign' and so on. */
 export type ArenaId = `arena_${EnemyKind}`;
 export type MapId = WorldId | ArenaId;
@@ -41,9 +50,9 @@ function vnoise(x: number, y: number) {
 const fbm = (x: number, y: number) => vnoise(x, y) * .6 + vnoise(x * 2.1 + 7, y * 2.1 + 3) * .3 + vnoise(x * 4.3 + 1, y * 4.3 + 9) * .1;
 
 /** Scenery: purely decoration, but the solid kinds block walking like a rock would. Index 0 means nothing. */
-export const DECOR = ['', 'pebbles', 'boulder', 'bones', 'debris', 'beacon', 'shrooms', 'bigshroom', 'basalt', 'vent', 'spire', 'drift', 'fern', 'tree', 'bloom', 'reeds', 'shard', 'prism'] as const;
+export const DECOR = ['', 'pebbles', 'boulder', 'bones', 'debris', 'beacon', 'shrooms', 'bigshroom', 'basalt', 'vent', 'spire', 'drift', 'fern', 'tree', 'bloom', 'reeds', 'shard', 'prism', 'gate'] as const;
 export type DecorKind = typeof DECOR[number];
-const SOLID = new Set<DecorKind>(['boulder', 'beacon', 'bigshroom', 'basalt', 'spire', 'tree', 'shard']);
+const SOLID = new Set<DecorKind>(['boulder', 'beacon', 'bigshroom', 'basalt', 'spire', 'tree', 'shard', 'gate']);
 const DK = (k: DecorKind) => DECOR.indexOf(k);
 
 export interface WorldObj {
@@ -52,14 +61,15 @@ export interface WorldObj {
   glyph?: number; plates?: [number, number][];       // glyph shrines
   course?: string; idx?: number; to?: [number, number]; from?: [number, number]; // agility obstacles
   debris?: number;                                   // space debris
+  tier?: DungeonTier;                                // dungeon hatches
 }
-export interface EnemySpawn { id: number; kind: EnemyKind; x: number; y: number }
-export type PadId = 'outpost' | 'bazaar' | 'ember' | 'frost' | 'landing' | 'grove' | 'spire' | 'rim';
+export interface EnemySpawn { id: number; kind: EnemyKind; x: number; y: number; room?: number }
+export type PadId = 'outpost' | 'bazaar' | 'ember' | 'frost' | 'landing' | 'grove' | 'spire' | 'rim' | 'lastlight' | 'abyss';
 export const PAD_NAMES: Record<PadId, string> = {
   outpost: 'Haven Outpost', bazaar: 'Scrapyard Bazaar', ember: 'Ember Flats camp', frost: 'Frost Rift camp',
-  landing: 'Verdant Landing', grove: 'Lumen Grove camp', spire: 'Zenith Spire', rim: 'Starcore Rim camp',
+  landing: 'Verdant Landing', grove: 'Lumen Grove camp', spire: 'Zenith Spire', rim: 'Starcore Rim camp', lastlight: 'Last Light', abyss: 'Abyss camp',
 };
-export const PAD_WORLD: Record<PadId, WorldId> = { outpost: 'kessra', bazaar: 'kessra', ember: 'kessra', frost: 'kessra', landing: 'vesper', grove: 'vesper', spire: 'zenith', rim: 'zenith' };
+export const PAD_WORLD: Record<PadId, WorldId> = { outpost: 'kessra', bazaar: 'kessra', ember: 'kessra', frost: 'kessra', landing: 'vesper', grove: 'vesper', spire: 'zenith', rim: 'zenith', lastlight: 'umbra', abyss: 'umbra' };
 
 export class World {
   map = new Uint8Array(W * H);
@@ -78,16 +88,20 @@ export class World {
   plateAt = new Int16Array(W * H).fill(-1);
   /** Each course's obstacles, in order. */
   courses: Record<string, WorldObj[]> = {};
+  /** Dungeons: where the crew starts, and the tiles of each door (opened as rooms are cleared). */
+  start: [number, number] | null = null;
+  doors: number[][] = [];
   /** Places that were built on top of something else (checked by the tests). */
   clashes: string[] = [];
   private seed = 4242;
 
   constructor(public id: MapId = 'kessra') {
-    if (isArena(id)) { this.arena(id.slice(6) as EnemyKind); return; }
+    if (isArena(id)) { const b = id.slice(6) as EnemyKind, t = dungeonOf(b); if (t) this.dungeon(t); else this.arena(b); return; }
     if (id === 'vesper') { this.seed = 9137; this.vesper(); }
     else if (id === 'zenith') { this.seed = 31337; this.zenith(); }
+    else if (id === 'umbra') { this.seed = 77777; this.umbra(); }
     else this.kessra();
-    this.decorate(id === 'kessra' ? 11 : id === 'vesper' ? 23 : 37);
+    this.decorate(id === 'kessra' ? 11 : id === 'vesper' ? 23 : id === 'zenith' ? 37 : 49);
   }
   /** A boss arena: a round floor with the way out at the south edge. */
   private arena(boss: EnemyKind) {
@@ -99,6 +113,34 @@ export class World {
     if (edge) for (let y = cy - 14; y <= cy + 14; y++) for (let x = cx - 14; x <= cx + 14; x++) { const d = Math.hypot(x - cx, y - cy); if (d > ARENA_R + .5 && d < ARENA_R + 3) this.map[y * W + x] = edge === ICE ? WALL : edge; }
     this.addObj('exit', cx, cy + ARENA_R);
     this.spawns.push({ id: 0, kind: boss, x: cx, y: cy - 3 });
+  }
+
+  /** The Derelict: a start room, four rooms of enemies and the Overseer's core, joined by doors that open as each room is cleared. */
+  private dungeon(tier: DungeonTier) {
+    const D = DUNGEONS[tier], cy = 55;
+    for (let i = 0; i < W * H; i++) this.shade[i] = hash(i % W * 3 + 1, ((i / W) | 0) * 5 + 2);
+    const room = (x0: number, x1: number, y0: number, y1: number) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) this.map[y * W + x] = (x === x0 || x === x1 || y === y0 || y === y1) ? WALL : DECK; };
+    const xs: [number, number][] = [[6, 18], [26, 42], [50, 66], [74, 90], [98, 114]];
+    xs.forEach(([a, b]) => room(a, b, cy - 6, cy + 6));
+    for (let y = cy - 12; y <= cy + 12; y++) for (let x = 118; x <= 144; x++) { const d = Math.hypot(x - 131, y - cy); this.map[y * W + x] = d <= 11 ? DECK : d <= 12.2 ? WALL : this.map[y * W + x]; }
+    // corridors, each with a door of three tiles across its middle
+    const ends = [...xs.map(r => r[1]), 0]; const starts = [...xs.slice(1).map(r => r[0]), 119];
+    for (let k = 0; k < 5; k++) {
+      const a = ends[k], b = starts[k], door: number[] = [];
+      for (let x = a; x <= b; x++) for (let y = cy - 2; y <= cy + 2; y++) this.map[y * W + x] = (y === cy - 2 || y === cy + 2) && x > a && x < b ? WALL : DECK;
+      const mx = Math.round((a + b) / 2);
+      if (k > 0) for (let y = cy - 1; y <= cy + 1; y++) { const i = y * W + mx; this.block[i] = 1; this.decor[i] = DK('gate'); door.push(i); }
+      this.doors.push(door);
+    }
+    this.start = [12, cy + 3]; this.addObj('exit', 12, cy + 5);
+    D.rooms.forEach((list, r) => { const [a, b] = xs[r + 1]; for (const [kind, n] of list) this.spawnIn(kind, (a + b) / 2, cy, n, 5, r + 1); });
+    this.spawns.push({ id: this.spawns.length, kind: D.boss, x: 133, y: cy, room: 5 });
+  }
+  private spawnIn(kind: EnemyKind, cx: number, cy: number, n: number, r: number, room: number) {
+    for (let k = 0, tries = 0; k < n && tries < 400; tries++) {
+      const x = Math.round(cx + (this.rnd() * 2 - 1) * r), y = Math.round(cy + (this.rnd() * 2 - 1) * (r - 1));
+      if (this.passable(x, y) && !this.spawns.some(s => s.x === x && s.y === y)) { this.spawns.push({ id: this.spawns.length, kind, x, y, room }); k++; }
+    }
   }
 
   private rnd() { this.seed = (Math.imul(this.seed, 1664525) + 1013904223) >>> 0; return this.seed / 4294967296; }
@@ -213,6 +255,7 @@ export class World {
     this.cluster('emberroot', 112, 33, 2, 3); this.cluster('frostberry', 96, 90, 2, 3); this.cluster('wreck', 52, 30, 2, 3);
     // ---- the Veyl, Agility and the glyphs ----
     this.addObj('pip', 14, 28); this.addObj('board', 19, 30);
+    this.placeNear('derelict', 27, 34).tier = 'normal';
     // Lantern Hollow: the Veyl camp, and the Lantern Run course beside it
     this.clear(38, 60, 5, 'Lantern Hollow'); this.carve(38, 60, 5, MOSS); this.addObj('ilun', 37, 59);
     this.course('k_run', 48, 60, ['ag_log', 'ag_gap', 'ag_wall', 'ag_rope', 'ag_pipe'], GROUND);
@@ -274,6 +317,7 @@ export class World {
     this.cluster('viridium', 75, 28, 2, 3); this.cluster('lumen', 70, 90, 2, 3); this.cluster('glowfruit', 40, 52, 2, 3);
     // ---- the Veyl and the glyphs ----
     this.addObj('sareth', 16, 52); this.addObj('board', 24, 55);
+    this.placeNear('derelict', 36, 58).tier = 'hard';
     this.course('v_canopy', 38, 74, ['ag_rope', 'ag_log', 'ag_gap', 'ag_rope', 'ag_wall', 'ag_log'], MOSS, WATER);
     this.corridor([[20, 66], [32, 76]], MOSS);
     for (const [g, x, y] of [[9, 40, 30], [10, 70, 10], [11, 110, 10], [12, 140, 30], [13, 130, 100], [14, 60, 102], [15, 8, 80], [16, 86, 40], [17, 140, 80]] as [number, number, number][]) this.shrine(g, x, y, MOSS);
@@ -318,11 +362,48 @@ export class World {
     this.cluster('starbloom', 36, 46, 2, 3); this.cluster('voidsteel', 80, 50, 2, 3);
     // ---- the Veyl and the glyphs ----
     this.addObj('oma', 16, 16); this.addObj('board', 24, 19);
+    this.placeNear('derelict', 36, 24).tier = 'nightmare';
     this.course('z_prism', 42, 7, ['ag_gap', 'ag_rope', 'ag_gap', 'ag_wall', 'ag_rope', 'ag_gap'], GLASS);
     this.corridor([[30, 19], [38, 12]], GLASS);
     for (const [g, x, y] of [[18, 50, 56], [19, 90, 40], [20, 12, 62], [21, 140, 12], [22, 20, 100], [23, 80, 101], [24, 140, 62], [25, 60, 76]] as [number, number, number][]) this.shrine(g, x, y, GLASS);
     this.corridor([[36, 46], [50, 56]], GLASS); this.corridor([[84, 56], [90, 40]], GLASS); this.corridor([[30, 56], [12, 62]], GLASS); this.corridor([[138, 40], [140, 12]], GLASS);
     this.corridor([[56, 84], [20, 100]], GLASS); this.corridor([[70, 92], [80, 101]], GLASS); this.corridor([[124, 88], [140, 62]], GLASS); this.corridor([[56, 84], [60, 76]], GLASS);
+  }
+
+  // ======================================================================== Umbra (levels 100–150)
+  private umbra() {
+    this.base(.33, .7, VOID, CRATER, FUNGAL, 1300);
+    // Last Light: the only lamp left on this world
+    for (let y = 40; y <= 70; y++) for (let x = 4; x <= 34; x++) this.setT(x, y, CRATER);
+    this.building(8, 46, 30, 64, [[30, 54], [30, 55], [30, 56], [19, 64], [20, 64], [19, 46], [20, 46]]);
+    for (const [t, x, y] of [['locker', 10, 48], ['locker', 10, 50], ['fab', 10, 54], ['refinery', 10, 58], ['loom', 10, 62], ['galley', 28, 62], ['med', 28, 48], ['brin', 24, 50], ['market', 16, 50], ['hydro', 16, 57], ['kol_u', 21, 53], ['sol', 16, 53], ['board', 25, 56]] as [ObjType, number, number][]) this.addObj(t, x, y);
+    this.addPad('lastlight', 21, 60);
+    this.carve(19, 38, 3.5, CRATER); this.addGate('stargate', 19, 37);
+    this.placeNear('derelict', 36, 60).tier = 'nightmare';
+    // the Voidling Hollows (east of Last Light)
+    this.corridor([[30, 55], [44, 48], [56, 40]]); this.carve(58, 40, 8, FUNGAL);
+    this.cluster('aetherium', 58, 40, 7, 6); this.cluster('voidbloom', 62, 48, 4, 4); this.spawn('voidling', 58, 41, 7, 7);
+    // the Gloomwood (south)
+    this.corridor([[20, 64], [30, 80], [46, 86]]); this.carve(56, 86, 8, FUNGAL);
+    this.cluster('voidbloom', 57, 86, 5, 6); this.cluster('relic', 50, 90, 3, 4); this.spawn('nightstalker', 57, 87, 6, 6);
+    // the Eclipse Citadel, in ruins
+    this.corridor([[64, 48], [80, 62]]); this.carve(80, 62, 8); this.ruin(73, 55, 87, 69);
+    this.cluster('umbrite', 80, 62, 4, 4); this.spawn('eclipse_knight', 80, 62, 5, 5);
+    // the Umbrite Deeps (north-east)
+    this.corridor([[58, 34], [78, 26], [96, 28]]); this.carve(98, 28, 8, CRATER);
+    this.cluster('umbrite', 98, 28, 7, 6); this.cluster('aetherium', 95, 31, 3, 5); this.spawn('nightstalker', 98, 29, 3, 6); this.spawn('eclipse_knight', 99, 27, 3, 6);
+    // the Abyss: titans walk among plasma lakes (far east), with a small camp on the road
+    this.corridor([[104, 30], [124, 40], [134, 54]]); this.carve(134, 58, 9); this.pools(134, 58, 9, PLASMA, .14, 53);
+    for (let y = 43; y <= 48; y++) for (let x = 117; x <= 123; x++) this.map[y * W + x] = DECK;
+    this.addPad('abyss', 120, 46);
+    this.cluster('umbrite', 134, 58, 5, 6); this.spawn('abyss_titan', 134, 58, 5, 7);
+    // the Empress's eclipse throne (south-east)
+    this.corridor([[80, 62], [90, 84], [108, 80]]); this.corridor([[134, 66], [116, 78]]);
+    this.carve(114, 82, 8, CRATER); this.pools(114, 82, 8, PLASMA, .12, 61); this.lair('empress', 114, 82);
+    // the Relic Field (north)
+    this.corridor([[19, 34], [30, 24], [42, 18]]); this.carve(42, 18, 6, CRATER);
+    this.cluster('relic', 42, 18, 5, 5); this.cluster('voidbloom', 46, 20, 2, 4); this.spawn('voidling', 42, 18, 3, 5);
+    this.cluster('aetherium', 70, 90, 2, 3); this.cluster('relic', 90, 46, 2, 3);
   }
 
   /** Note anything already inside a circle we are about to build on. */

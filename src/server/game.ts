@@ -5,14 +5,14 @@ import {
   BOUNTY_SHOP, CROPS, WORLD_BOSS, plotCount, CRAFT, ENEMY, EQUIP_SLOTS, GEMS, PETS, isNote, unnote, SKILLS, INV_SIZE, ITEMS, MAX_SOCKETS, MAX_UPGRADE, gemOf, isOffWeapon, mergeCost, parseItem, socketCost, upgradeCost, variantId, OBJ, SHOPS, SKILL_NAME, STATION_SKILL, START, burnChance, cleanLook, combatLevel, combatStats, enemyXpMul, isItem, levelOf, maxLevel, moveSpeed, rollRare,
   type EnemyKind, type EquipSlot, type ItemId, type Job, type ObjType, type PlayerSave, type QuestState, type SkillId, type Station, type UiKind,
 } from '../shared/data.ts';
-import { H, TICK_MS, ARENA_CENTER, COURSES, DIRS, PAD_NAMES, SHRINE_LVL, W, WORLDS, WORLD_ORDER, World, cheb, isArena, los, type MapId, type PadId, type WorldId, type WorldObj } from '../shared/world.ts';
+import { DUNGEONS, dungeonOf, type DungeonTier, H, TICK_MS, ARENA_CENTER, COURSES, DIRS, PAD_NAMES, SHRINE_LVL, W, WORLDS, WORLD_ORDER, World, cheb, isArena, los, type MapId, type PadId, type WorldId, type WorldObj } from '../shared/world.ts';
 import { QUESTS, dayKey, jobText, lastDoneFor, makeJobs, questFor, stepNeed, stepText, weekKey, type Step } from '../shared/quests.ts';
 import { ADDRESS, GLYPH_NAMES, GLYPH_WORLD, sameAddress } from '../shared/glyphs.ts';
 import type { C2S, EventView, EnemyView, GroundView, PlayerView, S2C, Splat, TeleView, TradeView } from '../shared/protocol.ts';
 import { accountName, allSaves, mail, meta, store, takeMail, touchMeta, updateOffline, type Listing } from './store.ts';
 import { ACHIEVEMENTS, COLLECTABLE, totalLevel } from '../shared/extras.ts';
 
-interface Enemy { owner?: number; until?: number; id: number; kind: EnemyKind; x: number; y: number; hx: number; hy: number; hp: number; cd: number; dead: boolean; resp: number; target: number | null; face: number; swing: boolean; dmg: Map<number, number>; teleAt: number; pat: number }
+interface Enemy { mhp?: number; owner?: number; until?: number; id: number; kind: EnemyKind; x: number; y: number; hx: number; hy: number; hp: number; cd: number; dead: boolean; resp: number; target: number | null; face: number; swing: boolean; dmg: Map<number, number>; teleAt: number; pat: number }
 interface Ground { id: number; x: number; y: number; item: ItemId; q: number; exp: number; owner: number | null; publicAt: number }
 interface Tele { id: number; tiles: Set<number>; from: number; at: number; dmg: [number, number] }
 type Action =
@@ -95,6 +95,7 @@ export class Game {
 
   constructor(public mapId: MapId = 'kessra', hub?: Hub, public arena: Arena | null = null) {
     this.world = new World(mapId);
+    this.dtier = isArena(mapId) ? dungeonOf(mapId.slice(6)) : null;
     // on its own (as in some tests) a Game is its own little universe
     this.hub = hub ?? {
       all: () => this.players.values(), broadcastAll: m => this.broadcast(m), sendOnline: () => this.broadcast({ t: 'online', names: [...this.players.values()].map(p => p.name) }),
@@ -141,6 +142,49 @@ export class Game {
     this.players.set(p.id, p);
     this.send(p, { t: 'world', id: this.mapId, save: p.save });
     if (note) this.msg(p, note, 'y');
+    if (this.dtier && this.openDoors.length) this.send(p, { t: 'doors', open: this.openDoors });
+  }
+  // ---------- the Derelict: a group dungeon ----------
+  dtier: DungeonTier | null = null; private droom = 1; private dscaled = false; private openDoors: number[] = [];
+  private dungeonTick() {
+    if (!this.dtier || !this.players.size) return;
+    if (!this.dscaled) {
+      // tougher for bigger groups: +30% health per extra pilot
+      this.dscaled = true; const mult = .7 + .3 * this.players.size;
+      for (const e of this.enemies) { e.mhp = Math.round(ENEMY[e.kind].hp * mult); e.hp = e.mhp; }
+      this.broadcast({ t: 'msg', text: `${DUNGEONS[this.dtier].name}: clear each room to open the next door. The Overseer waits at the end.`, c: 'y' });
+    }
+    if (this.droom > 5) return;
+    const inRoom = this.enemies.filter(e => this.world.spawns.find(s => s.id === e.id)?.room === this.droom);
+    if (inRoom.length && inRoom.every(e => e.dead) && this.droom <= 4) {
+      const door = this.world.doors[this.droom] ?? [];
+      for (const i of door) { this.world.block[i] = 0; this.world.decor[i] = 0; }
+      this.openDoors.push(...door); this.broadcast({ t: 'doors', open: this.openDoors });
+      this.broadcast({ t: 'msg', text: this.droom === 4 ? 'The last door grinds open. The Overseer\'s core chamber lies ahead!' : `Room ${this.droom} clear. A door slides open.`, c: 'g' });
+      this.droom++;
+    }
+  }
+  private dungeonLoot(crew: Set<Player>) {
+    const t = this.dtier!, tierN = t === 'normal' ? 1 : t === 'hard' ? 2 : 3;
+    const unique = t === 'normal' ? 'overseer_core' : t === 'hard' ? 'overseer_visor' : 'omega_core';
+    const mat = t === 'normal' ? 'titan_ingot' : t === 'hard' ? 'viridium_ingot' : 'aetherium_ingot';
+    for (const p of crew) {
+      const cr = [4000, 12000, 30000][tierN - 1] + Math.floor(Math.random() * 2000 * tierN); p.save.credits += cr;
+      const types = Object.keys(GEMS), gem = `gem_${types[Math.floor(Math.random() * types.length)]}_${Math.min(5, tierN + 1 + (Math.random() < .25 ? 1 : 0))}`; this.giveOrBank(p, gem);
+      const n = 6 + Math.floor(Math.random() * 8); this.giveStack(p, mat, n);
+      p.save.stats[`dungeon_${t}`] = (p.save.stats[`dungeon_${t}`] || 0) + 1; p.dirty = true;
+      this.msg(p, `Derelict cleared! Your loot: ${cr.toLocaleString()} credits, a ${ITEMS[gem].name.toLowerCase()} and ${n} × ${ITEMS[mat].name.toLowerCase()}.`, 'y');
+      if (Math.random() < (1 + p.stats().luck / 100) / 10) { this.giveOrBank(p, unique); this.send(p, { t: 'rare', item: unique }); this.hub.broadcastAll({ t: 'msg', text: `★ ${p.name} pulled ${ITEMS[unique].name} from the Derelict!`, c: 'r' }); }
+      this.rollPet(p, 'pet_overseer', 60);
+    }
+  }
+  /** Derelict hatches: confirm, then the leader takes the group in. */
+  private derelict(p: Player, o: WorldObj) {
+    const t = o.tier ?? 'normal', D = DUNGEONS[t];
+    if (!this.hub.isLeader(p)) return this.msg(p, 'Only your group leader can open the hatch.', 'w');
+    const mates = this.hub.groupMates(p).filter(q => q.game === this);
+    this.ask(p, `Enter ${D.name}?`, `A dead ship full of its old security machines, and the ${ENEMY[D.boss].name} at the end (recommended ${D.rec}, best with a group of 3 to 5). Clear each of the four rooms to open the next door. Everyone who makes it to the end gets their own loot.${mates.length ? ` Your group (${mates.map(q => q.name).join(', ')}) will come with you.` : ' Going in alone is very hard.'}`,
+      'Enter', 'Not yet', () => this.hub.startArena(p, D.boss, this, this.world.spotNear(o)));
   }
   leave(p: Player) {
     if (!this.players.has(p.id)) return;
@@ -613,7 +657,8 @@ export class Game {
     const fail = (why: string) => { this.broadcast({ t: 'dial', obj: gate.id, glyphs, ok: false }); this.msg(p, why, 'w'); };
     if (!to) return fail('The ring spins and the chevrons lock, but nothing answers. There is no gate at that address.');
     if (to !== 'kessra' && !p.save.gates.includes(to)) return fail(`The gate locks onto ${WORLDS[to].name}, but the other side is dormant. The story has not opened that route for you yet.`);
-    if (to === 'zenith' && gate.type !== 'supergate') return fail('This gate is not strong enough to reach Zenith. Only the Super Stargate can.');
+    if (to === 'zenith' && gate.type !== 'supergate' && this.mapId !== 'umbra') return fail('This gate is not strong enough to reach Zenith. Only the Super Stargate can.');
+    if (to === 'umbra' && this.mapId !== 'zenith') return fail('Umbra is too far for this gate. Only a gate on Zenith can reach it.');
     if (!p.save.addresses.includes(to)) { p.save.addresses.push(to); p.dirty = true; }
     this.broadcast({ t: 'dial', obj: gate.id, glyphs, ok: true });
     this.msg(p, `Chevrons locking... the address of ${WORLDS[to].name}.`, 'y');
@@ -864,7 +909,7 @@ export class Game {
   }
   /** Everyone who helped gets their own loot, by how much they did. */
   private worldBossLoot(e: Enemy, crew: Set<Player>) {
-    const wb = WORLD_BOSS[this.home], E = ENEMY[e.kind];
+    const wb = WORLD_BOSS[this.home] ?? WORLD_BOSS.zenith!, E = ENEMY[e.kind];
     for (const p of crew) {
       const d = e.dmg.get(p.id) ?? 0; if (d < E.hp * .005) { if (crew.size) this.msg(p, 'You did not do enough damage to earn a share of the loot.'); continue; }
       const share = Math.min(1, Math.max(.3, d / E.hp * 4)), luck = 1 + p.stats().luck / 100;
@@ -1181,6 +1226,7 @@ export class Game {
     }
     this.enemyTick();
     this.teleTick();
+    this.dungeonTick();
     // treasure drones vanish when their time runs out, or when their pilot leaves
     this.enemies = this.enemies.filter(e => {
       if (e.owner) return !e.dead && this.tk < e.until! && this.players.has(e.owner);
@@ -1245,6 +1291,7 @@ export class Game {
         case 'shrine': p.action = null; return this.shrine(p, o);
         case 'debris': p.action = null; return this.debris(p, o);
         case 'lair': p.action = null; return this.lair(p, o);
+        case 'derelict': p.action = null; return this.derelict(p, o);
         case 'exit': p.action = null; return this.hub.leaveArena(p, false);
         case 'stargate': case 'supergate': p.action = null; return this.useGate(p, o);
       }
@@ -1417,7 +1464,12 @@ export class Game {
       this.jobEvent(p, E.boss ? 'boss' : 'kill', e.kind);
       if (p.auto && p.id === top) p.autoLoot = drops.slice();
     }
-    if (E.world) {
+    if (E.boss && this.dtier) {
+      this.dungeonLoot(crew);
+      this.hub.broadcastAll({ t: 'msg', text: `★ ${[...crew].map(p => p.name).join(', ')} cleared ${DUNGEONS[this.dtier].name}!`, c: 'y' });
+      this.teles = [];
+      if (this.arena) { this.arena.won = this.tk; this.broadcast({ t: 'msg', text: 'The Derelict falls silent. Take the hatch in the first room to leave.', c: 'g' }); }
+    } else if (E.world) {
       this.worldBossLoot(e, crew);
       this.hub.broadcastAll({ t: 'msg', text: `★ ${E.name} has fallen on ${WORLDS[this.home].name}! ${crew.size} pilot${crew.size === 1 ? '' : 's'} shared the loot.`, c: 'y' });
       this.teles = [];
@@ -1439,7 +1491,7 @@ export class Game {
     for (const e of this.enemies) {
       const E = ENEMY[e.kind]; e.swing = false;
       if (e.dead) {
-        if (this.tk >= e.resp && !this.occupied(e.hx, e.hy)) { e.dead = false; e.hp = E.hp; e.x = e.hx; e.y = e.hy; e.target = null; }
+        if (!this.arena && this.tk >= e.resp && !this.occupied(e.hx, e.hy)) { e.dead = false; e.hp = E.hp; e.x = e.hx; e.y = e.hy; e.target = null; }
         continue;
       }
       if (e.kind === 'goldbot') {
@@ -1465,7 +1517,7 @@ export class Game {
           // lost the target: switch to another attacker who is still close, before giving up
           const other = [...e.dmg.keys()].map(id => this.players.get(id)).find(q => q && q !== t && cheb(q.x, q.y, e.hx, e.hy) <= leash);
           if (other) { e.target = other.id; continue; }
-          e.target = null; e.hp = E.hp; e.dmg.clear(); continue;
+          e.target = null; e.hp = e.mhp ?? E.hp; e.dmg.clear(); continue;
         }
         if (E.tele) {
           if (!e.teleAt) e.teleAt = this.tk + 4;
@@ -1569,7 +1621,7 @@ export class Game {
         look: [l.skin, l.suit, l.accent, l.head, l.body], ag: p.save.agility ? p.lvl('agility') : 0, hop: p.hop ? p.hop.obj.id : -1,
       };
     });
-    const all = this.enemies.filter(e => !e.dead).map(e => ({ id: e.id, kind: e.kind, x: e.x, y: e.y, hp: e.hp, face: e.face, fight: e.target !== null, swing: e.swing }));
+    const all = this.enemies.filter(e => !e.dead).map(e => ({ mhp: e.mhp, id: e.id, kind: e.kind, x: e.x, y: e.y, hp: e.hp, face: e.face, fight: e.target !== null, swing: e.swing }));
     const dep = [...this.depleted.keys()];
     const owned = new Map(this.enemies.filter(e => e.owner).map(e => [e.id, e.owner!]));
     const tele: TeleView[] = this.teles.map(t => ({ id: t.id, tiles: [...t.tiles], from: t.from, at: t.at }));
@@ -1612,7 +1664,7 @@ export class Universe implements Hub {
   arenas = new Set<Game>();
   private groups: Group[] = [];
   constructor() {
-    this.games = { kessra: new Game('kessra', this), vesper: new Game('vesper', this), zenith: new Game('zenith', this) };
+    this.games = { kessra: new Game('kessra', this), vesper: new Game('vesper', this), zenith: new Game('zenith', this), umbra: new Game('umbra', this) };
   }
   *allGames() { yield* Object.values(this.games); yield* this.arenas; }
   *all() { for (const g of this.allGames()) yield* g.players.values(); }
@@ -1642,9 +1694,10 @@ export class Universe implements Hub {
     const arena = new Game(`arena_${boss}`, this, { boss, origin: from, exit, won: 0 });
     this.arenas.add(arena);
     const [cx, cy] = ARENA_CENTER;
+    const st = arena.world.start;
     crew.forEach((q, i) => {
       from.release(q);
-      arena.receive(q, [cx - 2 + (i % 5), cy + 8], q === leader ? `You enter the arena. ${ENEMY[boss].name} wakes!` : `${leader.name} leads your group into the arena. ${ENEMY[boss].name} wakes!`);
+      arena.receive(q, st ? [st[0] - 2 + (i % 5), st[1]] : [cx - 2 + (i % 5), cy + 8], st ? (q === leader ? 'You climb through the hatch into the Derelict.' : `${leader.name} leads your group into the Derelict.`) : q === leader ? `You enter the arena. ${ENEMY[boss].name} wakes!` : `${leader.name} leads your group into the arena. ${ENEMY[boss].name} wakes!`);
     });
   }
   leaveArena(p: Player, knockedOut: boolean) {
@@ -1734,8 +1787,8 @@ export class Universe implements Hub {
   }
   /** Land a world boss now (the scheduler calls this; tests can too). */
   spawnWorldBoss(world?: WorldId) {
-    const w = world ?? WORLD_ORDER[meta.bossTurn++ % WORLD_ORDER.length]; touchMeta();
-    const kind = WORLD_BOSS[w as keyof typeof WORLD_BOSS].kind, e = this.games[w].spawnWorldBoss(kind, 40);
+    const turn: WorldId[] = ['kessra', 'vesper', 'zenith'], w = world ?? turn[meta.bossTurn++ % turn.length]; touchMeta();
+    const kind = (WORLD_BOSS[w] ?? WORLD_BOSS.zenith!).kind, e = this.games[w].spawnWorldBoss(kind, 40);
     if (!e) { meta.nextBoss = Date.now() + 10 * 60000; return null; }
     this.wboss = { world: w, id: e.id };
     this.broadcastAll({ t: 'msg', text: `★ WORLD BOSS: ${ENEMY[kind].name} has crash-landed on ${WORLDS[w].name}! Everyone who helps bring it down gets their own loot. It leaves in 40 minutes. (Open the map with M to find it.)`, c: 'r' });
