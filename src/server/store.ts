@@ -3,6 +3,7 @@ import { createHash, randomBytes, scrypt as scryptCb, timingSafeEqual } from 'no
 import { promisify } from 'node:util';
 import { copyFileSync, statSync, mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { JOBS } from '../shared/jobs.ts';
 import { CROPS, ENEMY, cleanLook, freshSave, INV_SIZE, isItem, isNote, PETS, START, STORY_VERSION, type ItemId, type PlayerSave } from '../shared/data.ts';
 
 const scrypt = promisify(scryptCb) as (pass: string, salt: Buffer, len: number) => Promise<Buffer>;
@@ -16,9 +17,9 @@ let dirty = false;
 
 // ---- Shared world state: the market board and the world boss timer ----
 export interface Listing { id: number; seller: string; item: ItemId; qty: number; price: number; at: number }
-export interface Meta { market: Listing[]; nextId: number; nextBoss: number; bossTurn: number; mail: Record<string, string[]> }
+export interface Meta { market: Listing[]; nextId: number; nextBoss: number; bossTurn: number; mail: Record<string, string[]>; jobs: Record<string, string[]> }
 const META = join(DIR, 'world.json');
-export const meta: Meta = { market: [], nextId: 1, nextBoss: 0, bossTurn: 0, mail: {} };
+export const meta: Meta = { market: [], nextId: 1, nextBoss: 0, bossTurn: 0, mail: {}, jobs: {} };
 export function touchMeta() { dirty = true; }
 /** A message for a pilot who is offline, shown when they next log in. */
 export function mail(name: string, text: string) { const k = name.toLowerCase(); (meta.mail[k] ??= []).push(text); if (meta.mail[k].length > 30) meta.mail[k].shift(); dirty = true; }
@@ -155,6 +156,9 @@ export function repair(s: Partial<PlayerSave> & { quest?: unknown }): PlayerSave
   if (out.pet && !PETS[out.pet]) out.pet = null;
   if (!out.bounty || !ENEMY[out.bounty.kind] || !(out.bounty.left > 0)) out.bounty = null;
   out.bpts = Math.max(0, Math.floor(Number(out.bpts) || 0)); out.bstreak = Math.max(0, Math.floor(Number(out.bstreak) || 0));
+  if (out.job && !(out.job in JOBS)) out.job = null;
+  out.jxp = Math.max(0, Number(out.jxp) || 0); out.seen = Number(out.seen) || 0;
+  const h = (s.heir ?? {}) as Partial<PlayerSave['heir']>; out.heir = { acc: Number(h.acc) || 0, pow: Number(h.pow) || 0, def: Number(h.def) || 0, g: Array.from({ length: 5 }, (_, i) => Number(h.g?.[i]) || 0) };
   out.plots = Array.from({ length: 6 }, (_, i) => { const pl = Array.isArray(s.plots) ? s.plots[i] : null; return pl && CROPS.some(c => c.seed === pl.seed) && Number.isFinite(pl.at) ? { seed: pl.seed, at: pl.at } : null; });
   // The story was rewritten around the Veyl and the glyphs: everyone starts it again from the tutorial.
   // Skills, items and credits are kept. Pilots off on Vesper or Zenith come home to Haven Outpost.

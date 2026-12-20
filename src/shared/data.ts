@@ -20,7 +20,7 @@ export const SLOT_NAME: Record<EquipSlot, string> = { weapon: 'Weapon', head: 'H
 
 export type IconShape = 'gun' | 'ore' | 'crystal' | 'scrap' | 'chip' | 'ration' | 'gel' | 'blade' | 'lance' | 'cutter' | 'maul' | 'plate' | 'helmet' | 'legs' | 'gloves' | 'boots'
   | 'coin' | 'mushroom' | 'pod' | 'meat' | 'bowl' | 'pie' | 'burnt' | 'ingot' | 'spool' | 'fabric' | 'chitin' | 'cell' | 'weed'
-  | 'gem' | 'relic' | 'amulet' | 'core' | 'flower' | 'shield' | 'targe' | 'scope' | 'greatsword' | 'fibre' | 'dagger' | 'rifle' | 'flamer' | 'meteor' | 'carrot' | 'pet' | 'seed' | 'sigil';
+  | 'gem' | 'relic' | 'amulet' | 'core' | 'flower' | 'shield' | 'targe' | 'scope' | 'greatsword' | 'fibre' | 'dagger' | 'rifle' | 'flamer' | 'meteor' | 'carrot' | 'pet' | 'seed' | 'sigil' | 'scroll';
 export interface ItemDef {
   name: string;
   value: number;
@@ -38,6 +38,7 @@ export interface ItemDef {
   upg?: number; gems?: (ItemId | null)[]; base?: ItemId; // upgraded or socketed weapons (see the forge below)
   req?: [SkillId, number];
   rare?: boolean; // a rare find from gathering: shown in gold
+  grade?: number;  // graded gear from the Heir of the First Forge: 1 Fine .. 4 Legendary
   noteOf?: ItemId; // a bank note: stands for a stack of this item and stacks in one cargo slot
   pet?: string;    // a pet: summon it to follow you around
 }
@@ -383,6 +384,9 @@ export const GEM_TIERS = ['Chipped', 'Flawed', 'Clear', 'Flawless', 'Radiant'];
 for (const [t, g] of Object.entries(GEMS) as [GemType, (typeof GEMS)[GemType]][]) g.vals.forEach((v, i) => {
   BASE_ITEMS[`gem_${t}_${i + 1}`] = { name: `${GEM_TIERS[i]} ${g.name} gem`, value: 300 * 3 ** i, icon: ['gem', g.color], examine: `Socket it into a weapon at the fabricator: +${v}% ${g.stat}.${i < 4 ? ' Merge three into one of the next tier.' : ''}` };
 });
+// ---- Job scrolls: read one to claim a limited job, if a place is free ----
+for (const [id, name, col, epic] of [['scroll_bulwark', 'Bulwark', '#c89aff', 'Vanguard'], ['scroll_lifeweaver', 'Lifeweaver', '#c89aff', 'Medic'], ['scroll_artificer', 'Artificer', '#c89aff', 'Engineer'], ['scroll_pathfinder', 'Pathfinder', '#c89aff', 'Scout'], ['scroll_deadeye', 'Deadeye', '#c89aff', 'Marksman'], ['scroll_voidwalker', 'Void Walker', '#ffb35a', ''], ['scroll_lightwarden', 'Warden of Light', '#ffb35a', '']] as const)
+  BASE_ITEMS[id] = { name: `${name} scroll`, value: epic ? 250000 : 1000000, rare: true, icon: ['scroll', col], examine: epic ? `An Epic job scroll. A ${epic} who reads it becomes a ${name}, if one of the 3 places is free.` : `A Legendary job scroll. Read it to become a ${name}, if a place is free.` };
 // ---- Pets: very rare companions ----
 export const PETS: Record<string, { name: string; color: string; kind: 'bug' | 'orb' | 'bunny' | 'drone' | 'rock' | 'sprout' | 'blob' | 'wisp'; from: string; examine: string }> = {
   pet_queen: { name: 'Hollow Princess', color: '#c89aff', kind: 'bug', from: 'The Hollow Queen (1 in 40)', examine: 'A tiny Hollow Queen. She glows when she is happy.' },
@@ -445,11 +449,15 @@ export const gemOf = (id: ItemId) => { const m = /^gem_(luck|fury|focus|guard|in
 export const MAX_UPGRADE = 10, MAX_SOCKETS = 3;
 export const isForgeable = (base: ItemId) => { const it = BASE_ITEMS[base]; return !!it && !!it.pow && (it.slot === 'weapon' || !!it.dagger); };
 export function parseItem(id: ItemId): { base: ItemId; upg: number; gems: (ItemId | null)[] } | null {
-  const m = /^([a-z0-9_]+)(?:@(\d{1,2}))?(?:#([a-z0-9_,]*))?$/.exec(id); if (!m || !isForgeable(m[1])) return null;
+  const m = /^([a-z0-9_]+(?:~[1-4](?::[a-z0-9_]{1,16})?)?)(?:@(\d{1,2}))?(?:#([a-z0-9_,]*))?$/.exec(id); if (!m || !isForgeable(stripGrade(m[1]))) return null;
   const upg = m[2] ? Number(m[2]) : 0, gems = m[3] === undefined ? [] : m[3].split(',').map(g => g === '_' ? null : g);
   if (upg > MAX_UPGRADE || gems.length > MAX_SOCKETS || gems.some(g => g !== null && !gemOf(g))) return null;
   return { base: m[1], upg, gems };
 }
+/** Graded gear (made by the Heir of the First Forge): "titan_maul~3" is an Epic Titanium maul; a Legendary carries its maker: "titan_maul~4:nova". */
+export const stripGrade = (id: ItemId) => id.replace(/~[1-4](?::[a-z0-9_]{1,16})?/, '');
+const GRADES = ['', 'Fine', 'Superior', 'Epic', 'Legendary'], GMULT = [1, 1.1, 1.2, 1.32, 1.5];
+export const gradedId = (base: ItemId, g: number, maker?: string) => g ? `${base}~${g}${g === 4 && maker ? ':' + maker.toLowerCase().replace(/[^a-z0-9_]/g, '_').slice(0, 16) : ''}` : base;
 export const variantId = (base: ItemId, upg: number, gems: (ItemId | null)[]) => base + (upg ? `@${upg}` : '') + (gems.length ? '#' + gems.map(g => g ?? '_').join(',') : '');
 const variants = new Map<string, ItemDef | null>();
 function variant(id: string): ItemDef | undefined {
@@ -461,9 +469,16 @@ function variant(id: string): ItemDef | undefined {
     const d: ItemDef | null = bd && !bd.pet && !bd.noteOf && b !== 'credits' ? { name: `${bd.name} (noted)`, value: bd.value, icon: bd.icon, rare: bd.rare, noteOf: b, examine: `A locker note for ${bd.name.toLowerCase()}. Notes stack in one cargo slot, so you can sell or trade lots at once. Deposit it to turn it back into items.` } : null;
     variants.set(id, d); return d ?? undefined;
   }
+  const gm = /^([a-z0-9_]+)~([1-4])(?::([a-z0-9_]{1,16}))?$/.exec(id);
+  if (gm) {
+    const b = Object.prototype.hasOwnProperty.call(BASE_ITEMS, gm[1]) ? BASE_ITEMS[gm[1]] : null, g = Number(gm[2]), k = GMULT[g], maker = gm[3] ? gm[3].replace(/_/g, ' ').replace(/^./, c => c.toUpperCase()) : '';
+    const d: ItemDef | null = b && b.slot && (g === 4 || !gm[3]) ? { ...b, grade: g, name: g === 4 && maker ? `${maker}'s ${b.name}` : `${GRADES[g]} ${b.name}`, acc: b.acc ? Math.round(b.acc * k) : b.acc, pow: b.pow ? Math.round(b.pow * k) : b.pow, def: b.def ? Math.round(b.def * k) : b.def,
+      value: Math.round(b.value * (1 + g * .6)), examine: `${b.examine} ${GRADES[g]} grade (+${Math.round((k - 1) * 100)}% stats)${maker ? `, forged by ${maker}, Heir of the First Forge` : ', forged by the Heir of the First Forge'}.` } : null;
+    variants.set(id, d); return d ?? undefined;
+  }
   const v = parseItem(id); let d: ItemDef | null = null;
   if (v && (v.upg || v.gems.length)) {
-    const b = BASE_ITEMS[v.base], k = 1 + v.upg * .04, ka = 1 + v.upg * .03;
+    const b = Object.prototype.hasOwnProperty.call(BASE_ITEMS, v.base) ? BASE_ITEMS[v.base] : variant(v.base)!, k = 1 + v.upg * .04, ka = 1 + v.upg * .03;
     const gemText = v.gems.length ? ` Sockets: ${v.gems.map(g => g ? `${BASE_ITEMS[g].name} (+${gemOf(g)!.val}% ${GEMS[gemOf(g)!.type].stat})` : 'empty').join(', ')}.` : '';
     d = { ...b, base: v.base, upg: v.upg, gems: v.gems, name: `${b.name}${v.upg ? ` +${v.upg}` : ''}`, pow: Math.round((b.pow ?? 0) * k), acc: Math.round((b.acc ?? 0) * ka),
       value: Math.round(b.value * (1 + v.upg * .35) + v.gems.reduce((a, g) => a + (g ? BASE_ITEMS[g].value : 150), 0)), examine: `${b.examine}${v.upg ? ` Upgraded +${v.upg}.` : ''}${gemText}` };
@@ -486,8 +501,8 @@ export function forgeMat(base: ItemId): ItemId {
 }
 /** What the next upgrade costs. */
 export function upgradeCost(id: ItemId) {
-  const it = ITEMS[id], v = parseItem(id)!, n = v.upg, base = BASE_ITEMS[v.base];
-  const need: Record<ItemId, number> = { [forgeMat(v.base)]: 1 + Math.floor(n / 2) };
+  const it = ITEMS[id], v = parseItem(id)!, n = v.upg, base = ITEMS[v.base];
+  const need: Record<ItemId, number> = { [forgeMat(stripGrade(v.base))]: 1 + Math.floor(n / 2) };
   if (n >= 5) need.meteorite = n - 4;
   return { credits: Math.round(base.value * .6 * (n + 1) + 50), need, next: n + 1, item: it };
 }
@@ -506,7 +521,7 @@ export type ObjType = 'ferrite' | 'cobalt' | 'xenite' | 'titanium' | 'aurium' | 
   | 'glowcap' | 'sporepod' | 'silkweed' | 'emberroot' | 'frostberry' | 'lumen' | 'glowfruit' | 'starbloom'
   | 'locker' | 'fab' | 'refinery' | 'loom' | 'mesh' | 'med' | 'galley' | 'pad' | 'stargate' | 'supergate'
   | 'trader' | 'vale' | 'marrow' | 'kade' | 'rho' | 'fen' | 'tal' | 'iska' | 'oro' | 'lyss' | 'quill' | 'nyx'
-  | 'vexa' | 'vexa_v' | 'vexa_z' | 'market' | 'hydro' | 'kol' | 'kol_v' | 'kol_z' | 'kol_u' | 'sol' | 'brin' | 'aetherium' | 'umbrite' | 'voidbloom' | 'relic' | 'derelict' | 'pip' | 'ilun' | 'sareth' | 'oma' | 'board' | 'debris' | 'lair' | 'exit' | 'shrine' | 'ag_log' | 'ag_gap' | 'ag_rope' | 'ag_wall' | 'ag_pipe';
+  | 'vexa' | 'vexa_v' | 'vexa_z' | 'market' | 'hydro' | 'kol' | 'kol_v' | 'kol_z' | 'kol_u' | 'sol' | 'brin' | 'void_tear' | 'light_altar' | 'vael_forge' | 'aetherium' | 'umbrite' | 'voidbloom' | 'relic' | 'derelict' | 'pip' | 'ilun' | 'sareth' | 'oma' | 'board' | 'debris' | 'lair' | 'exit' | 'shrine' | 'ag_log' | 'ag_gap' | 'ag_rope' | 'ag_wall' | 'ag_pipe';
 export type UiKind = 'market' | 'hydro' | 'bounty' | 'bank' | 'med' | 'shop' | 'quest' | 'trade' | 'pads' | 'gate' | 'jobs' | Station;
 export interface ObjDef {
   name: string; act: string; examine: string;
@@ -568,6 +583,9 @@ export const OBJ: Record<ObjType, ObjDef> = {
   umbrite: { name: 'Umbrite rock', act: 'Mine', skill: 'mining', lvl: 97, xp: 430, loot: [['umbrite_ore', 1]], dep: .55, resp: 28, examine: 'A rock that is hard to look at.' },
   voidbloom: { name: 'Voidbloom', act: 'Forage', skill: 'forage', lvl: 92, xp: 330, loot: [['voidbloom', 1]], dep: .55, resp: 24, examine: 'It opens wider the darker it gets.' },
   relic: { name: 'Builder relic', act: 'Salvage', skill: 'salvage', lvl: 92, xp: 340, loot: [['circuit', 3], ['reactor_cell', 1], ['aetherium_ore', 1]], dep: .5, resp: 26, examine: 'Machinery older than the Veyl.' },
+  void_tear: { name: 'Tear in the world', act: 'Reach-into', examine: 'The air is torn here. Something on the other side is watching.' },
+  light_altar: { name: 'Old altar', act: 'Touch', examine: 'A cold stone altar with an empty lamp on it. Older than the Veyl.' },
+  vael_forge: { name: 'Cold forge', act: 'Touch', examine: 'An anvil of black glass on a dead forge. Nobody has worked here for ten thousand years.' },
   derelict: { name: 'Derelict hatch', act: 'Enter', examine: 'A hatch into a dead ship. Something inside still moves. (A group dungeon.)' },
   kol_z: { name: 'Bounty Master Kol', act: 'Talk-to', ui: 'bounty', npc: '#ff6b4a', examine: 'Even Kol looks nervous up here.', where: 'at Zenith Spire' },
   vexa: { name: 'Collector Vexa', act: 'Trade', ui: 'shop', npc: '#d8b04a', examine: 'A travelling dealer in fine gear. Her prices are criminal.', where: 'in Haven Outpost' },
@@ -706,14 +724,14 @@ export function armourSet(eq: Record<EquipSlot, ItemId | null>): SetBonus {
   return b;
 }
 /** Everything that decides how a pilot fights, from their levels and gear. */
-export function combatStats(xp: Record<SkillId, number>, eq: Record<EquipSlot, ItemId | null>, agility = 0, agilityOn = false) {
+export function combatStats(xp: Record<SkillId, number>, eq: Record<EquipSlot, ItemId | null>, agility = 0, agilityOn = false, bonus?: { acc: number; pow: number; def: number; dr: number; eva: number; dmgPct: number; rangedPct: number }) {
   const w = eq.weapon ? ITEMS[eq.weapon] : null, off = eq.off ? ITEMS[eq.off] : null, neck = eq.neck ? ITEMS[eq.neck] : null;
   const ranged = !!w?.range, set = armourSet(eq);
   const L = levelOf(xp[ranged ? 'ranged' : 'strength'] || 0, ranged ? 'ranged' : 'strength'), La = levelOf(xp[ranged ? 'ranged' : 'attack'] || 0, ranged ? 'ranged' : 'attack');
   // a weapon in the offhand strikes on its own instead of adding its numbers to the main hand
   const offWeapon = !!off && isOffWeapon(eq.off!), offGear = offWeapon ? null : off;
-  const pow = (w?.pow ?? 0) + (neck?.pow ?? 0) + (offGear?.pow ?? 0) + set.pow + (ranged ? 0 : set.meleePow);
-  const acc = (w?.acc ?? 0) + (neck?.acc ?? 0) + (offGear?.acc ?? 0) + set.acc + (ranged ? set.rangedAcc : 0);
+  const pow = (w?.pow ?? 0) + (neck?.pow ?? 0) + (offGear?.pow ?? 0) + set.pow + (ranged ? 0 : set.meleePow) + (bonus?.pow ?? 0);
+  const acc = (w?.acc ?? 0) + (neck?.acc ?? 0) + (offGear?.acc ?? 0) + set.acc + (ranged ? set.rangedAcc : 0) + (bonus?.acc ?? 0);
   // dual wielding: the offhand weapon strikes too, weaker, as long as it matches the main hand (blade with blade, gun with gun)
   let offhand: { maxHit: number; accuracy: number; active: boolean; range: number } | null = null;
   if (offWeapon) {
@@ -721,16 +739,16 @@ export function combatStats(xp: Record<SkillId, number>, eq: Record<EquipSlot, I
     const opow = (off!.pow ?? 0) + (neck?.pow ?? 0) + set.pow + (ranged ? 0 : set.meleePow);
     offhand = { active, range: off!.range || 1, maxHit: Math.max(1, Math.floor((1 + Math.floor((L + 8 + opow * 2) / 7)) * mult)), accuracy: (La + 8) * (64 + (off!.acc ?? 0) + set.acc + (ranged ? set.rangedAcc : 0)) };
   }
-  let armour = 0; for (const s of [...ARMOR_SLOTS, 'neck', 'off'] as EquipSlot[]) { const id = eq[s]; if (id && ITEMS[id]) armour += ITEMS[id].def || 0; }
-  const eva = Math.min(50, set.eva + (off?.eva ?? 0) + agilityEvasion(agility, agilityOn));
+  let armour = bonus?.def ?? 0; for (const s of [...ARMOR_SLOTS, 'neck', 'off'] as EquipSlot[]) { const id = eq[s]; if (id && ITEMS[id]) armour += ITEMS[id].def || 0; }
+  const eva = Math.min(55, set.eva + (off?.eva ?? 0) + agilityEvasion(agility, agilityOn) + (bonus?.eva ?? 0));
   const gem = gemBonus(eq);
   if (offhand) { offhand.maxHit = Math.max(1, Math.floor(offhand.maxHit * (1 + gem.fury / 100))); offhand.accuracy = Math.round(offhand.accuracy * (1 + gem.focus / 100)); }
   return {
     // dual wielding swings a little slower; two-handers hit a tenth harder (and cleave)
     ranged, range: w?.range || 1, spd: (w?.spd ?? 4) + (offhand?.active ? 1 : 0), set,
-    maxHit: Math.floor((1 + Math.floor((L + 8 + pow * 2) / 7)) * (w?.twoHand ? 1.1 : 1) * (1 + gem.fury / 100)),
+    maxHit: Math.floor((1 + Math.floor((L + 8 + pow * 2) / 7)) * (w?.twoHand ? 1.1 : 1) * (1 + gem.fury / 100) * (1 + ((bonus?.dmgPct ?? 0) + (ranged ? bonus?.rangedPct ?? 0 : 0)) / 100)),
     accuracy: Math.round((La + 8) * (64 + acc) * (1 + gem.focus / 100)),
-    armour, evasion: eva, dr: Math.min(35, set.dr + gem.guard), offhand, splash: !!w?.splash,
+    armour, evasion: eva, dr: Math.min(45, set.dr + gem.guard + (bonus?.dr ?? 0)), offhand, splash: !!w?.splash,
     luck: gem.luck, xpBonus: gem.insight,
   };
 }
@@ -816,6 +834,9 @@ export interface PlayerSave {
   bounty: { kind: EnemyKind; left: number; total: number } | null;
   bpts: number; bstreak: number;
   plots: ({ seed: ItemId; at: number } | null)[]; // hydroponics planters: what is growing, and when it was planted (ms)
+  job: string | null; jxp: number;       // occupation and its xp (see jobs.ts)
+  heir: { acc: number; pow: number; def: number; g: number[] }; // the Heir's growth, and how many items of each grade they forged
+  seen: number;                           // last time this pilot played (ms): limited jobs go back to the pool after 30 days away
 }
 export const STORY_VERSION = 2;
 export const INV_SIZE = 28;
@@ -829,5 +850,6 @@ export function freshSave(): PlayerSave {
     jobs: { day: '', daily: [], week: '', weekly: [] }, look: defaultLook(), style: 'attack', pos: [...START], hp: 10, storyV: STORY_VERSION,
     invQ: Array(INV_SIZE).fill(0), loadouts: [null, null, null, null], clog: {}, kc: {}, ach: [], stats: {}, pet: null,
     bounty: null, bpts: 0, bstreak: 0, plots: [null, null, null, null, null, null],
+    job: null, jxp: 0, heir: { acc: 0, pow: 0, def: 0, g: [0, 0, 0, 0, 0] }, seen: 0,
   };
 }

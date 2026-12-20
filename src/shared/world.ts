@@ -368,6 +368,8 @@ export class World {
     for (const [g, x, y] of [[18, 50, 56], [19, 90, 40], [20, 12, 62], [21, 140, 12], [22, 20, 100], [23, 80, 101], [24, 140, 62], [25, 60, 76]] as [number, number, number][]) this.shrine(g, x, y, GLASS);
     this.corridor([[36, 46], [50, 56]], GLASS); this.corridor([[84, 56], [90, 40]], GLASS); this.corridor([[30, 56], [12, 62]], GLASS); this.corridor([[138, 40], [140, 12]], GLASS);
     this.corridor([[56, 84], [20, 100]], GLASS); this.corridor([[70, 92], [80, 101]], GLASS); this.corridor([[124, 88], [140, 62]], GLASS); this.corridor([[56, 84], [60, 76]], GLASS);
+    // a hidden place (not on any map): Vael's forge, in the oldest ruins
+    this.placeNear('vael_forge', 112, 14);
   }
 
   // ======================================================================== Umbra (levels 100–150)
@@ -404,6 +406,8 @@ export class World {
     this.corridor([[19, 34], [30, 24], [42, 18]]); this.carve(42, 18, 6, CRATER);
     this.cluster('relic', 42, 18, 5, 5); this.cluster('voidbloom', 46, 20, 2, 4); this.spawn('voidling', 42, 18, 3, 5);
     this.cluster('aetherium', 70, 90, 2, 3); this.cluster('relic', 90, 46, 2, 3);
+    // hidden places (not on any map)
+    this.placeNear('void_tear', 84, 50); this.placeNear('light_altar', 63, 93);
   }
 
   /** Note anything already inside a circle we are about to build on. */

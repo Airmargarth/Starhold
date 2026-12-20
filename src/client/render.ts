@@ -62,6 +62,7 @@ export interface Scene {
   ringUp: boolean; superUp: boolean; glyphs: Set<number>; debris: Set<number>;
   /** Telegraphed boss attacks, in local time (ms). */
   teles: { tiles: number[]; t0: number; t1: number }[];
+  turrets: { x: number; y: number }[];
   /** Gates dialling right now: the glyphs, whether a gate answered, and when it began (ms). */
   dials: Map<number, { glyphs: number[]; ok: boolean; t0: number }>;
   /** A glyph shrine puzzle in progress (times in ms). */
@@ -391,6 +392,19 @@ function drawObj(o: WorldObj, sx: number, sy: number, t: number) {
     for (let k = 0; k < 3; k++) { const fx = cx - 6 + k * 6, fy = cy - 6 - k % 2 * 4; for (let pp = 0; pp < 5; pp++) { const a = pp / 5 * Math.PI * 2 + t * .5; ctx.beginPath(); ctx.ellipse(fx + Math.cos(a) * 3, fy + Math.sin(a) * 2, 2.5, 1.5, a, 0, 7); ctx.fill(); } }
     ctx.restore(); return;
   }
+  if (o.type === 'void_tear') {
+    ctx.save(); ctx.translate(cx, cy - 14); ctx.shadowColor = '#b48aff'; ctx.shadowBlur = 16; ctx.fillStyle = '#05030a';
+    ctx.beginPath(); ctx.moveTo(0, -16); ctx.quadraticCurveTo(6 + Math.sin(t * 2) * 2, 0, 0, 16); ctx.quadraticCurveTo(-6 - Math.sin(t * 2) * 2, 0, 0, -16); ctx.fill();
+    ctx.strokeStyle = '#b48aff'; ctx.lineWidth = 1; ctx.stroke(); ctx.restore(); return;
+  }
+  if (o.type === 'light_altar') {
+    shadow(cx, cy + 10, 12); ctx.fillStyle = '#4a4458'; ctx.fillRect(cx - 9, cy - 4, 18, 14); ctx.fillStyle = '#5a5470'; ctx.fillRect(cx - 11, cy - 7, 22, 4);
+    ctx.fillStyle = '#2a2638'; ctx.fillRect(cx - 3, cy - 14, 6, 7); ctx.save(); ctx.shadowColor = '#ffe08a'; ctx.shadowBlur = 6 + 4 * Math.sin(t); ctx.fillStyle = '#ffe08a55'; ctx.beginPath(); ctx.arc(cx, cy - 15, 3, 0, 7); ctx.fill(); ctx.restore(); return;
+  }
+  if (o.type === 'vael_forge') {
+    shadow(cx, cy + 10, 15); ctx.fillStyle = '#2a2638'; ctx.fillRect(cx - 14, cy - 2, 28, 12); ctx.fillStyle = '#1a1622'; ctx.fillRect(cx - 9, cy - 10, 18, 8); ctx.fillRect(cx - 12, cy - 12, 24, 3);
+    ctx.save(); ctx.shadowColor = '#ff7a3a'; ctx.shadowBlur = 4 + 3 * Math.sin(t * .7); ctx.fillStyle = '#ff7a3a44'; ctx.fillRect(cx - 10, cy + 2, 20, 4); ctx.restore(); return;
+  }
   if (o.type === 'derelict') {
     // a round hatch set in a slab of hull plating, red light leaking round the rim
     shadow(cx, cy + 10, 18); ctx.fillStyle = '#3a3e48'; ctx.beginPath(); ctx.ellipse(cx, cy + 4, 18, 9, 0, 0, 7); ctx.fill();
@@ -611,6 +625,13 @@ function drawGate(o: WorldObj, cx: number, cy: number, t: number, now: number) {
     ctx.beginPath(); ctx.moveTo(4 * k, 0); ctx.lineTo(-5 * k, -5 * k); ctx.lineTo(-5 * k, 5 * k); ctx.fill(); ctx.restore();
   }
   ctx.restore();
+}
+/** An Engineer's turret. */
+function drawTurret(cx: number, cy: number, t: number) {
+  shadow(cx, cy + 8, 10); ctx.fillStyle = '#3a3e48'; for (const a of [-1, 0, 1]) { ctx.beginPath(); ctx.moveTo(cx, cy - 4); ctx.lineTo(cx + a * 9, cy + 8); ctx.lineTo(cx + a * 9 + 2, cy + 8); ctx.fill(); }
+  ctx.fillStyle = '#545b69'; ctx.beginPath(); ctx.arc(cx, cy - 8, 7, 0, 7); ctx.fill();
+  ctx.save(); ctx.translate(cx, cy - 8); ctx.rotate(Math.sin(t * 1.5) * .8); ctx.fillStyle = '#6a6e7a'; ctx.fillRect(0, -2, 12, 4); ctx.restore();
+  ctx.save(); ctx.shadowColor = '#ffd25a'; ctx.shadowBlur = 8; ctx.fillStyle = '#ffd25a'; ctx.beginPath(); ctx.arc(cx, cy - 8, 2.5, 0, 7); ctx.fill(); ctx.restore();
 }
 /** Your private random events: a space bunny, a meteor, a rift. */
 function drawEvent(ev: NonNullable<Scene['ev']>, cx: number, cy: number, t: number) {
@@ -1104,6 +1125,7 @@ export function render(c: CanvasRenderingContext2D, scene: Scene, cw: number, ch
       if ((o.type === 'stargate' && (S.ringUp || S.world.id !== 'kessra')) || (o.type === 'supergate' && S.superUp)) { const dl = S.dials.get(o.id), on = dl && now - dl.t0 < 11 * 600 + 1500 && dl.ok; lights.push({ x: cx, y: cy - 40, r: on ? 260 : 120, c: '#6ab8ff', k: on ? 1 : .5 }); }
     }
   }
+  for (const tr of S.turrets) { const [cx, cy] = scr(tr.x, tr.y); items.push([depth(tr.x + .5, tr.y + .5) + .02, () => drawTurret(cx, cy, t)]); lights.push({ x: cx, y: cy - 14, r: 60, c: '#ffd25a', k: .6 }); }
   if (S.ev) { const ev = S.ev, [cx, cy] = scr(ev.px, ev.py); items.push([depth(ev.px + .5, ev.py + .5) + .02, () => drawEvent(ev, cx, cy, t)]); hitBoxes.push({ x0: cx - 22, y0: cy - 40, x1: cx + 22, y1: cy + 16, tx: ev.x, ty: ev.y, d: depth(ev.x + .5, ev.y + .5) + .02 });
     lights.push({ x: cx, y: cy - 12, r: 120, c: ev.kind === 'meteor' ? '#ff9a5a' : ev.kind === 'rift' ? '#c89aff' : '#ffffff', k: .8 }); }
   for (const g of S.ground) { const [cx, cy] = scr(g.x, g.y); items.push([depth(g.x + .5, g.y + .5) - .2, () => { ctx.globalAlpha = g.mine ? 1 : .45; ctx.drawImage(ICON[g.item].c, cx - 10, cy - 12, 20, 20); ctx.globalAlpha = 1; }]); }
@@ -1200,7 +1222,7 @@ export function drawMini(m: CanvasRenderingContext2D, world: World, players: RPl
     m.canvas.width = W * 2; m.canvas.height = H * 2;
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const t = world.map[y * W + x]; g.fillStyle = t === VOID ? '#05070d' : t === DECK ? '#3a5058' : t === WALL ? '#6a8a92' : t === CRATER ? '#2c2538' : t === FUNGAL ? '#3a2448' : t === LAVA ? '#ff6a2a' : t === ICE ? '#8fb8d0' : t === MOSS ? '#24604a' : t === WATER ? '#0f2a3a' : t === GLASS ? '#5a4a78' : t === PLASMA ? '#ff5ad8' : '#463d55'; g.fillRect(x * 2, y * 2, 2, 2); if (world.block[y * W + x]) { g.fillStyle = '#0006'; g.fillRect(x * 2, y * 2, 2, 2); } }
     const col: Record<string, string> = { ferrite: '#c06a3e', cobalt: '#5584dc', xenite: '#6ff0c8', wreck: '#8a8f9c', hulk: '#8a8f9c', glowcap: '#5fd4c4', sporepod: '#b07ae0', silkweed: '#e8dcb0', titanium: '#eef2ff', aurium: '#e8c25a', iridium: '#b8a8ff', emberite: '#ff7a3a', cryonite: '#9ee8ff', emberroot: '#ff8f3a', frostberry: '#9ee8ff', pad: '#5fd4c4', viridium: '#7dffb0', solarite: '#ffd25a', voidsteel: '#b8a8ff', starcore: '#ff9ad8', lumen: '#a8fff0', glowfruit: '#7dffb0', starbloom: '#ff9ad8', stargate: '#ffffff', supergate: '#ffffff', cruiser: '#8a8f9c', ark: '#e8dcb0', shrine: '#8ad8ff', lair: '#ff6b8a', debris: '#ffd25a', ilun: '#8ad8ff', sareth: '#b8a0ff', oma: '#ffb8e0', ag_log: '#8ad8ff', ag_gap: '#8ad8ff', ag_rope: '#8ad8ff', ag_wall: '#8ad8ff', ag_pipe: '#8ad8ff', aetherium: '#7ad8ff', umbrite: '#8a6ad8', voidbloom: '#b48aff', relic: '#8a8f9c', derelict: '#ff4a4a', sol: '#8ad8ff' };
-    for (const o of world.objs) { if (o.type === 'debris') continue; /* hidden: players find pods on their own */ g.fillStyle = col[o.type] || '#ffd25a'; g.fillRect(o.x * 2, o.y * 2, 2, 2); }
+    for (const o of world.objs) { if (o.type === 'debris' || o.type === 'void_tear' || o.type === 'light_altar' || o.type === 'vael_forge') continue; /* hidden: players find pods on their own */ g.fillStyle = col[o.type] || '#ffd25a'; g.fillRect(o.x * 2, o.y * 2, 2, 2); }
   }
   m.drawImage(mbase, 0, 0);
   for (const e of enemies) { const boss = !!ENEMY[e.kind].boss; m.fillStyle = boss ? '#ff6b8a' : '#ff4a4a'; const s = boss ? 4 : 2; m.fillRect(Math.round(e.px) * 2 - (s - 2) / 2, Math.round(e.py) * 2 - (s - 2) / 2, s, s); }

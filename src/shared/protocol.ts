@@ -2,7 +2,7 @@
 import type { EnemyKind, EquipSlot, ItemId, Look, PlayerSave, SkillId, Station, Style, UiKind } from './data.ts';
 import type { MapId } from './world.ts';
 
-export type ItemOp = 'eat' | 'equip' | 'offhand' | 'drop' | 'dropAll' | 'deposit' | 'sell' | 'sellAll' | 'offer' | 'summon';
+export type ItemOp = 'eat' | 'equip' | 'offhand' | 'drop' | 'dropAll' | 'deposit' | 'sell' | 'sellAll' | 'offer' | 'summon' | 'read';
 
 /** Browser → server. The server checks every field; the client is never trusted. */
 export type C2S =
@@ -23,6 +23,8 @@ export type C2S =
   | { t: 'market'; op: 'view' } | { t: 'market'; op: 'list'; slot: number; qty: number; price: number } | { t: 'market'; op: 'buy'; id: number; qty: number } | { t: 'market'; op: 'cancel'; id: number }
   | { t: 'bounty'; op: 'new' | 'buy'; id?: string }
   | { t: 'hydro'; op: 'plant' | 'harvest'; plot: number; slot?: number }
+  | { t: 'job'; op: 'pick' | 'abandon' | 'holders'; id?: string }
+  | { t: 'ability'; id: string }
   | { t: 'depositAll' }
   | { t: 'sellCargo' }
   | { t: 'buy'; item: ItemId }
@@ -75,7 +77,7 @@ export type S2C =
   | { t: 'authFail'; reason: string; mode?: string }
   | { t: 'welcome'; id: number; name: string; save: PlayerSave; token: string; version: string; map: MapId }
   | { t: 'self'; save: PlayerSave }
-  | { t: 'tick'; tk: number; players: PlayerView[]; enemies: EnemyView[]; dep: number[]; ground: GroundView[]; splats: Splat[]; tele: TeleView[]; ev: EventView | null }
+  | { t: 'tick'; tk: number; players: PlayerView[]; enemies: EnemyView[]; dep: number[]; ground: GroundView[]; splats: Splat[]; tele: TeleView[]; ev: EventView | null; tur: { x: number; y: number }[] }
   | { t: 'msg'; text: string; c?: 'g' | 'w' | 'y' | 'r' }
   | { t: 'rare'; item: string }
   | { t: 'chat'; id: number; name: string; text: string }
@@ -99,6 +101,9 @@ export type S2C =
   | { t: 'forged'; text: string }
   | { t: 'xp'; skill: SkillId; amt: number }
   | { t: 'doors'; open: number[] }
+  | { t: 'cds'; cds: Record<string, number>; tk: number }
+  | { t: 'jobs'; holders: Record<string, string[]> }
+  | { t: 'fx'; id: string; x: number; y: number; c: string; tx?: number; ty?: number }
   | { t: 'hiscores'; rows: HiscoreRow[] }
   | { t: 'market'; listings: MarketListing[]; tax: number; now: number }
   | { t: 'wboss'; b: { world: string; kind: EnemyKind; x: number; y: number; hp: number; max: number; until: number } | null }

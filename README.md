@@ -43,6 +43,24 @@ Every successful gather has a small chance of a rare find: about 1 in 800, a lit
 
 Amulets go in the new Amulet slot and add accuracy, power and armour. Sell all leaves rare finds in your cargo.
 
+## Occupations
+
+At combat level 60 every pilot picks an occupation (J). It levels up from fighting and from using its abilities (keys 1 and 2, or the bar at the bottom of the screen). Changing later costs 25,000 credits.
+
+| Job | Rarity | Places | What it does |
+|---|---|---|---|
+| Vanguard | Common | anyone | Less damage taken; **Taunt** pulls enemies onto you |
+| Medic | Common | anyone | **Stabilise** saves a nearby pilot from a knockout once a minute; **Triage** heals the group |
+| Engineer | Common | anyone | Softens red-tile hits for the group; **Turret** shoots for you |
+| Scout | Common | anyone | Evasion; red tiles appear a tick sooner for everyone; **Dash** |
+| Marksman | Common | anyone | Harder gun hits; **Mark** makes a target take more damage from everyone |
+| Bulwark, Lifeweaver, Artificer, Pathfinder, Deadeye | Epic | 3 each | Stronger versions of the five. From very rare scrolls (bosses, the Derelict), read by the matching common job |
+| Void Walker | Legendary | 2 | **Phase** through red tiles; much stronger on Umbra. Hidden on Umbra, or a scroll |
+| Warden of Light | Legendary | 1 | **Aegis**: the group takes 60% less damage; heals nearby. Hidden on Umbra, or a scroll |
+| Heir of the First Forge | Unique | 1 | Only their crafted gear can roll Fine, Superior, Epic or Legendary (Legendaries carry the Heir's name); each good piece permanently raises their stats; **Shatter**, then **Armory** after 3 Legendaries; wields their graded gear 10 levels early. Hidden on Zenith |
+
+Hidden jobs whisper to pilots who are ready. Limited places go back to the pool if the holder stays away for 30 days, and the job window lists who holds what. In the boss sims, a crew with occupations and no Agility beats the Colossus, Sovereign, Leviathan and Starwyrm (crews without either lose); the Empress still needs Agility.
+
 ## Endgame: Umbra and the Derelict
 
 - **Umbra** (levels 100–150), a fourth world whose sun was eaten. After beating the Zenith Sovereign, Seer Oma's quest *The Far Gate* powers up the Zenith stargate (only a gate on Zenith can reach Umbra). At Last Light, Keeper Sol has two more main quests, ending with *The Eclipse Empress* (level 150, best with five).
@@ -136,6 +154,7 @@ npx tsx scripts/social-test.ts # with the server running: two bots test friends,
 npx tsx scripts/craft-test.ts  # with the server running: refining, fabricating, equipping, old-save migration
 npx tsx scripts/boss-sim.ts    # offline: crews fight every boss arena, dodging red tiles, with and without Agility
 npx tsx scripts/story-sim.ts   # offline: tutorial, Veyl, Agility, shrines, arena, dialling, groups, friends, gear
+npx tsx scripts/jobs-sim.ts    # offline: occupations, abilities, scroll caps, hidden jobs, the Heir's crafting, 30-day release
 npx tsx scripts/umbra-sim.ts   # offline: Umbra (layout, gate, gear) and bots clearing every Derelict tier
 npx tsx scripts/world-sim.ts   # offline: market board, bounties, hydroponics, world bosses
 npx tsx scripts/qol-sim.ts     # offline: notes, loadouts, pets, collection log, achievements, hiscores, backups

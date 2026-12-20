@@ -5,7 +5,7 @@ import { rmSync } from 'node:fs';
 rmSync('/tmp/starhold-world-sim', { recursive: true, force: true });
 const { Universe } = await import('../src/server/game.ts');
 const { flushStore, loadStore, meta, register, repair, takeMail } = await import('../src/server/store.ts');
-const { CROPS, ENEMY, ITEMS, freshSave, xpFor } = await import('../src/shared/data.ts');
+const { CROPS, ENEMY, ITEMS, combatLevel, freshSave, xpFor } = await import('../src/shared/data.ts');
 type P = ReturnType<InstanceType<typeof Universe>['join']>;
 
 let ok = true; const check = (c: boolean, m: string) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) ok = false; };
@@ -45,7 +45,7 @@ const remi = u.join(fake('Remi'), 'Remi', freshSave()); clear(remi);
 for (const s of ['attack', 'strength', 'defence', 'hull'] as const) remi.save.xp[s] = xpFor(40);
 remi.ui = 'bounty'; u.handle(remi, { t: 'bounty', op: 'new' });
 const b = remi.save.bounty!;
-check(!!b && b.total >= 15 && ENEMY[b.kind].lvl <= 45 && !ENEMY[b.kind].boss, `Kol hands out a bounty: ${b?.total} × ${b && ENEMY[b.kind].name}`);
+check(!!b && b.total >= 15 && ENEMY[b.kind].lvl <= combatLevel(remi.save.xp) + 5 && !ENEMY[b.kind].boss, `Kol hands out a bounty: ${b?.total} × ${b && ENEMY[b.kind].name}`);
 u.handle(remi, { t: 'bounty', op: 'new' }); check(said('Remi', /Finish your bounty first/), 'one bounty at a time');
 const G = k as never as { bountyKill: (p: P, kind: string) => void };
 for (let i = 0; i < b.total; i++) G.bountyKill.call(k, remi, b.kind);

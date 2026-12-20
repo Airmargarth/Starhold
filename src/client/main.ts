@@ -12,6 +12,7 @@ import type { C2S, GroundView, GroupMember, ItemOp, S2C, TradeView } from '../sh
 import { ICON } from './icons.ts';
 import { ACHIEVEMENTS, BANK_TABS, COLLECTION, bankTab, collected, totalLevel, type BankTab } from '../shared/extras.ts';
 import type { HiscoreRow, MarketListing } from '../shared/protocol.ts';
+import { COMMON_JOBS, JOBS, JOB_PICK_LEVEL, JOB_SWITCH_COST, RARITY_COLOR, RARITY_NAME, SCROLLS, abilitiesOf, jobBonus, jobLevel, type JobId } from '../shared/jobs.ts';
 import { fx, updateParticles, nightness, timeLabel } from './fx.ts';
 import { audioSettings, initAudio, setMood, setMusic, setSfx, sfx } from './audio.ts';
 import { CRATER, DECOR, FUNGAL, H, PAD_NAMES, PAD_WORLD, type PadId } from '../shared/world.ts';
@@ -62,10 +63,11 @@ const dials: Scene['dials'] = new Map();
 let puzzle: Scene['puzzle'] = null;
 let party: GroupMember[] | null = null, groupInvite: string | null = null;
 let autoOn = false, lastTk = 0, tickAt = 0;
-let local: { kind: 'unlocks'; skill: SkillId } | { kind: 'inspect'; data: Extract<S2C, { t: 'inspect' }> } | { kind: 'log'; tab: 'col' | 'ach' } | { kind: 'hiscores'; rows: HiscoreRow[] | null; skill: string } | null = null;
+let local: { kind: 'job' } | { kind: 'unlocks'; skill: SkillId } | { kind: 'inspect'; data: Extract<S2C, { t: 'inspect' }> } | { kind: 'log'; tab: 'col' | 'ach' } | { kind: 'hiscores'; rows: HiscoreRow[] | null; skill: string } | null = null;
 let bankQ = '', bankT: BankTab = 'all', bankNoted = false;
 let market: MarketListing[] = [], marketTax = .02, marketQ = '', marketTab: 'buy' | 'mine' = 'buy';
 let wboss: Extract<S2C, { t: 'wboss' }>['b'] = null;
+let turrets: { x: number; y: number }[] = [], cds: Record<string, number> = {}, jobHolders: Record<string, string[]> = {};
 let dialSel: number[] = [];
 // Client-side prediction: your own pilot starts walking the moment you click, along the same path the
 // server will compute, and is pulled back into line with the server's positions as each tick arrives.
@@ -152,7 +154,7 @@ function onMessage(m: S2C) {
     case 'lvl': { sfx.level(); const mm = me(); if (mm) fx.ring(mm.px, mm.py, '#ffd25a'); const e = $('lvl'); e.classList.remove('rare'); e.textContent = `${SKILL_NAME[m.skill]} level ${m.level}`; const s = document.createElement('small'); s.textContent = m.note; e.append(s); e.classList.add('on'); clearTimeout(lvlTimer); lvlTimer = window.setTimeout(() => e.classList.remove('on'), 2600); break; }
     case 'rare': {
       sfx.rare(); const mm = me(); if (mm) { fx.ring(mm.px, mm.py, '#ffd25a'); fx.burst(mm.px, mm.py, '#ffe08a', 30); }
-      const e = $('lvl'); e.textContent = m.item === 'ach' ? 'Achievement!' : 'Rare find!'; const s = document.createElement('small'); s.textContent = m.item === 'ach' ? 'See your log (L)' : name(m.item); e.append(s);
+      const e = $('lvl'); e.textContent = m.item === 'ach' ? 'Achievement!' : m.item === 'job' ? 'New occupation!' : m.item === 'whisper' ? 'A whisper…' : 'Rare find!'; const s = document.createElement('small'); s.textContent = m.item === 'ach' ? 'See your log (L)' : m.item === 'job' ? 'See your job (J)' : m.item === 'whisper' ? 'Check your messages' : name(m.item); e.append(s);
       if (local?.kind === 'log' && !ui) drawWin();
       e.classList.add('on', 'rare'); clearTimeout(lvlTimer); lvlTimer = window.setTimeout(() => e.classList.remove('on', 'rare'), 3400); break;
     }
@@ -176,6 +178,9 @@ function onMessage(m: S2C) {
     }
     case 'friendReq': msg(`${m.from} wants to be friends. Open the Friends tab to accept.`, 'y'); sfx.open(); break;
     case 'inspect': local = { kind: 'inspect', data: m }; if (!ui) drawWin(); break;
+    case 'cds': cds = m.cds; cdTk = m.tk; renderAbil(); break;
+    case 'jobs': jobHolders = m.holders; if (local?.kind === 'job' && !ui) drawWin(); break;
+    case 'fx': if (m.id === 'shot' && m.tx !== undefined) { bolts.push({ x0: m.x, y0: m.y, x1: m.tx, y1: m.ty!, t: performance.now(), c: m.c }); sfx.shoot(); } else { fx.ring(m.x, m.y, m.c); fx.burst(m.x, m.y, m.c, 18); sfx.rare(); } break;
     case 'doors': for (const i of m.open) { world.block[i] = 0; world.decor[i] = 0; } sfx.open(); break;
     case 'market': market = m.listings; marketTax = m.tax; if (ui === 'market') drawWin(); break;
     case 'wboss': { const was = wboss; wboss = m.b; renderBoss(); if (m.b && !was) sfx.rare(); break; }
@@ -242,7 +247,7 @@ function onTick(m: Extract<S2C, { t: 'tick' }>) {
     }
   }
   for (const [p, eid, c] of shots) { const e = enemies.get(eid); if (!e) continue; if (p.w && ITEMS[p.w].splash) { for (let k = 0; k < 5; k++) setTimeout(() => fx.sparks(p.tx + (e.tx - p.tx) * k / 4, p.ty + (e.ty - p.ty) * k / 4, k % 2 ? '#ffb35a' : '#ff5a2a', 4, 14), k * 40); fx.burst(e.tx, e.ty, '#ff7a3a', 10); } else bolts.push({ x0: p.px, y0: p.py, x1: e.tx, y1: e.ty, t: now, c }); }
-  ground = m.ground; dep = new Set(m.dep);
+  ground = m.ground; dep = new Set(m.dep); turrets = m.tur ?? [];
   if (m.ev) { const o = evv && evv.kind === m.ev.kind ? evv : null; evv = { kind: m.ev.kind, x: m.ev.x, y: m.ev.y, n: m.ev.n, px: o ? o.px : m.ev.x, py: o ? o.py : m.ev.y }; }
   else if (evv) { fx.burst(evv.x, evv.y, evv.kind === 'meteor' ? '#ff9a5a' : evv.kind === 'rift' ? '#c89aff' : '#ffffff', 20); evv = null; }
   lastTk = m.tk; tickAt = now;
@@ -328,7 +333,7 @@ function frame(now: number) {
   render(ctx, {
     world, camX, camY, players: [...players.values()], enemies: [...enemies.values()], ground, dep, hover, marker, splats, bolts, flash, dark,
     ringUp: !!save?.raised.includes('kessra'), superUp: !!save?.raised.includes('vesper'), glyphs: new Set(save?.glyphs ?? []), debris: new Set(save?.debris ?? []),
-    teles, dials, puzzle, goal: questGoal(), ev: evv, meteorFall,
+    teles, dials, puzzle, goal: questGoal(), ev: evv, meteorFall, turrets,
   }, cw, ch, now / 1000);
   if (puzzle && now - lastPuzzleDraw > 100) renderPuzzle();
   ctx.restore();
@@ -438,6 +443,8 @@ document.addEventListener('keydown', e => {
   if (e.key.toLowerCase() === 'e') quickEat();
   if (e.key.toLowerCase() === 'a') send({ t: 'auto', on: !autoOn });
   if (e.key.toLowerCase() === 'm') toggleMap();
+  if (e.key.toLowerCase() === 'j') openLocal({ kind: 'job' });
+  if (e.key === '1' || e.key === '2') { const ab = save ? abilitiesOf(save)[Number(e.key) - 1] : null; if (ab) send({ t: 'ability', id: ab.id }); }
   if (e.key.toLowerCase() === 'l') openLocal({ kind: 'log', tab: 'col' });
   if (e.key.toLowerCase() === 'h') openHiscores();
   if (e.key === 'ArrowLeft' || e.key === '[') { e.preventDefault(); rotate(-1); }
@@ -459,7 +466,36 @@ $('bauto').addEventListener('click', () => send({ t: 'auto', on: !autoOn }));
 $('bmap').addEventListener('click', () => toggleMap());
 $('blog').addEventListener('click', () => openLocal({ kind: 'log', tab: 'col' }));
 $('bhs').addEventListener('click', () => openHiscores());
-function openLocal(l: NonNullable<typeof local>) { local = l; if (ui) send({ t: 'close' }); ui = null; drawWin(); }
+$('bjob').addEventListener('click', () => openLocal({ kind: 'job' }));
+// ---------- job abilities ----------
+let cdTk = 0;
+function renderAbil() {
+  const el = $('abil'); if (!save) return; const abs = abilitiesOf(save);
+  if (!abs.length) { el.innerHTML = ''; el.style.display = 'none'; return; }
+  el.style.display = 'flex';
+  el.innerHTML = abs.map((a, i) => { const left = Math.max(0, (cds[a.id] ?? 0) - lastTk); return `<button data-ab="${a.id}" class="${left ? 'cd' : ''}" title="${esc(a.name)}: ${esc(a.desc)} (key ${i + 1}, every ${(a.cd * .6).toFixed(0)}s)"><b>${i + 1}</b>${esc(a.name)}${left ? `<i>${Math.ceil(left * .6)}s</i>` : ''}</button>`; }).join('');
+  el.querySelectorAll<HTMLButtonElement>('[data-ab]').forEach(b => b.onclick = () => send({ t: 'ability', id: b.dataset.ab! }));
+}
+setInterval(renderAbil, 600);
+function jobHtml() {
+  const s = save!, j = s.job as JobId | null, cb = combatLevel(s.xp);
+  const legends = (Object.keys(JOBS) as JobId[]).filter(k => JOBS[k].rarity !== 'common').map(k => { const J = JOBS[k], h = jobHolders[k] ?? []; return `<div class="row"><div class="t"><span style="color:${RARITY_COLOR[J.rarity]}">${esc(J.name)}</span> <small class="rar">${RARITY_NAME[J.rarity]}</small><small>${h.length ? esc(h.join(', ')) : 'Nobody yet'} · ${h.length}/${J.cap} place${J.cap === 1 ? '' : 's'} taken</small></div></div>`; }).join('');
+  let h = '<h2>Occupation</h2>';
+  if (!j) {
+    h += cb < JOB_PICK_LEVEL ? `<p>At combat level ${JOB_PICK_LEVEL} you can take up an occupation: a role that helps your group in its own way and grows with you. You are combat ${cb}.</p>` : '<p>Choose an occupation. You can change later for a fee, and rarer jobs grow out of these.</p>';
+    h += COMMON_JOBS.map(k => { const J = JOBS[k]; return `<div class="row job"><div class="t"><b>${esc(J.name)}</b><small>${esc(J.desc)}</small><small>${J.passive.map(esc).join(' · ')}</small><small>Ability: <b>${esc(J.abilities[0].name)}</b>, ${esc(J.abilities[0].desc)}</small></div>${cb >= JOB_PICK_LEVEL ? `<button class="btn" data-jp="${k}">Choose</button>` : ''}</div>`; }).join('');
+  } else {
+    const J = JOBS[j], L = jobLevel(s), b = jobBonus(s, world.id);
+    h += `<div class="jobhead" style="border-color:${RARITY_COLOR[J.rarity]}"><b style="color:${RARITY_COLOR[J.rarity]}">${esc(J.name)}</b> <small class="rar">${RARITY_NAME[J.rarity]}${J.cap ? ` · ${J.cap === 1 ? 'only one pilot' : `${J.cap} places`}` : ''}</small><p>${esc(J.desc)}</p><p>Job level <b>${L}</b>/99 · ${s.jxp.toLocaleString()} xp. Job xp comes from fighting and from using your abilities.</p></div>
+    <h3>Passive</h3><ul>${J.passive.map(x => `<li>${esc(x)}</li>`).join('')}</ul>
+    <h3>Abilities</h3>${J.abilities.map((a, i) => { const ok = abilitiesOf(s).some(x => x.id === a.id); return `<div class="row ${ok ? '' : 'locked'}"><div class="t"><b>${i + 1}. ${esc(a.name)}</b> <small>every ${(a.cd * .6).toFixed(0)}s</small><small>${esc(a.desc)}</small></div></div>`; }).join('')}
+    ${j === 'heir' ? `<h3>Your forge</h3><p>Graded pieces forged: Fine ${s.heir.g[1]}, Superior ${s.heir.g[2]}, Epic ${s.heir.g[3]}, Legendary ${s.heir.g[4]}. Permanent growth: accuracy +${s.heir.acc}, power +${s.heir.pow}, armour +${s.heir.def} (each up to 120).</p>` : ''}
+    ${b.dr || b.eva || b.dmgPct || b.rangedPct ? `<p class="cap">Right now: ${[b.dr ? `damage reduction +${b.dr.toFixed(1)}%` : '', b.eva ? `evasion +${b.eva.toFixed(1)}%` : '', b.dmgPct ? `damage +${b.dmgPct}%` : '', b.rangedPct ? `ranged damage +${b.rangedPct.toFixed(1)}%` : ''].filter(Boolean).join(', ')}.</p>` : ''}
+    ${J.rarity === 'common' ? `<h3>Change occupation</h3><p class="cap">Costs ${JOB_SWITCH_COST.toLocaleString()} credits. Your job level carries over.</p><div class="jsw">${COMMON_JOBS.filter(k => k !== j).map(k => `<button class="btn alt" data-jp="${k}">${esc(JOBS[k].name)}</button>`).join('')}</div>` : `<button class="btn alt" id="jab">Give up ${esc(J.name)}</button><p class="cap">Gives your place back to the pool${J.base ? ` and makes you a ${JOBS[J.base].name} again` : ''}.</p>`}`;
+  }
+  return h + `<h3>Legends of the server</h3><p class="cap">Rarer jobs are limited. Epic jobs come from very rare scrolls, Legendary and Unique ones from hidden places only the worthy are told about. A limited job goes back to the pool if its holder stays away for 30 days.</p>${legends}`;
+}
+function openLocal(l: NonNullable<typeof local>) { local = l; if (ui) send({ t: 'close' }); ui = null; if (l.kind === 'job') send({ t: 'job', op: 'holders' }); drawWin(); }
 function openHiscores() { openLocal({ kind: 'hiscores', rows: null, skill: 'total' }); send({ t: 'hiscores' }); }
 // ---------- the world map ----------
 function toggleMap() {
@@ -514,7 +550,7 @@ document.querySelectorAll<HTMLButtonElement>('#tabs button').forEach(b => b.oncl
   document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('on', x === b));
   document.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x.id === 'tab-' + b.dataset.t));
 });
-function renderAll() { renderInv(); renderSkills(); renderGear(); renderQuest(); renderFriends(); renderBars(); renderParty(); if (ui || local) drawWin(); }
+function renderAll() { renderAbil(); renderInv(); renderSkills(); renderGear(); renderQuest(); renderFriends(); renderBars(); renderParty(); if (ui || local) drawWin(); }
 function renderBars() {
   if (!save) return; const m = maxHp(), hp = Math.min(save.hp, m);
   $('hpBar').style.width = (hp / m * 100) + '%'; $('hpTxt').textContent = `Health ${hp} / ${m}`; $('hpBox').classList.toggle('low', hp / m < .3);
@@ -531,6 +567,7 @@ function invOptions(i: number): Opt[] {
   const n = count(id);
   if (ui === 'shop') { o.push(op(isNote(id) ? 'Sell 1' : 'Sell', `${it.name} (${it.value} cr)`, 'sell')); if (n > 1) o.push(op('Sell all', `${n} × ${it.name} (${(it.value * n).toLocaleString()} cr)`, 'sellAll')); }
   if (ITEMS[id].pet) o.push(op('Summon', it.name, 'summon'));
+  if (SCROLLS[id]) o.push(op('Read', it.name, 'read'));
   if (it.heal) o.push(op('Eat', it.name, 'eat'));
   if (it.slot) o.push(op('Equip', it.name, 'equip'));
   if (it.slot === 'weapon' && isOffWeapon(id)) o.push(op('Equip offhand', it.name, 'offhand'));
@@ -938,6 +975,8 @@ function drawLocal() {
   if (local.kind === 'unlocks') {
     const s = local.skill, L = lvl(s), list = unlocksFor(s);
     h = `<h2>${SKILL_NAME[s]} unlocks</h2><p>You are level ${L}${s === 'agility' && !save.agility ? ' (the Veyl have not taught you yet)' : ''}. Up to ${maxLevel(s)}.</p>${list.map(u => `<div class="ul ${u.lvl <= L ? 'done' : ''}"><b>${u.lvl}</b>${u.icon ? `<img src="${u.icon}" alt="">` : ''}<span>${esc(u.text)}</span></div>`).join('') || '<p>Nothing to unlock.</p>'}`;
+  } else if (local.kind === 'job') {
+    h = jobHtml();
   } else if (local.kind === 'log') {
     const tab = local.tab, n = collected(save), tot = COLLECTION.reduce((a, c) => a + c.items.length, 0);
     h = `<h2>Pilot log</h2><div class="tabs2"><button data-lt="col" class="${tab === 'col' ? 'on' : ''}">Collection log (${n}/${tot})</button><button data-lt="ach" class="${tab === 'ach' ? 'on' : ''}">Achievements (${save.ach.length}/${ACHIEVEMENTS.length})</button></div>`;
@@ -962,6 +1001,8 @@ function drawLocal() {
   win.style.display = 'block';
   win.innerHTML = `<button class="x" aria-label="Close">✕</button>` + h;
   win.querySelector<HTMLButtonElement>('.x')!.onclick = () => { local = null; win.style.display = 'none'; };
+  win.querySelectorAll<HTMLButtonElement>('[data-jp]').forEach(b => b.onclick = () => { const k = b.dataset.jp!; if (save?.job && !confirm(`Change to ${JOBS[k as JobId].name} for ${JOB_SWITCH_COST.toLocaleString()} credits?`)) return; send({ t: 'job', op: 'pick', id: k }); });
+  win.querySelector('#jab')?.addEventListener('click', () => { if (confirm('Really give up your job? Someone else may take the place.')) send({ t: 'job', op: 'abandon' }); });
   win.querySelectorAll<HTMLButtonElement>('[data-lt]').forEach(b => b.onclick = () => { local = { kind: 'log', tab: b.dataset.lt as 'col' | 'ach' }; drawWin(); });
   const hs = win.querySelector<HTMLSelectElement>('#hssk'); if (hs && local.kind === 'hiscores') { hs.value = local.skill; hs.onchange = () => { if (local?.kind === 'hiscores') { local.skill = hs.value; drawWin(); } }; }
   if (local.kind === 'inspect') { const n = local.data.name; win.querySelector('#insinv')?.addEventListener('click', () => send({ t: 'group', op: 'invite', name: n })); win.querySelector('#insfr')?.addEventListener('click', () => send({ t: 'friend', op: 'add', name: n })); }

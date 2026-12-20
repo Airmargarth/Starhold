@@ -2,7 +2,7 @@
 // Browsers only send intentions ("walk there", "mine that"); the server decides what actually happens.
 import { WebSocket } from 'ws';
 import {
-  BOUNTY_SHOP, CROPS, WORLD_BOSS, plotCount, CRAFT, ENEMY, EQUIP_SLOTS, GEMS, PETS, isNote, unnote, SKILLS, INV_SIZE, ITEMS, MAX_SOCKETS, MAX_UPGRADE, gemOf, isOffWeapon, mergeCost, parseItem, socketCost, upgradeCost, variantId, OBJ, SHOPS, SKILL_NAME, STATION_SKILL, START, burnChance, cleanLook, combatLevel, combatStats, enemyXpMul, isItem, levelOf, maxLevel, moveSpeed, rollRare,
+  gradedId, BOUNTY_SHOP, CROPS, WORLD_BOSS, plotCount, CRAFT, ENEMY, EQUIP_SLOTS, GEMS, PETS, isNote, unnote, SKILLS, INV_SIZE, ITEMS, MAX_SOCKETS, MAX_UPGRADE, gemOf, isOffWeapon, mergeCost, parseItem, socketCost, upgradeCost, variantId, OBJ, SHOPS, SKILL_NAME, STATION_SKILL, START, burnChance, cleanLook, combatLevel, combatStats, enemyXpMul, isItem, levelOf, maxLevel, moveSpeed, rollRare,
   type EnemyKind, type EquipSlot, type ItemId, type Job, type ObjType, type PlayerSave, type QuestState, type SkillId, type Station, type UiKind,
 } from '../shared/data.ts';
 import { DUNGEONS, dungeonOf, type DungeonTier, H, TICK_MS, ARENA_CENTER, COURSES, DIRS, PAD_NAMES, SHRINE_LVL, W, WORLDS, WORLD_ORDER, World, cheb, isArena, los, type MapId, type PadId, type WorldId, type WorldObj } from '../shared/world.ts';
@@ -11,8 +11,9 @@ import { ADDRESS, GLYPH_NAMES, GLYPH_WORLD, sameAddress } from '../shared/glyphs
 import type { C2S, EventView, EnemyView, GroundView, PlayerView, S2C, Splat, TeleView, TradeView } from '../shared/protocol.ts';
 import { accountName, allSaves, mail, meta, store, takeMail, touchMeta, updateOffline, type Listing } from './store.ts';
 import { ACHIEVEMENTS, COLLECTABLE, totalLevel } from '../shared/extras.ts';
+import { COMMON_JOBS, HEIR_CAP, HEIR_GROWTH, JOBS, JOB_PICK_LEVEL, JOB_SWITCH_COST, SCROLLS, SECRETS, abilitiesOf, familyOf, jobBonus, jobLevel, type AbilityId, type JobId } from '../shared/jobs.ts';
 
-interface Enemy { mhp?: number; owner?: number; until?: number; id: number; kind: EnemyKind; x: number; y: number; hx: number; hy: number; hp: number; cd: number; dead: boolean; resp: number; target: number | null; face: number; swing: boolean; dmg: Map<number, number>; teleAt: number; pat: number }
+interface Enemy { markUntil?: number; markPct?: number; mhp?: number; owner?: number; until?: number; id: number; kind: EnemyKind; x: number; y: number; hx: number; hy: number; hp: number; cd: number; dead: boolean; resp: number; target: number | null; face: number; swing: boolean; dmg: Map<number, number>; teleAt: number; pat: number }
 interface Ground { id: number; x: number; y: number; item: ItemId; q: number; exp: number; owner: number | null; publicAt: number }
 interface Tele { id: number; tiles: Set<number>; from: number; at: number; dmg: [number, number] }
 type Action =
@@ -40,6 +41,8 @@ export class Player {
   x: number; y: number;
   game!: Game;
   moveAcc = 0;
+  // job abilities: when each is ready again, and what is active until when (ticks)
+  cds: Partial<Record<AbilityId, number>> = {}; tauntUntil = 0; aegisUntil = 0; phaseUntil = 0; hasteUntil = 0; shatterUntil = 0; armoryUntil = 0; stabiliseAt = 0;
   hop: { obj: WorldObj; at: number } | null = null;
   course: { id: string; next: number } | null = null;
   puzzle: Puzzle | null = null;
@@ -54,7 +57,7 @@ export class Player {
   lvl(s: SkillId) { return levelOf(this.save.xp[s] || 0, s); }
   get maxHp() { return this.lvl('hull'); }
   get speed() { return moveSpeed(this.lvl('agility'), this.save.agility); }
-  stats() { return combatStats(this.save.xp, this.save.eq, this.lvl('agility'), this.save.agility); }
+  stats() { return combatStats(this.save.xp, this.save.eq, this.lvl('agility'), this.save.agility, jobBonus(this.save, this.game?.home)); }
 }
 
 /** What a single world's Game needs from the rest of the universe. */
@@ -120,6 +123,10 @@ export class Game {
     this.hub.broadcastAll({ t: 'msg', text: `${name} has landed on ${WORLDS[this.home].name}.`, c: 'g' });
     this.hub.sendOnline();
     for (const t of takeMail(name)) this.msg(p, t, 'y');
+    // a limited job that went back to the pool while you were away
+    const jj = save.job as JobId | null;
+    if (jj && JOBS[jj].rarity !== 'common' && !(meta.jobs[jj] ?? []).includes(name)) { save.job = JOBS[jj].base ?? null; this.msg(p, `You were away too long: your place as ${JOBS[jj].name} went back to the pool.`, 'w'); }
+    save.seen = Date.now();
     this.send(p, { t: 'wboss', b: this.hub.wbossView() });
     return p;
   }
@@ -138,9 +145,10 @@ export class Game {
   /** Receive a pilot from elsewhere, at (x, y). */
   receive(p: Player, at: [number, number], note: string) {
     p.game = this; p.save.world = this.home; p.path = []; p.action = null; p.anim = null; p.ui = null; p.uiQuest = null; p.cd = 0; p.moveAcc = 0;
+    p.cds = {}; p.tauntUntil = p.aegisUntil = p.phaseUntil = p.hasteUntil = p.shatterUntil = p.armoryUntil = 0;
     [p.x, p.y] = this.world.passable(at[0], at[1]) ? at : this.world.nearestOpen(at[0], at[1]) ?? this.respawnPoint();
     this.players.set(p.id, p);
-    this.send(p, { t: 'world', id: this.mapId, save: p.save });
+    this.send(p, { t: 'world', id: this.mapId, save: p.save }); this.send(p, { t: 'cds', cds: {}, tk: this.tk });
     if (note) this.msg(p, note, 'y');
     if (this.dtier && this.openDoors.length) this.send(p, { t: 'doors', open: this.openDoors });
   }
@@ -195,6 +203,7 @@ export class Game {
     this.hub.broadcastAll({ t: 'msg', text: `${p.name} has left.` });
   }
   persist(p: Player) {
+    p.save.seen = Date.now();
     if (this.arena) { p.save.world = this.home; p.save.pos = [...this.arena.exit]; }
     else p.save.pos = [p.x, p.y];
     store(p.name, p.save);
@@ -225,6 +234,8 @@ export class Game {
       case 'loadout': if (int(m.k, 0, 3) && p.ui !== 'trade') this.loadout(p, m.op, m.k); break;
       case 'hiscores': this.send(p, { t: 'hiscores', rows: hiscores() }); break;
       case 'market': if (p.ui === 'market') this.marketOp(p, m); break;
+      case 'job': this.jobOp(p, m.op, m.id); break;
+      case 'ability': if (typeof m.id === 'string') this.ability(p, m.id as AbilityId); break;
       case 'bounty': if (p.ui === 'bounty') this.bountyOp(p, m.op, m.id); break;
       case 'hydro': if (p.ui === 'hydro' && int(m.plot, 0, 5)) this.hydroOp(p, m.op, m.plot, m.slot); break;
       case 'pet': if (p.save.pet) { if (this.free(p) < 0) return this.cargoFull(p); this.addItem(p, p.save.pet, 1, false); p.save.pet = null; p.dirty = true; } break;
@@ -351,6 +362,19 @@ export class Game {
     const first = !p.save.clog[b]; p.save.clog[b] = (p.save.clog[b] || 0) + q; p.dirty = true;
     if (first) this.msg(p, `New collection log entry: ${ITEMS[b].name}.`, 'r');
   }
+  /** Job scrolls: very rare, from bosses, world bosses and the harder Derelict. They can be traded and sold. */
+  private rollScroll(p: Player, kind: EnemyKind) {
+    const E = ENEMY[kind], luck = 1 + p.stats().luck / 100;
+    const epic = ['scroll_bulwark', 'scroll_lifeweaver', 'scroll_artificer', 'scroll_pathfinder', 'scroll_deadeye'], legend = ['scroll_voidwalker', 'scroll_lightwarden'];
+    let pool: string[] | null = null;
+    if (E.world) { if (Math.random() < luck / 250) pool = legend; }
+    else if (kind === 'empress') { if (Math.random() < luck / 60) pool = legend; else if (Math.random() < luck / 30) pool = epic; }
+    else if (kind === 'overseer_omega') { if (Math.random() < luck / 150) pool = legend; else if (Math.random() < luck / 60) pool = epic; }
+    else if (Math.random() < luck / (kind === 'overseer' || kind === 'overseer_mk2' ? 90 : 120)) pool = epic;
+    if (!pool) return;
+    const id = pool[Math.floor(Math.random() * pool.length)]; this.giveOrBank(p, id); this.send(p, { t: 'rare', item: id });
+    this.hub.broadcastAll({ t: 'msg', text: `★★ ${p.name} found a ${ITEMS[id].name}!`, c: 'r' });
+  }
   /** Very rare pets. */
   rollPet(p: Player, pet: string, oneIn: number) {
     if (Math.random() >= (1 + p.stats().luck / 100) / oneIn) return;
@@ -386,6 +410,7 @@ export class Game {
   private achTick(p: Player) {
     // the first check after logging in catches up on everything already done, quietly, in one message
     const first = !p.achReady; p.achReady = true; let n = 0, cr = 0;
+    for (const [k, S] of Object.entries(SECRETS)) if (!p.save.stats[`wh_${k}`] && S.trigger(p.save, q => p.lvl(q)) && (meta.jobs[S.job]?.length ?? 0) < JOBS[S.job].cap) { p.save.stats[`wh_${k}`] = 1; p.dirty = true; this.msg(p, S.whisper, 'r'); this.send(p, { t: 'rare', item: 'whisper' }); }
     for (const a of ACHIEVEMENTS) {
       if (p.save.ach.includes(a.id)) continue;
       const [have, need] = a.prog(p.save); if (have < need) continue;
@@ -408,11 +433,12 @@ export class Game {
     const it = ITEMS[id];
     if (op === 'eat' && it.heal) {
       if (p.save.hp >= p.maxHp) return this.msg(p, 'Your health is already full.');
-      p.save.inv[slot] = null; p.save.hp = Math.min(p.maxHp, p.save.hp + it.heal); p.cd = Math.max(p.cd, 2); p.dirty = true;
-      this.msg(p, `You eat the ${it.name.toLowerCase()}. It restores ${it.heal} health.`, 'g');
+      const fh = Math.round(it.heal * (p.save.job === 'lifeweaver' ? 1.35 : p.save.job === 'medic' ? 1.2 : 1));
+      p.save.inv[slot] = null; p.save.hp = Math.min(p.maxHp, p.save.hp + fh); p.cd = Math.max(p.cd, 2); p.dirty = true;
+      this.msg(p, `You eat the ${it.name.toLowerCase()}. It restores ${fh} health.`, 'g');
       this.questEvent(p, { k: 'eat' });
     } else if (op === 'equip' && it.slot && it.req) {
-      if (p.lvl(it.req[0]) < it.req[1]) return this.msg(p, `You need ${SKILL_NAME[it.req[0]]} level ${it.req[1]} to equip that.`, 'w');
+      if (p.lvl(it.req[0]) < it.req[1] - (it.grade && p.save.job === 'heir' ? 10 : 0)) return this.msg(p, `You need ${SKILL_NAME[it.req[0]]} level ${it.req[1]} to equip that.`, 'w');
       const eq = p.save.eq, wep = eq.weapon ? ITEMS[eq.weapon] : null;
       // two-handed weapons and offhands can't be used together: the other one goes back into the cargo
       if (it.slot === 'weapon' && it.twoHand && eq.off) {
@@ -442,6 +468,8 @@ export class Game {
       const main = eq.weapon ? ITEMS[eq.weapon] : null;
       this.msg(p, main && !!main.range === !!it.range ? `You take the ${it.name.toLowerCase()} in your off hand. Dual wielding!` : `You take the ${it.name.toLowerCase()} in your off hand. It will strike once your main hand holds a matching ${it.range ? 'gun' : 'melee weapon'}.`);
       this.questEvent(p, { k: 'equip' });
+    } else if (op === 'read' && SCROLLS[id]) {
+      this.readScroll(p, id);
     } else if (op === 'summon' && it.pet) {
       p.save.inv[slot] = p.save.pet; p.save.invQ[slot] = 0; p.save.pet = id; p.dirty = true;
       this.msg(p, `${it.name} follows you now.`, 'g');
@@ -506,13 +534,28 @@ export class Game {
     p.action = a;
     this.craftOne(p, a); // the first one is made straight away
   }
+  /** The Heir of the First Forge: gear they make can come out graded, and each good piece makes them stronger. */
+  private heirGrade(p: Player, out: ItemId): ItemId {
+    if (p.save.job !== 'heir' || !ITEMS[out].slot) return out;
+    const r = Math.random() / (1 + jobLevel(p.save) / 200 + p.stats().luck / 100);
+    const g = r < .015 ? 4 : r < .08 ? 3 : r < .25 ? 2 : r < .6 ? 1 : 0;
+    if (!g) return out;
+    const id = gradedId(out, g, p.name), h = p.save.heir; h.g[g] = (h.g[g] || 0) + 1;
+    const grow = HEIR_GROWTH[g];
+    if (grow) { const k = (['acc', 'pow', 'def'] as const)[Math.floor(Math.random() * 3)]; h[k] = Math.min(HEIR_CAP, h[k] + grow); this.msg(p, `The forge answers you: your ${k === 'acc' ? 'accuracy' : k === 'pow' ? 'power' : 'armour'} grows by ${grow} for good (${h[k]}/${HEIR_CAP}).`, 'r'); }
+    this.jobXp(p, [0, 60, 150, 400, 1500][g]); p.dirty = true;
+    if (g >= 3) this.hub.broadcastAll({ t: 'msg', text: `★ ${p.name}, Heir of the First Forge, has forged ${g === 4 ? 'a Legendary' : 'an Epic'} item: ${ITEMS[id].name}!`, c: g === 4 ? 'r' : 'y' });
+    if (g === 4 && h.g[4] === 3) this.msg(p, 'Three Legendary works. Your forged weapons will now answer your call: you have learned Armory.', 'r');
+    return id;
+  }
   private craftOne(p: Player, a: Extract<Action, { type: 'craft' }>) {
     const r = CRAFT[a.station][a.idx], skill = STATION_SKILL[a.station];
     for (const [n, q] of Object.entries(r.need)) this.removeItem(p, n, q);
     const name = ITEMS[r.out].name.toLowerCase();
     if (a.station === 'galley' && Math.random() < burnChance(p.lvl(skill), r.lvl)) { this.addItem(p, 'burnt_food'); this.msg(p, `You burn the ${name}.`); }
     else {
-      this.addItem(p, r.out); this.gainXp(p, skill, r.xp);
+      const out = this.heirGrade(p, r.out);
+      this.addItem(p, out); this.gainXp(p, skill, r.xp);
       const an = /s$/.test(name) ? '' : /^[aeiou]/.test(name) ? 'an ' : 'a ';
       this.msg(p, `You ${a.station === 'galley' ? 'cook' : a.station === 'refinery' ? 'refine' : 'make'} ${an}${name}.`);
       this.questEvent(p, { k: 'make', item: r.out });
@@ -1191,6 +1234,7 @@ export class Game {
   // ---------- xp ----------
   gainXp(p: Player, s: SkillId, amt: number) {
     if (s === 'agility' && !p.save.agility) return;
+    if (p.save.job && (s === 'attack' || s === 'strength' || s === 'defence' || s === 'ranged')) this.jobXp(p, amt * .15);
     const before = p.lvl(s); p.save.xp[s] += Math.round(amt); p.dirty = true;
     this.send(p, { t: 'xp', skill: s, amt: Math.round(amt) });
     const L = p.lvl(s);
@@ -1227,6 +1271,7 @@ export class Game {
     this.enemyTick();
     this.teleTick();
     this.dungeonTick();
+    this.jobTick();
     // treasure drones vanish when their time runs out, or when their pilot leaves
     this.enemies = this.enemies.filter(e => {
       if (e.owner) return !e.dead && this.tk < e.until! && this.players.has(e.owner);
@@ -1246,7 +1291,7 @@ export class Game {
   private move(p: Player) {
     if (p.hop) { if (this.tk >= p.hop.at) this.land(p); return; }
     if (!p.path.length) { p.moveAcc = 0; return; }
-    p.moveAcc += p.speed;
+    p.moveAcc += p.speed * (p.hasteUntil >= this.tk ? 2 : 1);
     let n = Math.floor(p.moveAcc); p.moveAcc -= n;
     for (; n > 0 && p.path.length; n--) {
       const [nx, ny] = p.path[0];
@@ -1292,6 +1337,7 @@ export class Game {
         case 'debris': p.action = null; return this.debris(p, o);
         case 'lair': p.action = null; return this.lair(p, o);
         case 'derelict': p.action = null; return this.derelict(p, o);
+        case 'void_tear': case 'light_altar': case 'vael_forge': p.action = null; return this.secret(p, o);
         case 'exit': p.action = null; return this.hub.leaveArena(p, false);
         case 'stargate': case 'supergate': p.action = null; return this.useGate(p, o);
       }
@@ -1346,7 +1392,9 @@ export class Game {
     if (p.cd > 0) return;
     const st = p.stats(), E = ENEMY[e.kind];
     const hit = Math.random() < hitChance(st.accuracy, (E.def + 8) * 64);
-    const dmg = hit ? Math.min(e.hp, 1 + Math.floor(Math.random() * st.maxHit)) : 0;
+    const shatter = p.shatterUntil >= this.tk; if (shatter) p.shatterUntil = 0;
+    const mult = (e.markUntil && e.markUntil >= this.tk ? 1 + (e.markPct ?? 0) / 100 : 1) * (shatter ? 1.6 : 1);
+    const dmg = hit || shatter ? Math.min(e.hp, Math.round((1 + Math.floor(Math.random() * st.maxHit)) * mult)) : 0;
     p.cd = st.spd; p.swing = true; p.shotAt = e.id;
     e.hp -= dmg; this.splats.push({ on: 'e', id: e.id, d: dmg });
     if (dmg) {
@@ -1460,6 +1508,7 @@ export class Game {
       this.questEvent(p, { k: E.boss ? 'boss' : 'kill', enemy: e.kind });
       if (E.boss && (e.dmg.has(p.id) || this.arena)) { p.save.kc[e.kind] = (p.save.kc[e.kind] || 0) + 1; p.dirty = true; const pet = `pet_${e.kind}`; if (PETS[pet]) this.rollPet(p, pet, 40); }
       if (e.dmg.has(p.id) || this.arena) this.bountyKill(p, e.kind);
+      if (E.boss && (e.dmg.has(p.id) || this.arena)) this.rollScroll(p, e.kind);
       if (e.kind === 'goldbot' && p.id === e.owner) { p.save.stats.drones = (p.save.stats.drones || 0) + 1; this.rollPet(p, 'pet_goldbot', 12); }
       this.jobEvent(p, E.boss ? 'boss' : 'kill', e.kind);
       if (p.auto && p.id === top) p.autoLoot = drops.slice();
@@ -1552,14 +1601,16 @@ export class Game {
       }
     }
     if (!tiles.size) return;
-    this.teles.push({ id: this.nextTele++, tiles, from: this.tk, at: this.tk + T.warn, dmg: T.dmg });
+    // Scouts see it coming: a tick sooner (two for a Pathfinder) when one is close by
+    const early = Math.max(0, ...[...this.players.values()].filter(q => cheb(q.x, q.y, e.x, e.y) <= 20).map(q => q.save.job === 'pathfinder' ? 2 : q.save.job === 'scout' ? 1 : 0));
+    this.teles.push({ id: this.nextTele++, tiles, from: this.tk, at: this.tk + T.warn + early, dmg: T.dmg });
     this.broadcast({ t: 'msg', text: T.msg, c: 'w' });
   }
   private teleTick() {
     for (const t of this.teles) if (this.tk >= t.at) {
       for (const p of [...this.players.values()]) if (t.tiles.has(p.y * W + p.x)) {
         const boss = this.enemies.find(e => !e.dead && ENEMY[e.kind].tele); if (!boss) continue;
-        this.damage(p, boss, t.dmg[0] + Math.floor(Math.random() * (t.dmg[1] - t.dmg[0] + 1)));
+        this.damage(p, boss, t.dmg[0] + Math.floor(Math.random() * (t.dmg[1] - t.dmg[0] + 1)), true);
       }
     }
     this.teles = this.teles.filter(t => this.tk < t.at);
@@ -1586,11 +1637,12 @@ export class Game {
     this.damage(p, e, raw ? Math.max(1, Math.round(raw * (1 - st.dr / 100))) : 0);
   }
   private fightBack(p: Player, e: Enemy) { if (!p.action && !p.path.length && !p.trade && !p.hop && !p.puzzle) p.action = { type: 'fight', e }; }
-  private damage(p: Player, e: Enemy, dmg: number) {
+  private damage(p: Player, e: Enemy, dmg: number, tele = false) {
+    dmg = this.jobShield(p, dmg, tele);
     p.save.hp = Math.max(0, p.save.hp - dmg); p.dirty = true;
     this.splats.push({ on: 'p', id: p.id, d: dmg });
     this.fightBack(p, e);
-    if (p.save.hp <= 0) this.die(p);
+    if (p.save.hp <= 0 && !this.stabilise(p)) this.die(p);
   }
   private die(p: Player) {
     this.broadcast({ t: 'msg', text: `${p.name} was knocked out and beamed home.` });
@@ -1600,6 +1652,144 @@ export class Game {
     this.msg(p, this.mapId === 'kessra' ? 'Your suit beacon fires and pulls you back to Haven Outpost.' : 'Your suit beacon fires and pulls you back to base.', 'w');
     [p.x, p.y] = this.respawnPoint();
   }
+  // ---------- occupations ----------
+  jobXp(p: Player, amt: number) {
+    if (!p.save.job) return; const before = jobLevel(p.save); p.save.jxp += Math.round(amt); p.dirty = true;
+    const L = jobLevel(p.save); if (L > before) { this.msg(p, `Your ${JOBS[p.save.job as JobId].name} level is now ${L}.`, 'g'); if (L % 25 === 0 || L === 99) this.hub.broadcastAll({ t: 'msg', text: `${p.name} reached ${JOBS[p.save.job as JobId].name} level ${L}!`, c: 'y' }); }
+  }
+  private job(p: Player): JobId | null { return p.save.job as JobId | null; }
+  private near(p: Player, r: number) { return [p, ...this.hub.groupMates(p).filter(q => q.game === this && cheb(q.x, q.y, p.x, p.y) <= r)]; }
+  private sendCds(p: Player) { this.send(p, { t: 'cds', cds: p.cds, tk: this.tk }); }
+  jobOp(p: Player, op: string, id?: string) {
+    const cur = this.job(p), cb = combatLevel(p.save.xp);
+    if (op === 'holders') return this.send(p, { t: 'jobs', holders: meta.jobs });
+    if (op === 'pick') {
+      if (!id || !COMMON_JOBS.includes(id as JobId)) return;
+      if (cb < JOB_PICK_LEVEL) return this.msg(p, `You can take up an occupation at combat level ${JOB_PICK_LEVEL}.`, 'w');
+      if (cur && JOBS[cur].rarity !== 'common') return this.msg(p, `You are a ${JOBS[cur].name}. Give that up first if you really want a common job.`, 'w');
+      if (cur === id) return;
+      if (cur) { if (p.save.credits < JOB_SWITCH_COST) return this.msg(p, `Changing occupation costs ${JOB_SWITCH_COST.toLocaleString()} credits.`, 'w'); p.save.credits -= JOB_SWITCH_COST; }
+      p.save.job = id; p.dirty = true; p.cds = {};
+      this.msg(p, `You are now a ${JOBS[id as JobId].name}. Your abilities are on the bar at the bottom of the screen (keys 1 and 2).`, 'y');
+      return this.sendCds(p);
+    }
+    if (op === 'abandon') {
+      if (!cur || JOBS[cur].rarity === 'common') return;
+      this.releaseJob(p.name, cur); p.save.job = JOBS[cur].base ?? null; p.dirty = true; p.cds = {};
+      this.msg(p, `You give up being the ${JOBS[cur].name}. Its place is free for someone else.`, 'w');
+      this.hub.broadcastAll({ t: 'msg', text: `★ A place for ${JOBS[cur].name} is free again: ${p.name} gave it up.`, c: 'y' });
+    }
+  }
+  /** Claim a limited job, if a place is free. */
+  claimJob(p: Player, id: JobId) {
+    const J = JOBS[id], list = meta.jobs[id] ??= [];
+    if (list.includes(p.name)) return true;
+    if (list.length >= J.cap) { this.msg(p, `All the places for ${J.name} are taken (${list.join(', ')}).`, 'w'); return false; }
+    const cur = this.job(p); if (cur && JOBS[cur].rarity !== 'common') this.releaseJob(p.name, cur);
+    list.push(p.name); touchMeta(); p.save.job = id; p.dirty = true; p.cds = {};
+    this.send(p, { t: 'rare', item: 'job' });
+    this.msg(p, `You are now the ${J.name}! (${J.rarity === 'unique' ? 'The only one there is.' : `${list.length}/${J.cap} places taken.`})`, 'r');
+    this.hub.broadcastAll({ t: 'msg', text: `★★ ${p.name} has become ${J.rarity === 'unique' ? 'the one and only' : 'a'} ${J.name}, a ${J.rarity} job!`, c: 'r' });
+    this.sendCds(p); return true;
+  }
+  releaseJob(name: string, id: JobId) { const list = meta.jobs[id]; if (!list) return; meta.jobs[id] = list.filter(n => n !== name); touchMeta(); }
+  private readScroll(p: Player, id: ItemId) {
+    const j = SCROLLS[id]; if (!j) return; const J = JOBS[j], cur = this.job(p);
+    if (combatLevel(p.save.xp) < JOB_PICK_LEVEL) return this.msg(p, `You need combat level ${JOB_PICK_LEVEL} to understand this scroll.`, 'w');
+    if (J.base && cur !== J.base) return this.msg(p, `This scroll answers only to a ${JOBS[J.base].name}. (You could sell or trade it.)`, 'w');
+    if (cur === j) return this.msg(p, `You already are a ${J.name}.`);
+    if (this.claimJob(p, j)) this.removeItem(p, id, 1);
+  }
+  private secret(p: Player, o: WorldObj) {
+    const S = SECRETS[o.type as keyof typeof SECRETS]; if (!S) return;
+    const J = JOBS[S.job];
+    if (!S.trigger(p.save, k => p.lvl(k))) return this.msg(p, S.locked);
+    if (this.job(p) === S.job) return this.msg(p, 'It recognises you.');
+    const list = meta.jobs[S.job] ?? [];
+    if (list.length >= J.cap) return this.msg(p, `It stirs, then falls still. ${J.cap === 1 ? `${list[0]} already carries this power.` : 'Every place for this power is taken.'}`, 'w');
+    if (!this.hasAll(p, S.need)) return this.msg(p, `It wakes and waits. It wants: ${Object.entries(S.need).map(([i, n]) => `${n} × ${ITEMS[i].name.toLowerCase()}`).join(', ')}.`, 'y');
+    this.ask(p, `Become the ${J.name}?`, `${J.desc} This is a ${J.rarity} job${J.cap === 1 ? ' that only one pilot can hold' : ` with ${J.cap} places`}. It replaces your current occupation, and it goes back to the pool if you stay away for 30 days. The offering will be used up.`, 'Accept', 'Not yet', () => {
+      if (!this.hasAll(p, S.need)) return;
+      if (this.claimJob(p, S.job)) for (const [i, n] of Object.entries(S.need)) this.removeItem(p, i, n);
+    });
+  }
+  /** Use a job ability. */
+  ability(p: Player, id: AbilityId) {
+    const ab = abilitiesOf(p.save).find(a => a.id === id); if (!ab) return;
+    if ((p.cds[id] ?? 0) > this.tk) return;
+    const j = this.job(p)!, L = jobLevel(p.save), epic = JOBS[j].rarity === 'epic';
+    const fx = (c: string) => this.broadcast({ t: 'fx', id, x: p.x, y: p.y, c });
+    if (id === 'taunt') {
+      const R = epic ? 9 : 6; let n = 0;
+      for (const e of this.enemies) if (!e.dead && !e.owner && cheb(e.x, e.y, p.x, p.y) <= R) { e.target = p.id; n++; }
+      p.tauntUntil = this.tk + 8; fx('#ff6b4a'); this.jobXp(p, 30 + n * 20);
+      this.msg(p, n ? `You roar a challenge. ${n} ${n === 1 ? 'enemy turns' : 'enemies turn'} on you.` : 'You roar a challenge. Nothing answers.');
+    } else if (id === 'triage') {
+      let healed = 0;
+      for (const q of this.near(p, epic ? 8 : 6)) { const h = Math.min(q.maxHp - q.save.hp, Math.round((q.maxHp * .08 + L / 3) * (epic ? 2 : 1))); if (h > 0) { q.save.hp += h; healed += h; q.dirty = true; if (q !== p) this.msg(q, `${p.name} patches you up (+${h}).`, 'g'); } }
+      fx('#7dffb0'); this.jobXp(p, 20 + healed * 2);
+    } else if (id === 'turret') {
+      const n = epic ? 2 : 1, spots = DIRS.map(([dx, dy]) => [p.x + dx, p.y + dy] as [number, number]).filter(([x, y]) => this.world.passable(x, y) && !this.turrets.some(t => t.x === x && t.y === y));
+      for (let k = 0; k < n && k < spots.length; k++) this.turrets.push({ x: spots[k][0], y: spots[k][1], owner: p.id, until: this.tk + 25, next: this.tk + 1, max: Math.round((5 + L / 4) * (epic ? 1.6 : 1)) });
+      fx('#ffd25a');
+    } else if (id === 'dash') { p.hasteUntil = this.tk + (epic ? 9 : 6); fx('#8ad8ff'); }
+    else if (id === 'mark') {
+      const t = p.action?.type === 'fight' ? p.action.e : this.enemies.filter(e => !e.dead && (!e.owner || e.owner === p.id) && cheb(e.x, e.y, p.x, p.y) <= 8).sort((a, b) => cheb(a.x, a.y, p.x, p.y) - cheb(b.x, b.y, p.x, p.y))[0];
+      if (!t) return this.msg(p, 'Nothing nearby to mark.');
+      t.markUntil = this.tk + 15; t.markPct = epic ? 25 : 15; this.broadcast({ t: 'fx', id, x: t.x, y: t.y, c: '#ff4a4a' }); this.jobXp(p, 40);
+    } else if (id === 'phase') { p.phaseUntil = this.tk + 5; fx('#b48aff'); }
+    else if (id === 'aegis') { for (const q of this.near(p, 8)) { q.aegisUntil = this.tk + 6; if (q !== p) this.msg(q, `${p.name} raises the Aegis of Light over you.`, 'g'); } fx('#ffe08a'); this.jobXp(p, 60); }
+    else if (id === 'shatter') { p.shatterUntil = this.tk + 10; fx('#ffb35a'); }
+    else if (id === 'armory') { p.armoryUntil = this.tk + 10; fx('#ffb35a'); this.msg(p, 'Every weapon you ever forged answers your call!', 'r'); }
+    p.cds[id] = this.tk + ab.cd; this.sendCds(p);
+  }
+  turrets: { x: number; y: number; owner: number; until: number; next: number; max: number }[] = [];
+  private jobTick() {
+    this.turrets = this.turrets.filter(t => this.tk < t.until && this.players.has(t.owner));
+    for (const t of this.turrets) {
+      if (this.tk < t.next) continue;
+      const own = this.players.get(t.owner)!, e = this.enemies.filter(e => !e.dead && (!e.owner || e.owner === own.id) && cheb(e.x, e.y, t.x, t.y) <= 7 && los(this.world, t.x, t.y, e.x, e.y)).sort((a, b) => cheb(a.x, a.y, t.x, t.y) - cheb(b.x, b.y, t.x, t.y))[0];
+      if (!e) continue;
+      t.next = this.tk + 3;
+      const d = Math.min(e.hp, Math.round((1 + Math.floor(Math.random() * t.max)) * (e.markUntil && e.markUntil >= this.tk ? 1 + (e.markPct ?? 0) / 100 : 1)));
+      e.hp -= d; e.dmg.set(own.id, (e.dmg.get(own.id) || 0) + d); this.splats.push({ on: 'e', id: e.id, d }); this.broadcast({ t: 'fx', id: 'shot', x: t.x, y: t.y, c: '#ffd25a', tx: e.x, ty: e.y });
+      if (e.target === null) e.target = own.id;
+      this.jobXp(own, d * 1.5);
+      if (e.hp <= 0) this.kill(e, own);
+    }
+    for (const p of this.players.values()) {
+      if (p.armoryUntil >= this.tk && p.action?.type === 'fight') { const e = p.action.e; if (!e.dead && cheb(e.x, e.y, p.x, p.y) <= 6) { const d = Math.min(e.hp, 1 + Math.floor(Math.random() * p.stats().maxHit * .4)); e.hp -= d; e.dmg.set(p.id, (e.dmg.get(p.id) || 0) + d); this.splats.push({ on: 'e', id: e.id, d }); if (e.hp <= 0) this.kill(e, p); } }
+      if (p.save.job === 'lightwarden' && this.tk % 5 === 0) for (const q of this.near(p, 6)) if (q.save.hp < q.maxHp) { q.save.hp = Math.min(q.maxHp, q.save.hp + Math.max(1, Math.round(q.maxHp * .015))); q.dirty = true; }
+    }
+  }
+  /** Damage after job protections: Taunt, Aegis, the Warden's aura, the Engineer's shield (red tiles) and Phase (red tiles). */
+  private jobShield(p: Player, dmg: number, tele: boolean) {
+    if (!dmg) return 0;
+    const j = this.job(p); let k = 1;
+    if (p.tauntUntil >= this.tk) k *= j === 'bulwark' ? .55 : .7;
+    if (p.aegisUntil >= this.tk) k *= .4;
+    const mates = this.near(p, 6);
+    if (mates.some(q => q.save.job === 'lightwarden')) k *= .95;
+    if (tele) {
+      if (p.phaseUntil >= this.tk) return 0;
+      const eng = mates.map(q => q.save.job === 'artificer' ? .2 + .15 * Math.min(1, jobLevel(q.save) / 99) : q.save.job === 'engineer' ? .1 + .1 * Math.min(1, jobLevel(q.save) / 99) : 0);
+      k *= 1 - Math.max(0, ...eng);
+    }
+    return Math.max(1, Math.round(dmg * k));
+  }
+  /** Medics: save a pilot from being knocked out. */
+  private stabilise(p: Player) {
+    for (const q of this.near(p, 6)) {
+      const j = q.save.job; if (j !== 'medic' && j !== 'lifeweaver') continue;
+      if (q.stabiliseAt > this.tk) continue;
+      q.stabiliseAt = this.tk + (j === 'lifeweaver' ? 50 : 100); p.save.hp = 1;
+      this.msg(p, q === p ? 'You stabilise yourself just in time!' : `${q.name} stabilises you just in time!`, 'g');
+      if (q !== p) this.msg(q, `You saved ${p.name} from being knocked out.`, 'g');
+      this.jobXp(q, 300); return true;
+    }
+    return false;
+  }
+
   /** Boss lairs: confirm, then the leader takes the group into the arena. */
   private lair(p: Player, o: WorldObj) {
     const boss = o.boss!, E = ENEMY[boss];
@@ -1624,12 +1814,13 @@ export class Game {
     const all = this.enemies.filter(e => !e.dead).map(e => ({ mhp: e.mhp, id: e.id, kind: e.kind, x: e.x, y: e.y, hp: e.hp, face: e.face, fight: e.target !== null, swing: e.swing }));
     const dep = [...this.depleted.keys()];
     const owned = new Map(this.enemies.filter(e => e.owner).map(e => [e.id, e.owner!]));
+    const tur = this.turrets.map(t => ({ x: t.x, y: t.y }));
     const tele: TeleView[] = this.teles.map(t => ({ id: t.id, tiles: [...t.tiles], from: t.from, at: t.at }));
     for (const p of this.players.values()) {
       const ground: GroundView[] = this.ground.map(g => ({ id: g.id, x: g.x, y: g.y, item: g.item, q: g.q, mine: g.owner === null || g.owner === p.id || this.tk >= g.publicAt }));
       const enemies = all.filter(v => !owned.has(v.id) || owned.get(v.id) === p.id);
       const ev = p.ev ? { kind: p.ev.kind, x: p.ev.x, y: p.ev.y, n: p.ev.n, until: p.ev.until } : null;
-      this.send(p, { t: 'tick', tk: this.tk, players, enemies, dep, ground, splats: this.splats, tele, ev });
+      this.send(p, { t: 'tick', tk: this.tk, players, enemies, dep, ground, splats: this.splats, tele, ev, tur });
       if (p.dirty) { p.dirty = false; this.send(p, { t: 'self', save: p.save }); if (p.trade) this.sendTrade(p.trade); }
     }
   }
@@ -1765,6 +1956,20 @@ export class Universe implements Hub {
     for (const a of [...this.arenas]) if (!a.players.size) this.arenas.delete(a);
     if (this.games.kessra.tk % 2 === 0) this.sendGroups();
     this.worldBossTick();
+    if (this.tk % 3000 === 1) this.jobAudit();
+  }
+  /** Limited jobs go back to the pool when their holder has not played for 30 days. */
+  jobAudit() {
+    const saves = new Map(allSaves().map(a => [a.name.toLowerCase(), a.save])), cutoff = Date.now() - 30 * 864e5;
+    for (const [id, list] of Object.entries(meta.jobs)) for (const name of [...list]) {
+      if (this.byName(name)) continue;
+      const sv = saves.get(name.toLowerCase());
+      if (sv && sv.job === id && (sv.seen || 0) > cutoff) continue;
+      meta.jobs[id] = meta.jobs[id].filter(n => n !== name); touchMeta();
+      updateOffline(name, s => { if (s.job === id) s.job = JOBS[id as JobId].base ?? null; });
+      if (sv) mail(name, `You were away for 30 days, so your place as ${JOBS[id as JobId].name} went back to the pool.`);
+      this.broadcastAll({ t: 'msg', text: `★ A place for ${JOBS[id as JobId].name} is free again.`, c: 'y' });
+    }
   }
   // ---------- world bosses: one lands every two to three hours, taking turns between the worlds ----------
   wboss: { world: WorldId; id: number } | null = null;
