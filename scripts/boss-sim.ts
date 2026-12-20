@@ -1,45 +1,72 @@
-// Offline simulation: three geared pilots fight the Hollow Queen, no network needed.
+// Offline balance check for the boss arenas. A crew of bots fights each boss; whenever red tiles appear under a bot,
+// it runs for the nearest safe tile a tick later, as a person would (at its real walking speed), then goes back to fighting. It eats when low.
+// Each fight runs twice: once with the Agility the story expects by then, once without Agility, to show how much
+// dodging matters for the later bosses.
 // Usage: npx tsx scripts/boss-sim.ts
-import { Game } from '../src/server/game.ts';
-import { freshSave, xpFor } from '../src/shared/data.ts';
+process.env.DATA_DIR = '/tmp/starhold-sim';
+import { Game, type Player } from '../src/server/game.ts';
+import { ENEMY, freshSave, xpFor, type EnemyKind, type SkillId } from '../src/shared/data.ts';
+import { DIRS, W } from '../src/shared/world.ts';
 import type { WebSocket } from 'ws';
 
-process.env.DATA_DIR = '/tmp/starhold-sim';
-const game = new Game();
-const log: string[] = [];
-const fake = (n: string) => ({ readyState: 1, send: (s: string) => { const m = JSON.parse(s); if (m.t === 'msg' && /Queen|destroyed|burst/.test(m.text)) log.push(`[${n}] ${m.text}`); }, close() {} }) as unknown as WebSocket;
-const queen = game.enemies.find(e => e.kind === 'queen')!;
-const crew = ['Ash', 'Bex', 'Cy'].map((n, i) => {
-  const s = freshSave();
-  s.xp.attack = s.xp.strength = s.xp.defence = xpFor(32); s.xp.hull = xpFor(40); s.hp = 40;
-  s.eq = { ...s.eq, weapon: 'xenite_lance', body: 'xenite_shell' };
-  s.inv = Array(28).fill(null).map((_, k) => k < 12 ? 'spore_pie' : null);
-  s.quests.queen = { stage: 1, kills: {} };
-  s.pos = [queen.x - 2 + i, queen.y - 2];
-  return game.join(fake(n), n, s);
-});
-for (const p of crew) game.handle(p, { t: 'attack', id: queen.id });
-let ticks = 0, ate = 0;
-while (!queen.dead && ticks < 2000) {
-  game.tick(); ticks++;
-  for (const p of crew) {
-    if (p.save.hp < 18) { const i = p.save.inv.indexOf('spore_pie'); if (i >= 0) { game.handle(p, { t: 'item', slot: i, op: 'eat' }); ate++; } }
-    if (!p.action) game.handle(p, { t: 'attack', id: queen.id });
+const fake = () => ({ readyState: 1, send() {}, close() {} }) as unknown as WebSocket;
+interface Crew { boss: EnemyKind; n: number; lvl: number; ag: number; gear: string; weapon: string; food: string }
+const FIGHTS: Crew[] = [
+  { boss: 'queen', n: 3, lvl: 42, ag: 20, gear: 'xenite', weapon: 'xenite_lance', food: 'spore_pie' },
+  { boss: 'warden', n: 4, lvl: 58, ag: 30, gear: 'cryonite', weapon: 'cryonite_lance', food: 'frostberry_tart' },
+  { boss: 'guardian', n: 3, lvl: 62, ag: 40, gear: 'cryonite', weapon: 'cryonite_lance', food: 'frostberry_tart' },
+  { boss: 'hydra', n: 4, lvl: 85, ag: 66, gear: 'solarite', weapon: 'solarite_lance', food: 'glowfruit_salad' },
+  { boss: 'colossus', n: 4, lvl: 94, ag: 70, gear: 'voidsteel', weapon: 'voidsteel_maul', food: 'starbloom_tea' },
+  { boss: 'sovereign', n: 5, lvl: 112, ag: 95, gear: 'starcore', weapon: 'starcore_sword', food: 'starbloom_tea' },
+];
+function fight(c: Crew, agility: boolean) {
+  const origin = new Game('kessra');
+  const g = new Game(`arena_${c.boss}`, undefined, { boss: c.boss, origin, exit: [14, 30], won: 0 });
+  let deaths = 0;
+  const crew: Player[] = Array.from({ length: c.n }, (_, i) => {
+    const s = freshSave();
+    for (const k of ['attack', 'strength', 'defence', 'hull'] as SkillId[]) s.xp[k] = xpFor(c.lvl);
+    s.xp.agility = xpFor(c.ag); s.agility = agility; s.hp = c.lvl;
+    s.eq = { ...s.eq, weapon: c.weapon, head: `${c.gear}_head`, body: `${c.gear}_body`, legs: `${c.gear}_legs`, hands: `${c.gear}_hands`, feet: `${c.gear}_feet` };
+    s.inv = Array(28).fill(c.food);
+    const p = g.join(fake(), 'Bot' + i, s); [p.x, p.y] = [73 + i, 63]; return p;
+  });
+  const orig = g.broadcast.bind(g);
+  g.broadcast = m => { if (m.t === 'msg' && /knocked out/.test(m.text)) deaths++; orig(m); };
+  const boss = g.enemies[0];
+  let t = 0, hits = 0, dodges = 0;
+  // bots react a tick late, like a person seeing the red tiles and clicking away
+  const danger = () => { const s = new Set<number>(); for (const tl of g.teles) if (g.tk > tl.from) for (const i of tl.tiles) s.add(i); return s; };
+  while (!boss.dead && t++ < 6000 && crew.some(p => p.save.inv.includes(c.food))) {
+    const bad = danger();
+    for (const p of crew) {
+      if (bad.has(p.y * W + p.x)) {
+        // run: breadth-first search for the nearest tile outside the red zone
+        const seen = new Set([p.y * W + p.x]), q: [number, number][] = [[p.x, p.y]];
+        let goal: [number, number] | null = null;
+        while (q.length && !goal) { const [x, y] = q.shift()!; for (const [dx, dy] of DIRS) { const nx = x + dx, ny = y + dy, j = ny * W + nx; if (seen.has(j) || !g.world.passable(nx, ny)) continue; seen.add(j); if (!bad.has(j)) { goal = [nx, ny]; break; } q.push([nx, ny]); } }
+        if (goal) { p.action = null; p.path = g.world.findPath(p.x, p.y, (a, b) => a === goal![0] && b === goal![1], goal[0], goal[1]) ?? []; }
+        continue;
+      }
+      if (p.save.hp < p.maxHp * .45) { const i = p.save.inv.indexOf(c.food); if (i >= 0) g.handle(p, { t: 'item', slot: i, op: 'eat' }); }
+      // a sensible pilot waits until the red tiles are gone before walking back in
+      if (bad.size) { if (p.action?.type === 'fight' && p.path.length) { p.action = null; p.path = []; } const e = p.action?.type === 'fight' ? p.action : null; if (e && Math.max(Math.abs(p.x - boss.x), Math.abs(p.y - boss.y)) > 1) p.action = null; continue; }
+      if (!p.action && !p.path.length) g.handle(p, { t: 'attack', id: boss.id });
+    }
+    const before = new Map(crew.map(p => [p.id, p.save.hp]));
+    const teles = g.teles.filter(tl => tl.at === g.tk + 1);
+    g.tick();
+    for (const tl of teles) for (const p of crew) { if (tl.tiles.has(p.y * W + p.x)) hits++; else if ((before.get(p.id) ?? 0) > 0) dodges++; }
   }
+  return { dead: boss.dead, min: +(t * .6 / 60).toFixed(1), deaths, hits, dodges, food: crew.reduce((a, p) => a + 28 - p.save.inv.filter(x => x === c.food).length, 0) };
 }
-console.log(log.slice(-6).join('\n'));
-console.log(`Queen dead: ${queen.dead} after ${ticks} ticks (${(ticks * .6 / 60).toFixed(1)} min), pies eaten ${ate}`);
-console.log('Quest kills:', crew.map(p => `${p.name}=${p.save.quests.queen.kills.queen ?? 0}`).join(' '));
-console.log('Drops:', game.ground.map(g => `${g.item}x${g.q}`).join(', '));
-if (!queen.dead || crew.some(p => p.save.quests.queen.kills.queen !== 1)) { console.log('FAIL'); process.exit(1); }
-// Solo pilot at level 10 should lose
-const before = log.length;
-// a lone level-20 pilot should not be able to solo her
-const g2 = new Game(); const q2 = g2.enemies.find(e => e.kind === 'queen')!;
-const s = freshSave(); s.xp.attack = s.xp.defence = xpFor(20); s.xp.hull = xpFor(20); s.hp = 20; s.eq = { ...s.eq, weapon: 'cobalt_blade', body: 'cobalt_plate' }; s.pos = [q2.x - 1, q2.y];
-const solo = g2.join(fake('Solo'), 'Solo', s); g2.handle(solo, { t: 'attack', id: q2.id });
-let died = false; for (let k = 0; k < 400 && !died; k++) { g2.tick(); if (solo.x === 14 && solo.y === 30) died = true; }
-console.log(`Solo level-20 pilot beamed home: ${died}, queen hp left ${q2.hp}`);
-if (!died) { console.log('FAIL: too easy solo'); process.exit(1); }
-void before;
-console.log('PASS'); process.exit(0);
+let ok = true;
+for (const c of FIGHTS) {
+  const a = fight(c, true), b = fight(c, false), E = ENEMY[c.boss];
+  console.log(`${E.name.padEnd(22)} ${c.n} × level ${c.lvl}, Agility ${c.ag}: ${a.dead ? 'won' : 'LOST'} in ${a.min} min, ${a.deaths} knockouts, ${a.hits} red-tile hits, ${a.food} food eaten`);
+  console.log(`${''.padEnd(22)} same crew without Agility: ${b.dead ? 'won' : 'lost'} in ${b.min} min, ${b.deaths} knockouts, ${b.hits} red-tile hits, ${b.food} food eaten`);
+  if (!a.dead || a.deaths > c.n) { ok = false; console.log('  FAIL: the expected crew should win without being wiped'); }
+  if (a.min < 1.2) { ok = false; console.log('  FAIL: too quick'); }
+  if (['hydra', 'colossus', 'sovereign'].includes(c.boss) && b.hits <= a.hits) { ok = false; console.log('  FAIL: Agility should help dodge'); }
+}
+console.log(ok ? 'PASS' : 'FAIL'); process.exit(ok ? 0 : 1);

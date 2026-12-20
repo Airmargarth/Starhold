@@ -2,7 +2,8 @@
 // Usage: npx tsx scripts/ranged-sim.ts
 process.env.DATA_DIR = '/tmp/starhold-sim';
 import { Game } from '../src/server/game.ts';
-import { freshSave, xpFor, maxHit, combatLevel, levelOf } from '../src/shared/data.ts';
+import { freshSave, xpFor, combatStats, combatLevel, levelOf } from '../src/shared/data.ts';
+const maxHit = (xp: ReturnType<typeof freshSave>['xp'], weapon: string) => combatStats(xp, { ...freshSave().eq, weapon }).maxHit;
 import { los, cheb } from '../src/shared/world.ts';
 import type { WebSocket } from 'ws';
 
@@ -26,7 +27,7 @@ let firstShot = -1, t = 0;
 while (!drone.dead && t++ < 300) { g.tick(); if (p.swing && firstShot < 0) firstShot = cheb(p.x, p.y, drone.x, drone.y); }
 check(drone.dead, `drone destroyed by gunfire in ${t} ticks`);
 check(firstShot > 1, `first shot fired from ${firstShot} tiles away`);
-check(p.save.xp.ranged > xpFor(5) && p.save.xp.attack === 0, `Ranged xp ${p.save.xp.ranged - xpFor(5)}, Attack xp ${p.save.xp.attack}`);
+check(p.save.xp.ranged > xpFor(5) && p.save.xp.attack === 0 && p.save.xp.defence > 0, `Ranged xp ${p.save.xp.ranged - xpFor(5)}, Defence xp ${p.save.xp.defence} (guns train Defence too), Attack xp ${p.save.xp.attack}`);
 
 // 3. Walls block line of sight
 const w = g.world;

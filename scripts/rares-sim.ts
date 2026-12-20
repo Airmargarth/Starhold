@@ -3,7 +3,9 @@
 process.env.DATA_DIR = '/tmp/starhold-sim';
 import { Game } from '../src/server/game.ts';
 import { repair } from '../src/server/store.ts';
-import { CRAFT, ITEMS, OBJ, RARES, accuracy, armourTotal, freshSave, maxHit, rollRare, xpFor } from '../src/shared/data.ts';
+import { CRAFT, ITEMS, OBJ, RARES, armourTotal, combatStats, freshSave, rollRare, xpFor, type PlayerSave } from '../src/shared/data.ts';
+const st = (xp: PlayerSave['xp'], weapon: string, neck: string | null = null) => combatStats(xp, { ...freshSave().eq, weapon, neck });
+const maxHit = (xp: PlayerSave['xp'], w: string, n: string | null = null) => st(xp, w, n).maxHit, accuracy = (xp: PlayerSave['xp'], w: string, n: string | null = null) => st(xp, w, n).accuracy;
 import { World, W } from '../src/shared/world.ts';
 import type { WebSocket } from 'ws';
 
@@ -19,7 +21,7 @@ check(Math.abs(N / relics - 9000) < 1500, `the Precursor relic comes about once 
 let boosted = 0; for (let i = 0; i < N; i++) if (rollRare('mining', 1, 99, 1, Math.random())) boosted++;
 check(Math.abs(N / boosted - 533) < 50, `at 30+ levels above the rock it is about once every ${Math.round(N / boosted)} (half again as often)`);
 // every gathering node has a rare that suits it
-for (const [t, d] of Object.entries(OBJ)) if (d.skill) {
+for (const [t, d] of Object.entries(OBJ)) if (d.skill && d.loot) {
   const r = rollRare(d.skill, d.lvl!, d.lvl!, 1, 0);
   check(!!r && !!ITEMS[r]?.rare, `${d.name} (level ${d.lvl}) can give ${r ? ITEMS[r].name : 'nothing'}`);
 }

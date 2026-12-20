@@ -3,7 +3,7 @@ import { createHash, randomBytes, scrypt as scryptCb, timingSafeEqual } from 'no
 import { promisify } from 'node:util';
 import { mkdirSync, readFileSync, renameSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { freshSave, INV_SIZE, isItem, START, type PlayerSave } from '../shared/data.ts';
+import { cleanLook, freshSave, INV_SIZE, isItem, START, STORY_VERSION, type PlayerSave } from '../shared/data.ts';
 
 const scrypt = promisify(scryptCb) as (pass: string, salt: Buffer, len: number) => Promise<Buffer>;
 // Saves go to DATA_DIR, or to a /data volume when one is mounted (Railway), or ./data when running locally.
@@ -79,15 +79,18 @@ export function store(name: string, save: PlayerSave) {
   const acc = accounts[name.toLowerCase()];
   if (acc) { acc.save = save; dirty = true; }
 }
+/** Change the save of a pilot who is offline (friend requests, mostly). */
+export function updateOffline(name: string, f: (s: PlayerSave) => void) {
+  const acc = accounts[name.toLowerCase()]; if (!acc) return false;
+  acc.save = repair(acc.save); f(acc.save); dirty = true; return true;
+}
 
 /** Fill in anything missing from older saves, so new fields never break old accounts. */
-export function repair(s: Partial<PlayerSave> & { quest?: { stage: number; kills: number } }): PlayerSave {
-  const f = freshSave();
+export function repair(s: Partial<PlayerSave> & { quest?: unknown }): PlayerSave {
+  const f = freshSave(), storyV = typeof s.storyV === 'number' ? s.storyV : 0;
   // Strength was split out of Attack: older pilots start with Strength equal to their Attack so they hit as hard as before.
   if (s.xp && (s.xp as Partial<PlayerSave['xp']>).strength === undefined) s.xp = { ...s.xp, strength: s.xp.attack || 0 };
   const out: PlayerSave = { ...f, ...s, xp: { ...f.xp, ...(s.xp || {}) }, quests: { ...(s.quests || {}) }, bank: { ...(s.bank || {}) } };
-  // saves from before the quest system kept the first quest in "quest"
-  if (s.quest && !out.quests.lanes) out.quests.lanes = { stage: s.quest.stage, kills: { drone: s.quest.kills } };
   delete (out as { quest?: unknown }).quest;
   // saves from before armour slots kept body armour in "armor"
   const oldEq = (s.eq || {}) as Record<string, string | null>;
@@ -95,12 +98,23 @@ export function repair(s: Partial<PlayerSave> & { quest?: { stage: number; kills
   for (const k of Object.keys(f.eq) as (keyof PlayerSave['eq'])[]) if (isItem(oldEq[k])) out.eq[k] = oldEq[k];
   if (isItem(oldEq.armor) && !out.eq.body) out.eq.body = oldEq.armor;
   for (const k of Object.keys(out.bank)) if (!isItem(k)) delete out.bank[k];
-  if (!Array.isArray(out.friends)) out.friends = [];
+  for (const k of ['friends', 'friendReqs', 'gates', 'raised', 'addresses', 'glyphs', 'debris'] as const) if (!Array.isArray(out[k])) (out as unknown as Record<string, unknown[]>)[k] = [];
   if (!Array.isArray(out.pads)) out.pads = ['outpost'];
-  if (!Array.isArray(out.gates)) out.gates = [];
   if (!['kessra', 'vesper', 'zenith'].includes(out.world)) out.world = 'kessra';
   if (!Array.isArray(out.inv)) out.inv = f.inv;
   out.inv = Array.from({ length: INV_SIZE }, (_, i) => isItem(out.inv[i]) ? out.inv[i] : null);
   if (!Array.isArray(out.pos)) out.pos = [...START];
+  if (!out.jobs || typeof out.jobs !== 'object') out.jobs = f.jobs;
+  out.look = cleanLook(out.look);
+  out.agility = !!out.agility;
+  // The story was rewritten around the Veyl and the glyphs: everyone starts it again from the tutorial.
+  // Skills, items and credits are kept. Pilots off on Vesper or Zenith come home to Haven Outpost.
+  if (storyV < STORY_VERSION) {
+    out.quests = {}; out.gates = []; out.raised = []; out.addresses = []; out.glyphs = []; out.agility = false; out.debris = [];
+    out.pads = out.pads.filter(p => ['outpost', 'bazaar', 'ember', 'frost'].includes(p));
+    if (out.world !== 'kessra') { out.world = 'kessra'; out.pos = [...START]; }
+    out.storyV = STORY_VERSION;
+  }
+  if (out.world !== 'kessra' && !out.gates.includes(out.world)) { out.world = 'kessra'; out.pos = [...START]; }
   return out;
 }

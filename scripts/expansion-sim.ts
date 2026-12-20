@@ -1,4 +1,4 @@
-// Offline checks for the expansion: vendors, Trade vs Talk-to, transit pads, new quests and the Rift Warden.
+// Offline checks for the expansion: vendors, Trade vs Talk-to, transit pads, a side quest and the new armour tiers.
 // Usage: npx tsx scripts/expansion-sim.ts
 process.env.DATA_DIR = '/tmp/starhold-sim';
 import { Game } from '../src/server/game.ts';
@@ -15,7 +15,7 @@ const objOf = (t: string) => g.world.objs.find(o => o.type === t)!;
 const nextTo = (t: string) => { const o = objOf(t); return [o.x + (g.world.passable(o.x + 1, o.y) ? 1 : -1), o.y] as [number, number]; };
 
 // a pilot standing next to Armourer Kade
-const s = freshSave(); s.credits = 5000; s.pos = nextTo('kade');
+const s = freshSave(); s.credits = 5000; s.pos = nextTo('kade'); s.quests.first_steps = { step: 11, n: 0, done: true };
 const p = g.join(fake(), 'Tester', s);
 g.handle(p, { t: 'obj', id: objOf('kade').id }); run(2);
 check(p.ui === 'quest' && p.uiQuest === 'business', `Talk-to Kade opens his quest (${p.ui} ${p.uiQuest})`);
@@ -40,14 +40,14 @@ const c0 = p.save.credits; g.handle(p, { t: 'travel', to: 'outpost' }); run(1);
 const op = g.world.pads.find(x => x.id === 'outpost')!.obj;
 check(cheb(p.x, p.y, op.x, op.y) === 1 && p.save.credits === c0 - 15, `travelled back to the outpost for 15 credits (now at ${p.x},${p.y})`);
 
-// quest: Bazaar Business
+// side quest: Bazaar Business
 p.x = nextTo('kade')[0]; p.y = nextTo('kade')[1];
 g.handle(p, { t: 'obj', id: objOf('kade').id }); run(2); g.handle(p, { t: 'quest', op: 'accept', q: 'business' });
 for (let i = 0; i < 5; i++) p.save.inv[10 + i] = 'aurium_ingot';
-g.handle(p, { t: 'obj', id: objOf('kade').id }); run(2); g.handle(p, { t: 'quest', op: 'turnin', q: 'business' });
-check(p.save.quests.business?.stage === 2 && p.save.inv.includes('aurium_head'), 'Bazaar Business completes and gives an aurium helmet');
+g.handle(p, { t: 'obj', id: objOf('kade').id }); run(2); g.handle(p, { t: 'quest', op: 'continue', q: 'business' });
+check(!!p.save.quests.business?.done && p.save.inv.filter(x => x === 'aurium_ingot').length === 1, 'Bazaar Business takes the ingots and completes');
 g.handle(p, { t: 'obj', id: objOf('kade').id }); run(2);
-check(p.ui === 'shop', 'once his quest is done, talking to Kade opens his shop');
+check(p.ui === 'shop', 'once his quests are done, talking to Kade opens his shop');
 
 // crafting: new tier recipes exist and work
 p.save.xp.fab = xpFor(15); p.save.inv = Array(28).fill(null); for (let i = 0; i < 3; i++) p.save.inv[i] = 'aurium_ingot';
@@ -56,10 +56,4 @@ const { CRAFT } = await import('../src/shared/data.ts');
 g.handle(p, { t: 'craft', station: 'fab', idx: CRAFT.fab.findIndex(r => r.out === 'aurium_body'), n: 1 });
 check(p.save.inv.includes('aurium_body'), 'fabricated aurium plating from 3 ingots');
 
-// the Rift Warden: a geared crew can kill it, and it hits back hard
-const g2 = new Game(); const w = g2.enemies.find(e => e.kind === 'warden')!;
-const crew = ['A', 'B', 'C', 'D'].map((n, i) => { const c = freshSave(); for (const k of ['attack', 'strength', 'defence', 'hull'] as const) c.xp[k] = xpFor(55); c.hp = 55; c.eq = { ...c.eq, weapon: 'cryonite_lance', body: 'cryonite_body', head: 'cryonite_head', legs: 'cryonite_legs' }; c.inv = Array(28).fill('frostberry_tart'); c.pos = [w.x - 2 + i, w.y - 2]; c.quests.warden = { stage: 1, kills: {} }; return g2.join(fake(), n, c); });
-for (const c of crew) g2.handle(c, { t: 'attack', id: w.id });
-let t = 0, ate = 0; while (!w.dead && t++ < 3000) { g2.tick(); for (const c of crew) { if (c.save.hp < 30) { const i = c.save.inv.indexOf('frostberry_tart'); if (i >= 0) { g2.handle(c, { t: 'item', slot: i, op: 'eat' }); ate++; } } if (!c.action) g2.handle(c, { t: 'attack', id: w.id }); } }
-check(w.dead && crew.every(c => c.save.quests.warden.kills.warden === 1), `4 level-55 pilots beat the Warden in ${(t * .6 / 60).toFixed(1)} min, eating ${ate} tarts`);
 console.log(ok ? 'PASS' : 'FAIL'); process.exit(ok ? 0 : 1);

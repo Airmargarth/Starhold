@@ -4,26 +4,31 @@ A sci-fi, tick-based multiplayer RPG that runs in the browser. It's built for a 
 
 ## What's in the game
 
-- **Twelve skills:** Attack, Strength, Defence, Ranged, Health, Mining, Salvage, Foraging, Refining, Fabrication, Tailoring and Cooking.
-- **Combat:** Attack decides how often you hit, Strength how hard. Guns use Ranged for both, shoot from up to 5–8 tiles away, and are blocked by walls. Three styles (Accurate, Aggressive, Defensive) choose which skill trains. Weapons need Attack or Ranged to wield; armour needs Defence.
-- **Crafting chains:** ore → ingots at the refinery → weapons and armour at the fabricator; silkweed → fibre spools → mesh liners and suits at the loom; chitin from crawlers and stalkers for tougher suits.
-- **Six gear slots** (weapon, head, body, legs, hands, feet) and ten sets: Fibre (1), Ferrite (1), Aurium (8), Cobalt (15), Chitin (20), Iridium (25), Xenite (30), Titanium (40), Emberite (45) and Cryonite (55), each with a melee weapon and a gun, plus the Queen's carapace and Warden's edge.
-- **Vendors:** Quartermaster Ibo, Armourer Kade, Gunsmith Rho, Botanist Fen, Forgemaster Tal and Ranger Iska, each with their own stock.
-- **Zones:** Haven Outpost, the ferrite and cobalt fields, the drone wreck field, the crawler craters, the Fungal Caverns (north-west, spore stalkers), the sentinel-guarded xenite field (far north-east), Titan Ridge (east, ridge golems and titanium), the Hollow Queen's lair (south-west), the Scrapyard Bazaar (south: three vendors and an aurium quarry), the Iridium Shelf, the Ember Flats (lava, emberite, magma hounds) and the Frost Rift (ice, cryonite, rime wraiths and the Rift Warden). Transit pads link the outpost, the Bazaar and the two camps.
-- **Eleven quests**, including two group bosses: the Hollow Queen and the Rift Warden.
-- **Playing together:** chat, whispers (`/w name: message`, `/r message`), a friends list with online status, and two-step player trading for items and credits.
+- **Thirteen skills:** Attack, Strength, Defence, Ranged, Health, Mining, Salvage, Foraging, Agility, Refining, Fabrication, Tailoring and Cooking. Combat skills go to 150; the rest stop at 99. Click a skill to see everything it unlocks.
+- **Your own pilot:** pick a helmet, suit, colours and skin when you first log in, and change it any time from the Gear tab.
+- **The story:** a linear main story across three worlds. It starts with Ensign Pip's tutorial (walking, mining, refining, fabricating, cooking, fighting, eating, storage) and continues with Commander Vale and the Veyl, a friendly alien people who have walked these moons for a long time. The Veyl teach you Agility, read the Builder glyphs and help you raise the old stargates. Side quests come from the vendors.
+- **Agility:** taught by Pathfinder Ilun in *The Veyl Way*. Each level makes you walk faster (five times as fast at 99) and dodge a little more often, and an aura around your pilot grows as you level. Train it on agility courses: the Lantern Run and Rift Run on Kessra, the Canopy Run on Vesper and the Prism Run on Zenith.
+- **Glyphs and stargates:** 26 Builder glyphs are hidden in agility shrines (Kessra 9, Vesper 9, Zenith 8), each gated by Agility level. The shrine lights its plates in order; step on them in the same order before time runs out. A stargate needs a seven-glyph address. Learning all of a world's glyphs unlocks its final mission.
+- **Boss arenas:** every boss fights in its own private arena. The group leader starts the fight and brings the group along, after a warning. Bosses telegraph their big attacks with red tiles, giving you 1.8 seconds to get clear. The later bosses are built so that only fast pilots, with high Agility, can escape.
+- **Gear:** eight slots (head, amulet, weapon, body, offhand, hands, legs, feet). Every metal tier has a one-handed weapon, a **two-handed greatsword** that also hits the enemies beside and in front of you, a **shield**, a gun and an offhand **sight** for gunners. Armour comes in three types with their own bonuses: **heavy** (fabricated metal: damage reduction and melee power), **light** (woven cloth: evasion and Ranged accuracy) and **medium** (woven metal fibre, Tailoring 15 and up: a little of both, plus **targes**). Wear all five pieces of a type for a set bonus.
+- **Combat:** Attack decides how often you hit, Strength how hard. Guns use Ranged for both and also train Defence. Tougher enemies give more combat xp.
+- **Auto mode:** press A (or the Auto button) to keep gathering or fighting the same thing and pick up your loot until your cargo is full. It eats for you when you're low.
+- **Jobs:** a job board in every base hands out three daily jobs and weekly jobs picked for your levels. They pay credits and bonus xp in the skill the job used.
+- **Space debris:** five cargo pods on Kessra. Each gives every pilot one cache, scaled to their level.
+- **Playing together:** chat, whispers (`/w name: message`, `/r message`), two-way friend requests (they work for offline pilots too), groups of up to five with health frames in the corner (`/invite name`, `/leave`), shared quest kills for group mates on the same step, inspecting other pilots' levels and gear, and two-step trading.
+- **NPC names** float above their heads in green.
 
 ## Worlds
 
-Starhold has three worlds, all hosted by one server. Chat, whispers and the friends list work across all of them.
+Starhold has three worlds, all hosted by one server. Chat, whispers, friends and groups work across all of them.
 
 | World | Levels | How to get there |
 |---|---|---|
 | Kessra | 1–60 | Where every pilot starts. |
-| Vesper | 60–80 | Finish Commander Vale's last quest, **The Stargate**, then use the stargate north-west of the Outpost. |
-| Zenith | 80–99 | Finish Lyss's last quest on Vesper, **The Super Stargate**, then use the supergate at the far east of Vesper. |
+| Vesper | 60–80 | Learn all nine Kessra glyphs, then lift the buried ring at the pedestal by the outpost and defeat the Ring Guardian (*The Buried Ring*). Dial Vesper's address. |
+| Zenith | 80–99 | Learn all nine Vesper glyphs, defeat the Hydra, then raise the Super Stargate and defeat the Gate Colossus. Dial Zenith from the Super Stargate. |
 
-Each world has its own transit pads, vendor, locker and crafting stations. Vesper's boss is the Hydra; Zenith's is the Sovereign. Skills now go up to level 99.
+Zenith's final mission, the Sovereign, needs all eight Zenith glyphs. The story was rewritten in this update, so every pilot restarts it from the tutorial. Skills, items and credits are kept.
 
 ## Rare finds
 
@@ -90,10 +95,10 @@ npm run typecheck              # TypeScript check across client, server and shar
 npx tsx scripts/bot-test.ts    # with the server running: a bot plays through the starter quest
 npx tsx scripts/social-test.ts # with the server running: two bots test friends, whispers, foraging, cooking and trading
 npx tsx scripts/craft-test.ts  # with the server running: refining, fabricating, equipping, old-save migration
-npx tsx scripts/boss-sim.ts    # offline: a three-pilot crew fights the Hollow Queen
+npx tsx scripts/boss-sim.ts    # offline: crews fight every boss arena, dodging red tiles, with and without Agility
+npx tsx scripts/story-sim.ts   # offline: tutorial, Veyl, Agility, shrines, arena, dialling, groups, friends, gear
 npx tsx scripts/ranged-sim.ts  # offline: Strength, guns, line of sight, save migration
 npx tsx scripts/expansion-sim.ts
-npx tsx scripts/worlds-sim.ts
 npx tsx scripts/rares-sim.ts # offline: vendors, transit pads, new quests, the Rift Warden
 ```
 

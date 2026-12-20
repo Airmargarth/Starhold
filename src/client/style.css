@@ -139,5 +139,49 @@ header p{margin:0;color:var(--dim);font-size:14px}
 #mini{aspect-ratio:auto}
 
 #lvl.rare{border-color:var(--gold);box-shadow:0 0 24px #ffd25a55;color:#ffe08a}
-.gear button:last-child{grid-column:2}
 #inv button.rare{box-shadow:inset 0 0 0 1px #ffd25a88,0 0 8px #ffd25a44}
+
+/* ---- group frames (upper left of the view) ---- */
+#party{position:absolute;left:10px;top:10px;display:flex;flex-direction:column;gap:5px;z-index:3;pointer-events:none}
+#party .pm{background:#120e1bd9;border:1px solid var(--edge);border-radius:8px;padding:5px 8px 6px;min-width:150px;font:600 12.5px 'Chakra Petch',sans-serif;color:#eee}
+#party .pm .n{display:flex;justify-content:space-between;gap:8px}#party .pm .n small{color:var(--dim);font:400 11px Inter,sans-serif}
+#party .pm .hb{height:6px;background:#400;border-radius:3px;margin-top:4px;overflow:hidden}#party .pm .hb i{display:block;height:100%;background:#3c3;transition:width .3s}
+#party .pm.lead .n b::before{content:'★ ';color:var(--gold)}#party .pm.low .hb i{background:#e33}
+/* ---- confirm dialog ---- */
+#confirm{display:none;position:absolute;inset:0;background:#0009;z-index:20;place-items:center}
+#confirm>div{background:#1a1525;border:1px solid var(--accent);border-radius:12px;padding:18px 20px;max-width:420px;box-shadow:0 10px 40px #000a}
+#confirm h2{margin:0 0 8px;font:700 18px 'Chakra Petch',sans-serif;color:var(--accent)}#confirm p{color:#ddd;line-height:1.45}
+/* ---- shrine puzzle timer ---- */
+#puzzle{display:none;position:absolute;left:50%;top:12px;transform:translateX(-50%);background:#120e1be6;border:1px solid #8ad8ff;border-radius:10px;padding:8px 14px;z-index:4;text-align:center;font:600 13px 'Chakra Petch',sans-serif;color:#cfefff;min-width:240px}
+#puzzle .tb{height:6px;background:#203040;border-radius:3px;margin-top:6px;overflow:hidden}#puzzle .tb i{display:block;height:100%;background:#8ad8ff}
+#puzzle .dots{display:flex;gap:5px;justify-content:center;margin-top:5px}#puzzle .dots i{width:10px;height:10px;border-radius:50%;background:#2a3a50}#puzzle .dots i.on{background:#7dffb0}
+/* ---- character creator ---- */
+#creator{display:none;position:absolute;inset:0;background:#05070dee;z-index:25;place-items:center;overflow:auto}
+#creator>div{background:#1a1525;border:1px solid var(--tech);border-radius:14px;padding:18px 22px;width:min(560px,94%);display:grid;grid-template-columns:180px 1fr;gap:18px}
+#creator h2{grid-column:1/-1;margin:0;font:700 20px 'Chakra Petch',sans-serif}#creator h2 b{color:var(--tech)}
+#creator canvas{width:180px;height:220px;background:radial-gradient(#2a2238,#120e1b);border-radius:10px}
+#creator .opt{margin-bottom:10px}#creator .opt>b{display:block;font:600 12px Inter,sans-serif;color:var(--dim);margin-bottom:5px}
+#creator .sw{display:flex;flex-wrap:wrap;gap:5px}#creator .sw button{width:26px;height:26px;border-radius:50%;border:2px solid #0000;cursor:pointer}#creator .sw button.on{border-color:#fff;box-shadow:0 0 0 2px var(--tech)}
+#creator .ch{display:flex;flex-wrap:wrap;gap:5px}#creator .ch button{padding:5px 9px;border-radius:7px;border:1px solid var(--edge);background:#120e1b;color:var(--dim);font-size:12px;cursor:pointer}#creator .ch button.on{color:var(--tech);border-color:var(--tech)}
+#creator .go{grid-column:1/-1;display:flex;gap:8px;justify-content:flex-end}
+/* ---- dial pad ---- */
+.dial{display:grid;grid-template-columns:repeat(9,1fr);gap:4px;margin:8px 0}
+.dial button{aspect-ratio:1;border-radius:7px;border:1px solid var(--edge);background:#120e1b;padding:2px;cursor:pointer}.dial button img{width:100%;height:100%}
+.dial button.off{opacity:.25;cursor:not-allowed}.dial button.sel{border-color:#6ab8ff;background:#1a2a40}
+.addr{display:flex;gap:4px;min-height:44px;align-items:center;background:#0a0c14;border:1px solid var(--edge);border-radius:8px;padding:4px 6px;margin:6px 0}
+.addr img{width:36px;height:36px}.addr .slot{width:36px;height:36px;border-radius:6px;border:1px dashed #3a3a4e}
+.book{display:flex;flex-direction:column;gap:5px;margin:8px 0}.book button{text-align:left}
+/* ---- skill unlocks, inspect, jobs ---- */
+.ul{display:flex;gap:8px;align-items:center;padding:4px 0;border-bottom:1px solid #ffffff0d;font-size:13px}.ul b{min-width:34px;color:var(--gold);font:700 13px 'Chakra Petch',sans-serif}.ul.done{opacity:.55}.ul.done b{color:var(--tech)}
+.ul img{width:22px;height:22px}
+.sk{cursor:pointer}.sk:hover{background:#ffffff08}
+.insp{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin:8px 0}.insp div{background:#120e1b;border:1px solid var(--edge);border-radius:6px;padding:4px 6px;font-size:12px;display:flex;justify-content:space-between}.insp b{color:var(--gold)}
+.job{background:#120e1b;border:1px solid var(--edge);border-radius:8px;padding:6px 8px;margin:5px 0;font-size:13px}.job.done{opacity:.6;border-color:var(--tech)}
+.job .jb{height:5px;background:#2a2438;border-radius:3px;margin-top:4px;overflow:hidden}.job .jb i{display:block;height:100%;background:var(--gold)}
+.job small{display:block;color:var(--dim)}
+.q .step{color:var(--gold)}.q .hint{color:var(--dim);font-size:12px}
+.req{display:flex;align-items:center;gap:6px;padding:4px 0}.req .btn{padding:3px 8px;font-size:12px}
+.glyphs{display:flex;flex-wrap:wrap;gap:3px;margin:4px 0}.glyphs img{width:24px;height:24px;opacity:.25}.glyphs img.on{opacity:1}
+/* the gear panel, laid out like a body */
+.gear{grid-template-areas:". head neck" "weapon body off" "hands legs feet" !important}
+.gear [data-s=head]{grid-area:head}.gear [data-s=neck]{grid-area:neck}.gear [data-s=weapon]{grid-area:weapon}.gear [data-s=body]{grid-area:body}.gear [data-s=off]{grid-area:off}.gear [data-s=hands]{grid-area:hands}.gear [data-s=legs]{grid-area:legs}.gear [data-s=feet]{grid-area:feet}

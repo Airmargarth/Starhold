@@ -2,24 +2,24 @@
 // Add new items, objects, enemies and recipes here; both sides read the same tables.
 
 // 'hull' is the Health skill: the id stays 'hull' so older saves keep working.
-export type SkillId = 'attack' | 'strength' | 'defence' | 'ranged' | 'hull' | 'mining' | 'salvage' | 'forage' | 'refine' | 'fab' | 'tailor' | 'cook';
+export type SkillId = 'attack' | 'strength' | 'defence' | 'ranged' | 'hull' | 'mining' | 'salvage' | 'forage' | 'agility' | 'refine' | 'fab' | 'tailor' | 'cook';
 export const SKILLS: [SkillId, string][] = [
   ['attack', 'Attack'], ['strength', 'Strength'], ['defence', 'Defence'], ['ranged', 'Ranged'], ['hull', 'Health'],
-  ['mining', 'Mining'], ['salvage', 'Salvage'], ['forage', 'Foraging'],
+  ['mining', 'Mining'], ['salvage', 'Salvage'], ['forage', 'Foraging'], ['agility', 'Agility'],
   ['refine', 'Refining'], ['fab', 'Fabrication'], ['tailor', 'Tailoring'], ['cook', 'Cooking'],
 ];
 export const SKILL_NAME = Object.fromEntries(SKILLS) as Record<SkillId, string>;
 
 export type ArmorSlot = 'head' | 'body' | 'legs' | 'hands' | 'feet';
-export type EquipSlot = 'weapon' | ArmorSlot | 'neck';
+export type EquipSlot = 'weapon' | ArmorSlot | 'neck' | 'off';
 export const ARMOR_SLOTS: ArmorSlot[] = ['head', 'body', 'legs', 'hands', 'feet'];
-// The order here is the order of the gear panel: three per row, feet alone in the middle at the bottom.
-export const EQUIP_SLOTS: EquipSlot[] = ['weapon', 'head', 'neck', 'hands', 'body', 'legs', 'feet'];
-export const SLOT_NAME: Record<EquipSlot, string> = { weapon: 'Weapon', head: 'Head', body: 'Body', legs: 'Legs', hands: 'Hands', feet: 'Feet', neck: 'Amulet' };
+// The order of the gear panel, laid out like a body: head and amulet on top, weapon-body-offhand in the middle.
+export const EQUIP_SLOTS: EquipSlot[] = ['head', 'neck', 'weapon', 'body', 'off', 'hands', 'legs', 'feet'];
+export const SLOT_NAME: Record<EquipSlot, string> = { weapon: 'Weapon', head: 'Head', body: 'Body', legs: 'Legs', hands: 'Hands', feet: 'Feet', neck: 'Amulet', off: 'Offhand' };
 
 export type IconShape = 'gun' | 'ore' | 'crystal' | 'scrap' | 'chip' | 'ration' | 'gel' | 'blade' | 'lance' | 'cutter' | 'maul' | 'plate' | 'helmet' | 'legs' | 'gloves' | 'boots'
   | 'coin' | 'mushroom' | 'pod' | 'meat' | 'bowl' | 'pie' | 'burnt' | 'ingot' | 'spool' | 'fabric' | 'chitin' | 'cell' | 'weed'
-  | 'gem' | 'relic' | 'amulet' | 'core' | 'flower';
+  | 'gem' | 'relic' | 'amulet' | 'core' | 'flower' | 'shield' | 'targe' | 'scope' | 'greatsword' | 'fibre';
 export interface ItemDef {
   name: string;
   value: number;
@@ -29,6 +29,9 @@ export interface ItemDef {
   slot?: EquipSlot;
   acc?: number; pow?: number; spd?: number; def?: number;
   range?: number; // ranged weapons only: how many tiles away they can hit
+  twoHand?: boolean; // takes the offhand slot too
+  weight?: 'heavy' | 'medium' | 'light'; // armour type, for set bonuses
+  eva?: number; // evasion bonus in percent (targes)
   req?: [SkillId, number];
   rare?: boolean; // a rare find from gathering: shown in gold
 }
@@ -117,6 +120,11 @@ const BASE_ITEMS: Record<string, ItemDef> = {
   emerald_amulet: { name: 'Emerald amulet', value: 24000, slot: 'neck', acc: 24, pow: 12, def: 18, req: ['defence', 60], icon: ['amulet', '#4fe08a'], examine: 'Accuracy +24, power +12, armour +18.' },
   prism_amulet: { name: 'Prism amulet', value: 42000, slot: 'neck', acc: 36, pow: 18, def: 28, req: ['defence', 80], icon: ['amulet', '#eaf6ff'], examine: 'Accuracy +36, power +18, armour +28.' },
   precursor_amulet: { name: 'Precursor amulet', value: 120000, slot: 'neck', acc: 50, pow: 26, def: 40, req: ['defence', 92], icon: ['amulet', '#ffe08a'], examine: 'Accuracy +50, power +26, armour +40. One of a kind, probably.' },
+  // metal fibre: ingots drawn into thread on the loom, for medium armour
+  ferrite_fibre: { name: 'Ferrite fibre', value: 40, icon: ['fibre', '#c06a3e'], examine: 'Ferrite drawn into thread. Weaves into medium armour.' },
+  iridium_fibre: { name: 'Iridium fibre', value: 120, icon: ['fibre', '#b8a8ff'], examine: 'Violet metal thread. Weaves into medium armour.' },
+  viridium_fibre: { name: 'Viridium fibre', value: 600, icon: ['fibre', '#4fe08a'], examine: 'Living green metal thread.' },
+  starcore_fibre: { name: 'Starcore fibre', value: 1500, icon: ['fibre', '#ff9ad8'], examine: 'A thread of starfire.' },
   credits: { name: 'Credits', value: 1, icon: ['coin', '#ffd25a'], examine: 'Outpost scrip.' },
 };
 
@@ -151,6 +159,10 @@ export const CRAFT: Record<Station, Recipe[]> = {
     { out: 'fiber_spool', need: { silkweed: 2 }, lvl: 1, xp: 14 },
     { out: 'mesh_liner', need: { fiber_spool: 2, scrap: 1 }, lvl: 12, xp: 38 },
     { out: 'lumen_thread', need: { lumen_silk: 2 }, lvl: 60, xp: 95 },
+    { out: 'ferrite_fibre', need: { ferrite_ingot: 1, fiber_spool: 1 }, lvl: 15, xp: 40 },
+    { out: 'iridium_fibre', need: { iridium_ingot: 1, fiber_spool: 1 }, lvl: 35, xp: 90 },
+    { out: 'viridium_fibre', need: { viridium_ingot: 1, lumen_thread: 1 }, lvl: 62, xp: 200 },
+    { out: 'starcore_fibre', need: { starcore_ingot: 1, lumen_thread: 1 }, lvl: 88, xp: 360 },
   ],
   galley: [
     { out: 'glowcap_stew', need: { glowcap: 1 }, lvl: 1, xp: 22 },
@@ -178,7 +190,7 @@ const PIECES: Record<ArmorSlot, { share: number; mats: number; off: number; icon
   body: { share: .4, mats: 3, off: 4, icon: 'plate' },
 };
 interface Tier {
-  id: string; name: string; color: string; lvl: number; total: number; mat: ItemId; xpPer: number; station: 'fab' | 'loom';
+  id: string; name: string; color: string; lvl: number; total: number; mat: ItemId; xpPer: number; station: 'fab' | 'loom'; weight?: 'medium';
   names: Record<ArmorSlot, string>; ids?: Partial<Record<ArmorSlot, ItemId>>; extra?: Partial<Record<ArmorSlot | 'weapon', Record<ItemId, number>>>;
   weapon?: { id: ItemId; name: string; icon: IconShape; acc: number; pow: number; spd: number; examine: string; extra?: Record<ItemId, number> };
   gun?: { id: ItemId; name: string; acc: number; pow: number; spd: number; range: number; examine: string; extra?: Record<ItemId, number> };
@@ -244,6 +256,15 @@ const TIERS: Tier[] = [
     extra: { body: { lumen_thread: 2, reactor_cell: 2 }, legs: { lumen_thread: 1, reactor_cell: 1 }, head: { lumen_thread: 1 } },
     weapon: { id: 'voidsteel_maul', name: 'Voidsteel maul', icon: 'maul', acc: 96, pow: 62, spd: 5, examine: 'Things it hits are briefly not there.', extra: { reactor_cell: 2, circuit: 4 } },
     gun: { id: 'voidsteel_railgun', name: 'Voidsteel railgun', acc: 98, pow: 55, spd: 5, range: 9, examine: 'The slug arrives before the sound.', extra: { reactor_cell: 2, circuit: 5 } } },
+  // medium armour: metal fibre woven at the loom (Tailoring 15 and up)
+  { id: 'meshweave', name: 'Meshweave', color: '#b08a6a', lvl: 15, total: 58, mat: 'ferrite_fibre', xpPer: 36, station: 'loom', weight: 'medium',
+    names: { head: 'Meshweave cowl', body: 'Meshweave jerkin', legs: 'Meshweave chaps', hands: 'Meshweave wraps', feet: 'Meshweave boots' } },
+  { id: 'alloyweave', name: 'Alloyweave', color: '#a898e8', lvl: 35, total: 125, mat: 'iridium_fibre', xpPer: 80, station: 'loom', weight: 'medium',
+    names: { head: 'Alloyweave cowl', body: 'Alloyweave jerkin', legs: 'Alloyweave chaps', hands: 'Alloyweave wraps', feet: 'Alloyweave boots' }, extra: { body: { mesh_liner: 1 } } },
+  { id: 'verdweave', name: 'Verdweave', color: '#5fd49a', lvl: 62, total: 262, mat: 'viridium_fibre', xpPer: 200, station: 'loom', weight: 'medium',
+    names: { head: 'Verdweave cowl', body: 'Verdweave jerkin', legs: 'Verdweave chaps', hands: 'Verdweave wraps', feet: 'Verdweave boots' }, extra: { body: { mesh_liner: 2 } } },
+  { id: 'starweave', name: 'Starweave', color: '#ffb8e0', lvl: 88, total: 372, mat: 'starcore_fibre', xpPer: 380, station: 'loom', weight: 'medium',
+    names: { head: 'Starweave cowl', body: 'Starweave jerkin', legs: 'Starweave chaps', hands: 'Starweave wraps', feet: 'Starweave boots' }, extra: { body: { lumen_thread: 2, reactor_cell: 1 } } },
   { id: 'starcore', name: 'Starcore', color: '#ff9ad8', lvl: 90, total: 400, mat: 'starcore_ingot', xpPer: 400, station: 'fab',
     names: { head: 'Starcore visor', body: 'Starcore shell', legs: 'Starcore legplates', hands: 'Starcore gauntlets', feet: 'Starcore boots' },
     extra: { body: { lumen_thread: 3, reactor_cell: 3 }, legs: { lumen_thread: 2, reactor_cell: 2 }, head: { lumen_thread: 1, reactor_cell: 1 } },
@@ -254,21 +275,41 @@ export const GEAR_SETS: { id: string; name: string; lvl: number; color: string; 
 for (const t of TIERS) {
   const pieces: ItemId[] = [];
   const value = BASE_ITEMS[t.mat].value;
+  const weight = t.weight ?? (t.station === 'fab' ? 'heavy' : 'light');
   if (t.weapon) {
     const w = t.weapon;
     BASE_ITEMS[w.id] = { name: w.name, value: Math.round(value * 2 * 1.8), slot: 'weapon', acc: w.acc, pow: w.pow, spd: w.spd, req: ['attack', t.lvl], icon: [w.icon, t.color], examine: w.examine };
     CRAFT[t.station].push({ out: w.id, need: { [t.mat]: 2, ...(w.extra || {}) }, lvl: t.lvl === 1 ? 1 : t.lvl + 1, xp: t.xpPer * 2 });
     pieces.push(w.id);
+    // a two-handed greatsword: much harder hits, slower, and no shield
+    const gid = `${t.id}_greatsword`, gname = `${t.name === 'Titanium' ? 'Titanium' : t.name} greatsword`;
+    BASE_ITEMS[gid] = { name: gname, value: Math.round(value * 3 * 1.8), slot: 'weapon', twoHand: true, acc: Math.round(w.acc * 1.1), pow: Math.round(w.pow * 1.5), spd: 6, req: ['attack', t.lvl], icon: ['greatsword', t.color], examine: `Two-handed. Slow, but every swing also hits the enemies beside and in front of you. Power +${Math.round(w.pow * 1.5)}.` };
+    CRAFT[t.station].push({ out: gid, need: { [t.mat]: 3, ...(w.extra || {}) }, lvl: t.lvl + 3, xp: t.xpPer * 3 });
+    // a shield for the offhand
+    const sid = `${t.id}_shield`, sdef = Math.max(2, Math.round(t.total * .22));
+    BASE_ITEMS[sid] = { name: `${t.name} shield`, value: Math.round(value * 2 * 1.6), slot: 'off', def: sdef, weight: 'heavy', req: ['defence', t.lvl], icon: ['shield', t.color], examine: `Offhand. Armour +${sdef}. Can't be used with a two-handed weapon.` };
+    CRAFT[t.station].push({ out: sid, need: { [t.mat]: 2 }, lvl: t.lvl + 2, xp: t.xpPer * 2 });
+    pieces.push(gid, sid);
   }
   if (t.gun) {
     const g = t.gun;
     BASE_ITEMS[g.id] = { name: g.name, value: Math.round(value * 2 * 1.9), slot: 'weapon', acc: g.acc, pow: g.pow, spd: g.spd, range: g.range, req: ['ranged', t.lvl], icon: ['gun', t.color], examine: g.examine };
     CRAFT[t.station].push({ out: g.id, need: { [t.mat]: 2, ...(g.extra || {}) }, lvl: t.lvl + 2, xp: t.xpPer * 2 });
-    pieces.push(g.id);
+    // an offhand targeting sight for gunners
+    const cid = `${t.id}_sight`, cacc = Math.round(g.acc * .3), cdef = Math.max(1, Math.round(t.total * .05));
+    BASE_ITEMS[cid] = { name: `${t.name} sight`, value: Math.round(value * 1.9), slot: 'off', acc: cacc, def: cdef, req: ['ranged', t.lvl], icon: ['scope', t.color], examine: `Offhand targeting sight. Ranged accuracy +${cacc}, armour +${cdef}.` };
+    CRAFT[t.station].push({ out: cid, need: { [t.mat]: 1, circuit: 1 }, lvl: t.lvl + 2, xp: t.xpPer });
+    pieces.push(g.id, cid);
+  }
+  if (weight === 'medium') {
+    const tid = `${t.id}_targe`, tdef = Math.max(2, Math.round(t.total * .16));
+    BASE_ITEMS[tid] = { name: `${t.name} targe`, value: Math.round(value * 2 * 1.6), slot: 'off', def: tdef, eva: 3, weight: 'medium', req: ['defence', t.lvl], icon: ['targe', t.color], examine: `Offhand. Armour +${tdef}, evasion +3%.` };
+    CRAFT[t.station].push({ out: tid, need: { [t.mat]: 2 }, lvl: t.lvl + 2, xp: t.xpPer * 2 });
+    pieces.push(tid);
   }
   for (const s of ARMOR_SLOTS) {
     const p = PIECES[s], id = t.ids?.[s] ?? `${t.id}_${s}`, def = Math.max(1, Math.round(t.total * p.share));
-    BASE_ITEMS[id] = { name: t.names[s], value: Math.round(value * p.mats * 1.6), slot: s, def, req: ['defence', t.lvl], icon: [p.icon, t.color], examine: `${t.name} armour. Defence +${def}.` };
+    BASE_ITEMS[id] = { name: t.names[s], value: Math.round(value * p.mats * 1.6), slot: s, def, weight, req: ['defence', t.lvl], icon: [p.icon, t.color], examine: `${t.name} armour (${weight}). Defence +${def}.` };
     CRAFT[t.station].push({ out: id, need: { [t.mat]: p.mats, ...(t.extra?.[s] || {}) }, lvl: t.lvl + p.off, xp: t.xpPer * p.mats });
     pieces.push(id);
   }
@@ -284,8 +325,9 @@ export type ObjType = 'ferrite' | 'cobalt' | 'xenite' | 'titanium' | 'aurium' | 
   | 'cruiser' | 'ark'
   | 'glowcap' | 'sporepod' | 'silkweed' | 'emberroot' | 'frostberry' | 'lumen' | 'glowfruit' | 'starbloom'
   | 'locker' | 'fab' | 'refinery' | 'loom' | 'med' | 'galley' | 'pad' | 'stargate' | 'supergate'
-  | 'trader' | 'vale' | 'marrow' | 'kade' | 'rho' | 'fen' | 'tal' | 'iska' | 'oro' | 'lyss' | 'quill' | 'nyx';
-export type UiKind = 'bank' | 'med' | 'shop' | 'quest' | 'trade' | 'pads' | 'gate' | Station;
+  | 'trader' | 'vale' | 'marrow' | 'kade' | 'rho' | 'fen' | 'tal' | 'iska' | 'oro' | 'lyss' | 'quill' | 'nyx'
+  | 'pip' | 'ilun' | 'sareth' | 'oma' | 'board' | 'debris' | 'lair' | 'exit' | 'shrine' | 'ag_log' | 'ag_gap' | 'ag_rope' | 'ag_wall' | 'ag_pipe';
+export type UiKind = 'bank' | 'med' | 'shop' | 'quest' | 'trade' | 'pads' | 'gate' | 'jobs' | Station;
 export interface ObjDef {
   name: string; act: string; examine: string;
   skill?: SkillId; lvl?: number; xp?: number; loot?: [ItemId, number][]; dep?: number; resp?: number;
@@ -338,16 +380,34 @@ export const OBJ: Record<ObjType, ObjDef> = {
   lyss: { name: 'Scientist Lyss', act: 'Talk-to', ui: 'quest', npc: '#a8fff0', examine: 'Studies the gates. Rarely sleeps.', where: 'at Verdant Landing on Vesper' },
   quill: { name: 'Archivist Quill', act: 'Talk-to', ui: 'quest', alt: { act: 'Trade', ui: 'shop' }, npc: '#ff9ad8', examine: 'Keeps the records of Zenith. Very old.', where: 'at Zenith Spire' },
   nyx: { name: 'Warden Nyx', act: 'Talk-to', ui: 'quest', npc: '#8a7ab8', examine: 'Guards the Spire. Does not smile.', where: 'at Zenith Spire' },
+  pip: { name: 'Ensign Pip', act: 'Talk-to', ui: 'quest', npc: '#ffd25a', examine: 'Just out of training, and very keen to train you.', where: 'in Haven Outpost' },
+  ilun: { name: 'Pathfinder Ilun', act: 'Talk-to', ui: 'quest', npc: '#8ad8ff', examine: 'A Veyl: tall, quiet, faintly glowing. The Veyl have walked these moons for a very long time.', where: 'at Lantern Hollow, south-east of the wreck field' },
+  sareth: { name: 'Elder Sareth', act: 'Talk-to', ui: 'quest', npc: '#b8a0ff', examine: 'The oldest Veyl you have met. Her light is slow and patient.', where: 'at Verdant Landing on Vesper' },
+  oma: { name: 'Seer Oma', act: 'Talk-to', ui: 'quest', npc: '#ffb8e0', examine: 'A Veyl seer who reads the glyphs the way you read a map.', where: 'at Zenith Spire' },
+  board: { name: 'Job board', act: 'Read', ui: 'jobs', examine: 'Daily and weekly jobs for anyone who wants credits.' },
+  debris: { name: 'Space debris', act: 'Search', examine: 'A tumbled cargo pod from some lost ship. There may be supplies inside.' },
+  lair: { name: 'Lair', act: 'Enter', examine: 'Something big lives in there. You will face it in its own arena.' },
+  exit: { name: 'Way out', act: 'Leave', examine: 'The path back out of the arena.' },
+  shrine: { name: 'Glyph shrine', act: 'Study', skill: 'agility', examine: 'A Builder shrine. Pressure plates ring it; light them in the right order to learn its glyph.' },
+  ag_log: { name: 'Balance beam', act: 'Balance', skill: 'agility', examine: 'A narrow beam across the drop.' },
+  ag_gap: { name: 'Gap', act: 'Leap', skill: 'agility', examine: 'A jump. You can probably make it.' },
+  ag_rope: { name: 'Swing line', act: 'Swing', skill: 'agility', examine: 'A Veyl light-line strung over the gap.' },
+  ag_wall: { name: 'Climbing wall', act: 'Climb', skill: 'agility', examine: 'Handholds all the way up and over.' },
+  ag_pipe: { name: 'Crawl pipe', act: 'Crawl', skill: 'agility', examine: 'A tight squeeze through an old Builder conduit.' },
   iska: { name: 'Ranger Iska', act: 'Talk-to', ui: 'quest', alt: { act: 'Trade', ui: 'shop' }, npc: '#9ee8ff', examine: 'Keeps the Frost Rift camp running.', where: 'at the Frost Rift camp' },
 };
 
 // ---- Enemies ----
 export type EnemyKind = 'drone' | 'rat' | 'crawler' | 'sentinel' | 'stalker' | 'golem' | 'hound' | 'wraith' | 'queen' | 'warden'
-  | 'stinger' | 'brute' | 'shade' | 'hydra' | 'seraph' | 'devourer' | 'sovereign';
+  | 'stinger' | 'brute' | 'shade' | 'hydra' | 'seraph' | 'devourer' | 'sovereign' | 'guardian' | 'colossus';
+/** circle: around every player. nova: around the boss. ring: everywhere except close to the boss. cross: lines through the boss. */
+export type TelePattern = 'circle' | 'nova' | 'ring' | 'cross';
 export interface EnemyDef {
   boss?: boolean; leash?: number;
-  /** Bosses: every third attack hits everyone within 2 tiles for min..max. */
-  aoe?: [number, number, string]; wake?: string;
+  /** Bosses: telegraphed area attacks. Red tiles show where they land; get off them before they do. */
+  tele?: { every: number; warn: number; r: number; dmg: [number, number]; pats: TelePattern[]; msg: string };
+  /** Bosses that only appear in the story (the stargate guardians) have no lair. */
+  story?: boolean;
   name: string; lvl: number; hp: number; att: number; def: number; max: number; spd: number; aggro: number; resp: number;
   drops: [ItemId, number, number, number][]; examine: string;
 }
@@ -360,15 +420,17 @@ export const ENEMY: Record<EnemyKind, EnemyDef> = {
   stinger: { name: 'Vesper stinger', lvl: 62, hp: 140, att: 58, def: 56, max: 16, spd: 4, aggro: 4, resp: 35, drops: [['credits', 200, 380, 1], ['viridium', 1, 1, .45], ['glowfruit', 1, 2, .4], ['reactor_cell', 1, 1, .06]], examine: 'A wasp the size of a dog. With a dog\'s attitude.' },
   brute: { name: 'Moss brute', lvl: 70, hp: 190, att: 66, def: 64, max: 19, spd: 5, aggro: 3, resp: 40, drops: [['credits', 260, 480, 1], ['brute_meat', 1, 1, .7], ['lumen_silk', 1, 2, .5], ['solarite', 1, 1, .2]], examine: 'Mostly moss. Partly fists.' },
   shade: { name: 'Jungle shade', lvl: 76, hp: 210, att: 72, def: 70, max: 21, spd: 4, aggro: 4, resp: 40, drops: [['credits', 320, 560, 1], ['solarite', 1, 1, .45], ['reactor_cell', 1, 1, .1]], examine: 'A darkness with eyes, drifting between the trees.' },
-  hydra: { name: 'The Vesper Hydra', boss: true, leash: 9, aoe: [6, 22, 'The Hydra spits a wave of acid across the swamp!'], wake: 'The Vesper Hydra rises from the swamp...', lvl: 88, hp: 3600, att: 84, def: 82, max: 28, spd: 5, aggro: 5, resp: 420, drops: [['credits', 6000, 10000, 1], ['hydra_heart', 1, 1, 1], ['solarite', 4, 6, 1], ['reactor_cell', 2, 3, 1], ['glowfruit_salad', 3, 5, 1]], examine: 'Five heads, one temper.' },
+  hydra: { name: 'The Vesper Hydra', boss: true, leash: 30, tele: { every: 7, warn: 3, r: 6, dmg: [26, 40], pats: ['circle', 'ring', 'circle', 'cross'], msg: 'The Hydra rears back. Acid is coming!' }, lvl: 88, hp: 3600, att: 84, def: 82, max: 28, spd: 5, aggro: 30, resp: 999999, drops: [['credits', 6000, 10000, 1], ['hydra_heart', 1, 1, 1], ['solarite', 4, 6, 1], ['reactor_cell', 2, 3, 1], ['glowfruit_salad', 3, 5, 1]], examine: 'Five heads, one temper.' },
   seraph: { name: 'Glass seraph', lvl: 84, hp: 260, att: 80, def: 80, max: 24, spd: 4, aggro: 4, resp: 40, drops: [['credits', 450, 800, 1], ['voidsteel', 1, 1, .45], ['starbloom', 1, 1, .4], ['reactor_cell', 1, 1, .1]], examine: 'Wings of glass. A song like breaking windows.' },
   devourer: { name: 'Void devourer', lvl: 92, hp: 320, att: 88, def: 88, max: 27, spd: 5, aggro: 4, resp: 45, drops: [['credits', 600, 1100, 1], ['starcore', 1, 1, .4], ['reactor_cell', 1, 1, .15]], examine: 'A mouth in the shape of a hole in space.' },
-  sovereign: { name: 'The Zenith Sovereign', boss: true, leash: 9, aoe: [8, 28, 'The Sovereign raises its blade. Starfire rains down!'], wake: 'The Zenith Sovereign takes its throne once more...', lvl: 110, hp: 8000, att: 102, def: 100, max: 34, spd: 5, aggro: 5, resp: 600, drops: [['credits', 20000, 40000, 1], ['starcore', 6, 10, 1], ['reactor_cell', 3, 5, 1], ['starbloom_tea', 3, 5, 1], ['sovereign_crown', 1, 1, .3], ['sovereign_blade', 1, 1, .3]], examine: 'The last ruler of a shattered empire.' },
+  sovereign: { name: 'The Zenith Sovereign', boss: true, leash: 30, tele: { every: 7, warn: 3, r: 9, dmg: [42, 60], pats: ['circle', 'nova', 'ring', 'circle', 'cross'], msg: 'The Sovereign raises its blade. Starfire is falling!' }, lvl: 110, hp: 8000, att: 102, def: 100, max: 34, spd: 5, aggro: 30, resp: 999999, drops: [['credits', 20000, 40000, 1], ['starcore', 6, 10, 1], ['reactor_cell', 3, 5, 1], ['starbloom_tea', 3, 5, 1], ['sovereign_crown', 1, 1, .3], ['sovereign_blade', 1, 1, .3]], examine: 'The last ruler of a shattered empire.' },
+  guardian: { name: 'The Ring Guardian', boss: true, story: true, leash: 30, tele: { every: 7, warn: 3, r: 4, dmg: [20, 30], pats: ['circle', 'cross', 'nova', 'circle'], msg: 'Glyphs blaze on the Guardian. Get clear!' }, lvl: 66, hp: 2000, att: 60, def: 58, max: 19, spd: 5, aggro: 30, resp: 999999, drops: [['credits', 4000, 6000, 1], ['reactor_cell', 2, 3, 1], ['titan_ingot', 3, 5, 1]], examine: 'A Builder machine left to guard the ring. It has waited a very long time.' },
+  colossus: { name: 'The Gate Colossus', boss: true, story: true, leash: 30, tele: { every: 7, warn: 3, r: 8, dmg: [34, 48], pats: ['circle', 'ring', 'nova', 'circle', 'cross'], msg: 'The Colossus channels the gate. Move!' }, lvl: 96, hp: 5200, att: 90, def: 88, max: 29, spd: 5, aggro: 30, resp: 999999, drops: [['credits', 12000, 18000, 1], ['reactor_cell', 3, 5, 1], ['viridium_ingot', 4, 6, 1]], examine: 'The Super Stargate\'s last guardian, built from the gate itself.' },
   rat: { name: 'Scrap rat', lvl: 4, hp: 9, att: 4, def: 3, max: 2, spd: 4, aggro: 0, resp: 15, drops: [['credits', 8, 20, 1], ['scrap', 1, 1, .4], ['aurium', 1, 1, .25]], examine: 'Chews cables for fun.' },
   hound: { name: 'Magma hound', lvl: 38, hp: 80, att: 34, def: 30, max: 10, spd: 4, aggro: 4, resp: 35, drops: [['credits', 90, 180, 1], ['emberite', 1, 1, .45], ['emberroot', 1, 2, .35], ['chitin', 1, 2, .4], ['reactor_cell', 1, 1, .05]], examine: 'Its breath is literally on fire.' },
   wraith: { name: 'Rime wraith', lvl: 50, hp: 110, att: 46, def: 44, max: 13, spd: 5, aggro: 4, resp: 40, drops: [['credits', 140, 260, 1], ['cryonite', 1, 1, .45], ['frostberry', 1, 2, .5], ['reactor_cell', 1, 1, .1]], examine: 'A shape of frost that hates warmth.' },
-  warden: { name: 'The Rift Warden', boss: true, leash: 9, aoe: [4, 16, 'The Rift Warden slams the ground. A wave of frost rolls out!'], wake: 'The Rift Warden wakes at the far end of the Frost Rift...', lvl: 62, hp: 1500, att: 56, def: 54, max: 18, spd: 5, aggro: 5, resp: 360, drops: [['credits', 1500, 3000, 1], ['cryonite', 4, 7, 1], ['reactor_cell', 1, 2, 1], ['frostberry_tart', 2, 4, 1], ['warden_edge', 1, 1, .3]], examine: 'An ancient guardian of ice and old machinery.' },
-  queen: { name: 'The Hollow Queen', boss: true, leash: 9, aoe: [2, 10, 'The Hollow Queen bursts, showering everyone in spores!'], wake: 'The Hollow Queen stirs in the south-west hollows...', lvl: 45, hp: 650, att: 42, def: 40, max: 14, spd: 5, aggro: 5, resp: 300, drops: [['credits', 400, 800, 1], ['xenite', 2, 4, 1], ['circuit', 3, 5, 1], ['chitin', 4, 6, 1], ['spore_pie', 2, 3, 1], ['reactor_cell', 1, 1, .5], ['queen_carapace', 1, 1, .25]], examine: 'The fungus remembers what it ate. All of it.' },
+  warden: { name: 'The Rift Warden', boss: true, leash: 30, tele: { every: 8, warn: 3, r: 3, dmg: [18, 28], pats: ['circle', 'cross', 'nova'], msg: 'The Rift Warden lifts its fists. Frost is coming!' }, lvl: 62, hp: 1500, att: 56, def: 54, max: 18, spd: 5, aggro: 30, resp: 999999, drops: [['credits', 1500, 3000, 1], ['cryonite', 4, 7, 1], ['reactor_cell', 1, 2, 1], ['frostberry_tart', 2, 4, 1], ['warden_edge', 1, 1, .3]], examine: 'An ancient guardian of ice and old machinery.' },
+  queen: { name: 'The Hollow Queen', boss: true, leash: 30, tele: { every: 8, warn: 3, r: 2, dmg: [12, 20], pats: ['circle', 'cross'], msg: 'The Hollow Queen swells. Spores are coming!' }, lvl: 45, hp: 650, att: 42, def: 40, max: 14, spd: 5, aggro: 30, resp: 999999, drops: [['credits', 400, 800, 1], ['xenite', 2, 4, 1], ['circuit', 3, 5, 1], ['chitin', 4, 6, 1], ['spore_pie', 2, 3, 1], ['reactor_cell', 1, 1, .5], ['queen_carapace', 1, 1, .25]], examine: 'The fungus remembers what it ate. All of it.' },
 };
 
 export interface ShopDef { title: string; greeting: string; stock: [ItemId, number][] }
@@ -383,220 +445,65 @@ export const SHOPS: Partial<Record<ObjType, ShopDef>> = {
   iska: { title: 'Ranger Iska', greeting: 'Out here, food is armour. Buy plenty.', stock: [['frostberry_tart', 170], ['roast_emberroot', 85], ['medgel', 55], ['spore_pie', 110]] },
 };
 
-// ---- Quests ----
-export interface QuestDef {
-  name: string; giver: ObjType; requires?: string[];
-  items?: Record<ItemId, number>;             // handed over at the end
-  kills?: Partial<Record<EnemyKind, number>>; // counted while the quest is active
-  reward: { credits: number; xp: [SkillId, number][]; items: ItemId[] };
-  unlocks?: 'vesper' | 'zenith';             // finishing it opens a stargate route
-  intro: string; nag: string; thanks: string; summary: string;
-}
-export const QUESTS: Record<string, QuestDef> = {
-  lanes: {
-    name: 'Clearing the Lanes', giver: 'vale', items: { ferrite: 5 }, kills: { drone: 3 },
-    reward: { credits: 250, xp: [['attack', 500]], items: ['plasma_cutter'] },
-    intro: "New recruit? Good. The mining lanes are choked with rogue drones, and the fabricators are starved for ore. Bring me five ferrite ore from the field east of here, and scrap three of those drones in the southern wreck field. Bring friends if you like.",
-    nag: 'Five ferrite ore, three drones. Refine a few extra ore at the refinery if you want to fabricate a blade first.',
-    thanks: 'Ore and a clean wreck field. Nice work. Take this cutter, you have earned it.',
-    summary: 'Vale paid you and handed over a plasma cutter.',
-  },
-  crew: {
-    name: 'Hungry Crew', giver: 'marrow', items: { glowcap_stew: 5, crawler_steak: 2 },
-    reward: { credits: 300, xp: [['cook', 800], ['forage', 400]], items: ['spore_pie', 'spore_pie'] },
-    intro: "The supply drop is late and the crew is eating ration bars again. I can't leave the galley. Pick glowcaps from the patches north of the outpost, cook me five glowcap stews, and bring two crawler steaks. Crawlers live in the craters to the south-east. Use my stove.",
-    nag: 'Five glowcap stews and two crawler steaks. Burnt ones do not count.',
-    thanks: 'Now that smells like a real meal. Here, take a couple of my spore pies for the road.',
-    summary: 'Marrow fed the crew and gave you two spore pies.',
-  },
-  suits: {
-    name: 'Suit Up', giver: 'marrow', requires: ['crew'], items: { fibre_body: 1, fibre_legs: 1, mesh_liner: 2 },
-    reward: { credits: 450, xp: [['tailor', 1200], ['forage', 600]], items: ['fibre_head', 'fibre_hands', 'fibre_feet'] },
-    intro: "The new recruits keep showing up in coveralls. Pick silkweed near the glowcap patches, spin it at the loom, and bring me a fibre vest, fibre trousers and two mesh liners. I'll see the rest of the set gets made.",
-    nag: 'A fibre vest, fibre trousers and two mesh liners. Silkweed grows near the glowcaps; the loom is by the north door.',
-    thanks: 'Lovely stitching. Here, finish your own set while you are at it.',
-    summary: 'Marrow kitted out the recruits and gave you the rest of a fibre set.',
-  },
-  business: {
-    name: 'Bazaar Business', giver: 'kade', items: { aurium_ingot: 5 },
-    reward: { credits: 600, xp: [['mining', 1200], ['refine', 1200]], items: ['aurium_head'] },
-    intro: "Aurium's selling faster than I can stock it. There's a quarry just south of here, mind the rats. Mine some, refine five ingots at any refinery and bring them to me. I'll throw in a helmet.",
-    nag: 'Five aurium ingots. The quarry is south of the Bazaar; the nearest refinery is back at Haven Outpost.',
-    thanks: 'Lovely shine on these. Here, your helmet, as promised.',
-    summary: 'Kade bought your aurium and gave you an aurium helmet.',
-  },
-  pests: {
-    name: 'Pest Control', giver: 'fen', kills: { rat: 6 }, items: { silkweed: 4 },
-    reward: { credits: 350, xp: [['forage', 900], ['attack', 500], ['strength', 500]], items: ['glowcap_stew', 'glowcap_stew', 'glowcap_stew'] },
-    intro: "The scrap rats from the quarry keep eating my seedlings. Chase off six of them. And while you're out, pick me four silkweed; there's some just east of the Bazaar.",
-    nag: 'Six scrap rats and four silkweed, please. The rats live in the quarry south of here.',
-    thanks: 'My seedlings thank you. Have some stew.',
-    summary: 'Fen\'s garden is safe, and you got three stews.',
-  },
-  gunsmith: {
-    name: "Gunsmith's Trial", giver: 'rho', kills: { sentinel: 4 },
-    reward: { credits: 800, xp: [['ranged', 3000]], items: ['cobalt_carbine'] },
-    intro: 'Want a real gun? Prove you can use one. Take down four Sentinels, either in the far north-east xenite field or on the Iridium Shelf. Ranged is the smart way; they hit hard up close.',
-    nag: 'Four Sentinels. Shoot them from range if you have any sense.',
-    thanks: 'Not bad. Take this carbine, it suits you.',
-    summary: 'Rho gave you a cobalt carbine.',
-  },
-  flats: {
-    name: 'Into the Flats', giver: 'tal', requires: ['lanes'], kills: { hound: 6 }, items: { emberite: 4 },
-    reward: { credits: 2500, xp: [['mining', 5000], ['strength', 3000], ['defence', 3000]], items: ['reactor_cell', 'emberite_head'] },
-    intro: 'The magma hounds have taken over the emberite vents. Put down six of them and bring me four emberite shards so I can get the forges hot again. Stay away from the lava. Obviously.',
-    nag: 'Six magma hounds and four emberite shards. The vents are in the middle of the Flats.',
-    thanks: 'Now we can forge properly. Take a helm and a cell for your trouble.',
-    summary: 'You cleared the vents and Tal forged you an emberite helm.',
-  },
-  cold: {
-    name: 'Cold Storage', giver: 'iska', items: { cryonite: 3, frostberry_tart: 3 },
-    reward: { credits: 4000, xp: [['cook', 6000], ['forage', 4000], ['mining', 3000]], items: ['frostberry_tart', 'frostberry_tart', 'frostberry_tart'] },
-    intro: 'Supplies for the winter. Three cryonite shards from the spires, and three frostberry tarts. The berries grow near the camp; any galley will do for baking. The Bazaar has one.',
-    nag: 'Three cryonite shards and three frostberry tarts. Watch out for the wraiths around the spires.',
-    thanks: 'The camp will make it through the cold now. Here, have some tarts back. I made extra.',
-    summary: 'You stocked the Frost Rift camp for winter.',
-  },
-  warden: {
-    name: 'The Rift Warden', giver: 'iska', requires: ['cold'], kills: { warden: 1 },
-    reward: { credits: 8000, xp: [['attack', 6000], ['strength', 6000], ['defence', 6000], ['ranged', 6000]], items: ['warden_edge'] },
-    intro: 'Something old guards the deepest part of the rift, to the south-east. It freezes everything near it. It will take your best crew, your best food, and probably a few tries.',
-    nag: 'The Rift Warden waits at the far end of the rift. Bring a crew, and do not stand close together.',
-    thanks: 'The rift is quiet for the first time in years. This blade was frozen into its chest. It is yours.',
-    summary: 'You and your crew shattered the Rift Warden.',
-  },
-  // ---------- Vesper ----------
-  vlanding: {
-    name: 'Hostile Landing', giver: 'oro', kills: { stinger: 8 },
-    reward: { credits: 6000, xp: [['attack', 8000], ['strength', 8000], ['ranged', 8000]], items: ['viridium_ingot', 'viridium_ingot', 'viridium_ingot'] },
-    intro: 'Welcome to Vesper. The stingers in the jungle east of here keep swarming the landing. Thin them out: eight should get the message across.',
-    nag: 'Eight stingers. The jungle starts just east of the landing.',
-    thanks: 'Quiet at last. Take some viridium; you will want armour that can keep up.',
-    summary: 'You cleared the stingers from Verdant Landing.',
-  },
-  canopy: {
-    name: 'Under the Canopy', giver: 'oro', items: { lumen_thread: 6, glowfruit_salad: 4 },
-    reward: { credits: 9000, xp: [['tailor', 15000], ['cook', 12000], ['forage', 10000]], items: ['lumen_head'] },
-    intro: 'The crew needs proper suits and proper food. Lumen silk grows in the grove to the south; the brutes there will not like you picking it. Spin six lumen threads, and make four glowfruit salads.',
-    nag: 'Six lumen threads and four glowfruit salads. The grove is south of the landing.',
-    thanks: 'Beautiful work. Here, a hood woven from the same thread.',
-    summary: 'You kitted out the Vesper crew and got a lumen hood.',
-  },
-  solar: {
-    name: 'Stored Sunlight', giver: 'lyss', items: { solarite_core: 5 },
-    reward: { credits: 12000, xp: [['refine', 20000], ['mining', 20000]], items: ['reactor_cell', 'reactor_cell'] },
-    intro: 'The Super Stargate will need enormous power. Solarite stores sunlight; refined into cores, it might be enough. Mine it in the highlands north-east of here, watch for the shades, and bring me five cores.',
-    nag: 'Five solarite cores. The highlands are north-east, past the jungle.',
-    thanks: 'They are humming. Perfect. Take these cells; I have plenty now.',
-    summary: 'You powered Lyss\'s experiments with solarite.',
-  },
-  hydra: {
-    name: 'The Vesper Hydra', giver: 'lyss', requires: ['solar'], kills: { hydra: 1 },
-    reward: { credits: 20000, xp: [['attack', 15000], ['strength', 15000], ['defence', 15000], ['ranged', 15000], ['hull', 8000]], items: ['solarite_body'] },
-    intro: 'The gate needs a living heart to stabilise it. The only one big enough belongs to the Hydra in the south-east swamp. Take your best crew and plenty of food.',
-    nag: 'The Hydra lives in the swamp to the south-east. Its acid hits everyone nearby, so spread out.',
-    thanks: 'The heart is still beating. Incredible. Take this armour, you earned it.',
-    summary: 'You and your crew brought down the Vesper Hydra.',
-  },
-  superstargate: {
-    name: 'The Super Stargate', giver: 'lyss', requires: ['hydra', 'canopy'], unlocks: 'zenith',
-    items: { solarite_core: 8, viridium_ingot: 10, lumen_thread: 10, reactor_cell: 6, hydra_heart: 1 },
-    reward: { credits: 30000, xp: [['fab', 40000], ['refine', 30000], ['tailor', 30000]], items: [] },
-    intro: 'This is it. The Super Stargate on the far eastern plateau can reach Zenith, the edge of known space. To wake it I need eight solarite cores, ten viridium ingots, ten lumen threads, six reactor cells and the Hydra\'s heart.',
-    nag: 'Eight solarite cores, ten viridium ingots, ten lumen threads, six reactor cells and the Hydra\'s heart.',
-    thanks: 'The Super Stargate is awake. Zenith is waiting. Be careful out there.',
-    summary: 'You powered the Super Stargate. Zenith is open.',
-  },
-  // ---------- Zenith ----------
-  shards: {
-    name: 'Broken Glass', giver: 'quill', kills: { seraph: 10 },
-    reward: { credits: 25000, xp: [['attack', 20000], ['strength', 20000], ['ranged', 20000]], items: ['voidsteel_ingot', 'voidsteel_ingot', 'voidsteel_ingot'] },
-    intro: 'The glass seraphs in the voidsteel fields east of the Spire attack anyone who mines there. Break ten of them and the archive will reward you.',
-    nag: 'Ten glass seraphs, in the voidsteel fields east of the Spire.',
-    thanks: 'The archive notes your service. Take some voidsteel.',
-    summary: 'You shattered ten glass seraphs.',
-  },
-  archive: {
-    name: 'The Archive', giver: 'quill', items: { starbloom_tea: 6, voidsteel_ingot: 6 },
-    reward: { credits: 35000, xp: [['cook', 30000], ['refine', 30000], ['forage', 30000]], items: ['reactor_cell', 'reactor_cell', 'reactor_cell'] },
-    intro: 'The archive keepers need supplies: six starbloom teas, and six voidsteel ingots for new shelving. Starbloom only grows in a few places. Look near the fields and the rim.',
-    nag: 'Six starbloom teas and six voidsteel ingots.',
-    thanks: 'The archive will stand another thousand years. Thank you.',
-    summary: 'You resupplied the Zenith archive.',
-  },
-  sovereign: {
-    name: 'The Zenith Sovereign', giver: 'nyx', requires: ['shards'], kills: { sovereign: 1 },
-    reward: { credits: 100000, xp: [['attack', 50000], ['strength', 50000], ['defence', 50000], ['ranged', 50000], ['hull', 30000]], items: ['sovereign_crown'] },
-    intro: 'The Sovereign sits on a throne of plasma at the far end of Zenith. It has outlived its empire by ten thousand years. It will not outlive you. Bring everyone.',
-    nag: 'The Sovereign\'s throne is in the far south-east, ringed with plasma. Spread out when it raises its blade.',
-    thanks: 'It is over. Wear the crown, pilot. You have earned the stars.',
-    summary: 'You defeated the Zenith Sovereign. The stars are yours.',
-  },
-  queen: {
-    name: 'The Hollow Queen', giver: 'vale', requires: ['lanes'], kills: { queen: 1 },
-    reward: { credits: 1500, xp: [['attack', 2000], ['strength', 2000], ['ranged', 2000], ['defence', 3000], ['hull', 1500]], items: ['xenite_shell'] },
-    intro: 'Scouts found something nesting in the south-west hollows. The spore stalkers in the north caverns are just its runners. It is big, it hits everyone near it, and nobody comes back alone. Gather a crew, bring food, and put it down.',
-    nag: 'The Hollow Queen is still out there, south-west of the outpost. Bring a crew and plenty of food.',
-    thanks: 'You actually did it. The whole outpost owes you. Take this shell, it is the best we have.',
-    summary: 'You and your crew destroyed the Hollow Queen.',
-  },
-  ridge: {
-    name: 'Titan Ridge', giver: 'vale', requires: ['queen'], kills: { golem: 5 }, items: { titan_ingot: 3 },
-    reward: { credits: 3000, xp: [['mining', 4000], ['refine', 4000], ['strength', 2000]], items: ['reactor_cell', 'reactor_cell'] },
-    intro: 'With the Queen gone, the survey teams pushed east and found titanium on the ridge past the craters. The golems up there do not like visitors. Break five of them and bring me three titanium ingots so the fabricators can start on real armour.',
-    nag: 'Five ridge golems and three titanium ingots. The ridge is east of the crawler craters.',
-    thanks: 'Titanium. Finally. Take these reactor cells; you will need them for the top-tier gear.',
-    summary: 'You opened Titan Ridge and earned two reactor cells.',
-  },
-  stargate: {
-    name: 'The Stargate', giver: 'vale', requires: ['ridge', 'warden', 'flats'], unlocks: 'vesper',
-    items: { titan_ingot: 8, emberite_ingot: 5, cryonite_core: 4, reactor_cell: 4, mesh_liner: 6 },
-    reward: { credits: 10000, xp: [['fab', 20000], ['refine', 20000], ['mining', 10000]], items: [] },
-    intro: 'You have seen the ring on the plateau south-east of the outpost. It is a stargate, and it is dead. Our engineers think it can be woken. We need eight titanium ingots, five emberite ingots, four cryonite cores, four reactor cells and six mesh liners. If it works, it leads to Vesper.',
-    nag: 'Eight titanium ingots, five emberite ingots, four cryonite cores, four reactor cells and six mesh liners.',
-    thanks: 'Listen to that hum. The gate is alive. Vesper is waiting on the other side. Use the gate whenever you are ready.',
-    summary: 'You powered the Stargate. Vesper is open.',
-  },
-};
-export interface QuestState { stage: number; kills: Partial<Record<EnemyKind, number>> }
-/** The quest a giver offers right now: the first one not finished whose requirements are met. */
-export function questFor(giver: ObjType, quests: Record<string, QuestState>): string | null {
-  for (const [id, q] of Object.entries(QUESTS)) {
-    if (q.giver !== giver || (quests[id]?.stage ?? 0) >= 2) continue;
-    if ((q.requires || []).every(r => (quests[r]?.stage ?? 0) >= 2)) return id;
-  }
-  const done = Object.entries(QUESTS).filter(([id, q]) => q.giver === giver && (quests[id]?.stage ?? 0) >= 2);
-  return done.length ? done[done.length - 1][0] : null;
-}
-
-// ---- XP ----
-export const MAX_LEVEL = 99;
+// ---- XP and levels ----
+// Combat skills go to 150; everything else stops at 99.
+export const COMBAT_SKILLS: SkillId[] = ['attack', 'strength', 'defence', 'ranged', 'hull'];
+export const maxLevel = (s: SkillId) => COMBAT_SKILLS.includes(s) ? 150 : 99;
+export const MAX_LEVEL = 150;
 export const xpFor = (L: number) => Math.floor(25 * Math.pow(L - 1, 2.1));
-export function levelOf(xp: number) { let L = 1; while (L < MAX_LEVEL && xp >= xpFor(L + 1)) L++; return L; }
+/** The level for an amount of xp. Pass the skill so non-combat skills stop at 99. */
+export function levelOf(xp: number, s?: SkillId) { const cap = s ? maxLevel(s) : MAX_LEVEL; let L = 1; while (L < cap && xp >= xpFor(L + 1)) L++; return L; }
 /** Defence and Health count for everyone; then the better of melee (Attack + Strength) or Ranged. */
 export function combatLevel(xp: Record<SkillId, number>) {
-  const L = (s: SkillId) => levelOf(xp[s] || 0);
+  const L = (s: SkillId) => levelOf(xp[s] || 0, s);
   const base = (L('defence') + L('hull')) * .25, melee = (L('attack') + L('strength')) * .325, ranged = L('ranged') * 1.5 * .325;
   return Math.max(3, Math.floor(base + Math.max(melee, ranged)));
 }
 export type Style = 'attack' | 'strength' | 'defence';
 export const isRanged = (id: ItemId | null) => !!(id && ITEMS[id]?.range);
-/** The most a hit can do: Strength drives melee, Ranged drives guns; the weapon's power adds on top. */
-export function maxHit(xp: Record<SkillId, number>, weapon: ItemId | null, neck: ItemId | null = null) {
-  const w = weapon ? ITEMS[weapon] : null, L = levelOf(xp[w?.range ? 'ranged' : 'strength'] || 0);
-  return 1 + Math.floor((L + 8 + ((w?.pow ?? 0) + (neck ? ITEMS[neck]?.pow ?? 0 : 0)) * 2) / 7);
+
+// ---- Agility ----
+/** Tiles per tick. Two to begin with; Agility adds a little every level, up to five times that at 99. */
+export function moveSpeed(agilityLvl: number, unlocked: boolean) { return unlocked ? 2 * (1 + 4 * (Math.min(99, agilityLvl) - 1) / 98) : 2; }
+/** Agility's share of evasion, in percent: 0.15% a level. */
+export const agilityEvasion = (agilityLvl: number, unlocked: boolean) => unlocked ? Math.min(99, agilityLvl) * .15 : 0;
+
+// ---- Armour types ----
+// Heavy (fabricated metal) shrugs off damage and adds melee power. Light (woven cloth) dodges and helps gunners
+// aim. Medium (woven metal fibre) does a little of both. Wearing all five pieces of one type adds a set bonus.
+export interface SetBonus { heavy: number; medium: number; light: number; dr: number; eva: number; meleePow: number; pow: number; rangedAcc: number; acc: number; set: string | null }
+export function armourSet(eq: Record<EquipSlot, ItemId | null>): SetBonus {
+  const b: SetBonus = { heavy: 0, medium: 0, light: 0, dr: 0, eva: 0, meleePow: 0, pow: 0, rangedAcc: 0, acc: 0, set: null };
+  for (const sl of ARMOR_SLOTS) { const w = eq[sl] ? ITEMS[eq[sl]!]?.weight : undefined; if (w) b[w]++; }
+  b.dr += b.heavy * 1.5 + b.medium * .75; b.meleePow += b.heavy;
+  b.eva += b.medium * 1 + b.light * 2; b.pow += b.medium * .5; b.acc += b.medium; b.rangedAcc += b.light * 2;
+  if (b.heavy === 5) { b.dr += 5; b.set = 'Heavy set: +5% damage reduction'; }
+  if (b.medium === 5) { b.dr += 3; b.eva += 3; b.set = 'Medium set: +3% damage reduction, +3% evasion'; }
+  if (b.light === 5) { b.eva += 5; b.set = 'Light set: +5% evasion'; }
+  return b;
 }
-/** Accuracy roll: Attack for melee, Ranged for guns, plus the weapon's accuracy bonus. */
-export function accuracy(xp: Record<SkillId, number>, weapon: ItemId | null, neck: ItemId | null = null) {
-  const w = weapon ? ITEMS[weapon] : null;
-  return (levelOf(xp[w?.range ? 'ranged' : 'attack'] || 0) + 8) * (64 + (w?.acc ?? 0) + (neck ? ITEMS[neck]?.acc ?? 0 : 0));
+/** Everything that decides how a pilot fights, from their levels and gear. */
+export function combatStats(xp: Record<SkillId, number>, eq: Record<EquipSlot, ItemId | null>, agility = 0, agilityOn = false) {
+  const w = eq.weapon ? ITEMS[eq.weapon] : null, off = eq.off ? ITEMS[eq.off] : null, neck = eq.neck ? ITEMS[eq.neck] : null;
+  const ranged = !!w?.range, set = armourSet(eq);
+  const L = levelOf(xp[ranged ? 'ranged' : 'strength'] || 0, ranged ? 'ranged' : 'strength'), La = levelOf(xp[ranged ? 'ranged' : 'attack'] || 0, ranged ? 'ranged' : 'attack');
+  const pow = (w?.pow ?? 0) + (neck?.pow ?? 0) + (off?.pow ?? 0) + set.pow + (ranged ? 0 : set.meleePow);
+  const acc = (w?.acc ?? 0) + (neck?.acc ?? 0) + (off?.acc ?? 0) + set.acc + (ranged ? set.rangedAcc : 0);
+  let armour = 0; for (const s of [...ARMOR_SLOTS, 'neck', 'off'] as EquipSlot[]) { const id = eq[s]; if (id && ITEMS[id]) armour += ITEMS[id].def || 0; }
+  const eva = Math.min(50, set.eva + (off?.eva ?? 0) + agilityEvasion(agility, agilityOn));
+  return {
+    ranged, range: w?.range || 1, spd: w?.spd ?? 4, set,
+    maxHit: 1 + Math.floor((L + 8 + pow * 2) / 7),
+    accuracy: (La + 8) * (64 + acc),
+    armour, evasion: eva, dr: Math.min(30, set.dr),
+  };
 }
 export function reqText(id: ItemId) {
   const r = ITEMS[id]?.req; return r ? `Needs ${SKILL_NAME[r[0]]} ${r[1]} to ${r[0] === 'defence' ? 'wear' : 'wield'}` : '';
 }
-export function armourTotal(eq: Record<EquipSlot, ItemId | null>) {
-  let d = 0; for (const s of [...ARMOR_SLOTS, 'neck'] as EquipSlot[]) { const id = eq[s]; if (id && ITEMS[id]) d += ITEMS[id].def || 0; } return d;
-}
+export function armourTotal(eq: Record<EquipSlot, ItemId | null>) { return combatStats({} as Record<SkillId, number>, eq).armour; }
+/** Extra combat xp for fighting tougher things. */
+export const enemyXpMul = (lvl: number) => 1 + lvl / 150;
 
 // ---- Rare finds ----
 // Each successful gather has a small chance of a rare find, picked by the skill and how high-level the node is.
@@ -622,7 +529,22 @@ export function rollRare(skill: SkillId, nodeLvl: number, lvl: number, r1: numbe
   return null;
 }
 
+// ---- Character looks ----
+export const SKIN = ['#f2d0b0', '#e0b090', '#c08a64', '#9a6a48', '#6e4a32', '#a8d8c8'];
+export const SUIT = ['#e8e4f0', '#ffd2a8', '#c8e8ff', '#e6c8ff', '#d4f5c8', '#ffc8d6', '#5a6a8a', '#3a3a4a', '#c06a3e', '#2e7a6a'];
+export const ACCENT = ['#5fd4c4', '#ffd25a', '#ff6b8a', '#9cc0ff', '#c89aff', '#7dffb0', '#ff8f3a', '#ffffff'];
+export const HEADS = ['Dome helmet', 'Crested visor', 'Antenna cap', 'Open helmet'];
+export const BODIES = ['Flight suit', 'Heavy frame', 'Sleek suit', 'Long coat'];
+export interface Look { skin: number; suit: number; accent: number; head: number; body: number; made: boolean }
+export const defaultLook = (): Look => ({ skin: 0, suit: 0, accent: 0, head: 0, body: 0, made: false });
+export function cleanLook(l: Partial<Look> | undefined): Look {
+  const n = (v: unknown, max: number) => Number.isInteger(v) && (v as number) >= 0 && (v as number) < max ? v as number : 0;
+  return { skin: n(l?.skin, SKIN.length), suit: n(l?.suit, SUIT.length), accent: n(l?.accent, ACCENT.length), head: n(l?.head, HEADS.length), body: n(l?.body, BODIES.length), made: !!l?.made };
+}
+
 // ---- Player save format ----
+export interface QuestState { step: number; n: number; done?: boolean }
+export interface Job { kind: 'gather' | 'kill' | 'make' | 'lap' | 'boss'; target: string; n: number; have: number; skill: SkillId; credits: number; xp: number; done: boolean }
 export interface PlayerSave {
   xp: Record<SkillId, number>;
   inv: (ItemId | null)[];
@@ -631,20 +553,31 @@ export interface PlayerSave {
   credits: number;
   quests: Record<string, QuestState>;
   friends: string[];
+  friendReqs: string[];
   pads: string[];
   world: 'kessra' | 'vesper' | 'zenith';
-  gates: string[];
+  gates: string[];     // worlds whose route you have opened
+  raised: string[];    // gates you have raised: 'kessra' (the ring) and 'vesper' (the Super Stargate)
+  addresses: string[]; // stargate addresses you know
+  glyphs: number[];
+  agility: boolean;    // taught by the Veyl
+  debris: number[];
+  jobs: { day: string; daily: Job[]; week: string; weekly: Job[] };
+  look: Look;
   style: Style;
   pos: [number, number];
   hp: number;
+  storyV: number;
 }
+export const STORY_VERSION = 2;
 export const INV_SIZE = 28;
 export const START: [number, number] = [14, 30];
 export function freshSave(): PlayerSave {
   return {
-    xp: { attack: 0, strength: 0, defence: 0, ranged: 0, hull: xpFor(10), mining: 0, salvage: 0, forage: 0, refine: 0, fab: 0, tailor: 0, cook: 0 },
+    xp: { attack: 0, strength: 0, defence: 0, ranged: 0, hull: xpFor(10), mining: 0, salvage: 0, forage: 0, agility: 0, refine: 0, fab: 0, tailor: 0, cook: 0 },
     inv: ['ration', 'ration', 'ration', ...Array(INV_SIZE - 3).fill(null)], bank: {},
-    eq: { weapon: null, head: null, body: null, legs: null, hands: null, feet: null, neck: null },
-    credits: 25, quests: {}, friends: [], pads: ['outpost'], world: 'kessra', gates: [], style: 'attack', pos: [...START], hp: 10,
+    eq: { weapon: null, head: null, body: null, legs: null, hands: null, feet: null, neck: null, off: null },
+    credits: 25, quests: {}, friends: [], friendReqs: [], pads: ['outpost'], world: 'kessra', gates: [], raised: [], addresses: [], glyphs: [], agility: false, debris: [],
+    jobs: { day: '', daily: [], week: '', weekly: [] }, look: defaultLook(), style: 'attack', pos: [...START], hp: 10, storyV: STORY_VERSION,
   };
 }

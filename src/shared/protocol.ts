@@ -1,5 +1,6 @@
 // Messages between the browser and the game server, sent as JSON over one WebSocket.
-import type { EnemyKind, EquipSlot, ItemId, PlayerSave, SkillId, Station, Style, UiKind } from './data.ts';
+import type { EnemyKind, EquipSlot, ItemId, Look, PlayerSave, SkillId, Station, Style, UiKind } from './data.ts';
+import type { MapId } from './world.ts';
 
 export type ItemOp = 'eat' | 'equip' | 'drop' | 'dropAll' | 'deposit' | 'sell' | 'sellAll' | 'offer';
 
@@ -10,7 +11,7 @@ export type C2S =
   | { t: 'walk'; x: number; y: number }
   | { t: 'obj'; id: number; alt?: boolean }
   | { t: 'travel'; to: string }
-  | { t: 'gate'; to: string }
+  | { t: 'dial'; glyphs: number[] }
   | { t: 'attack'; id: number }
   | { t: 'take'; id: number }
   | { t: 'item'; slot: number; op: ItemOp }
@@ -20,11 +21,16 @@ export type C2S =
   | { t: 'sellCargo' }
   | { t: 'buy'; item: ItemId }
   | { t: 'craft'; station: Station; idx: number; n: number }
-  | { t: 'quest'; op: 'accept' | 'turnin'; q: string }
+  | { t: 'quest'; op: 'accept' | 'continue'; q: string }
+  | { t: 'confirm'; id: number; yes: boolean }
   | { t: 'style'; v: Style }
+  | { t: 'auto'; on: boolean }
+  | { t: 'look'; look: Look }
   | { t: 'chat'; text: string }
   | { t: 'pm'; to: string; text: string }
-  | { t: 'friend'; op: 'add' | 'remove'; name: string }
+  | { t: 'friend'; op: 'add' | 'remove' | 'accept' | 'decline'; name: string }
+  | { t: 'group'; op: 'invite' | 'accept' | 'decline' | 'leave' | 'kick'; name: string }
+  | { t: 'inspect'; name: string }
   | { t: 'trade'; op: 'request'; id: number }
   | { t: 'trade'; op: 'unoffer'; idx: number }
   | { t: 'trade'; op: 'credits'; amount: number }
@@ -35,29 +41,44 @@ export interface PlayerView {
   id: number; name: string; x: number; y: number; face: number;
   hp: number; max: number; cb: number;
   anim: SkillId | null; animAt: number;
-  w: ItemId | null; a: ItemId | null; h: ItemId | null; l: ItemId | null; swing: boolean; shot: number; fight: boolean;
+  w: ItemId | null; a: ItemId | null; h: ItemId | null; l: ItemId | null; o: ItemId | null; swing: boolean; shot: number; fight: boolean;
+  look: [number, number, number, number, number]; // skin, suit, accent, head, body
+  ag: number;   // Agility level, or 0 if the Veyl have not taught them yet: draws the aura
+  hop: number;  // the obstacle they are crossing, or -1
+  cleave: [number, number] | null; // a two-handed swing this tick, toward this direction
 }
 export interface EnemyView { id: number; kind: EnemyKind; x: number; y: number; hp: number; face: number; fight: boolean; swing: boolean }
 export interface GroundView { id: number; x: number; y: number; item: ItemId; q: number; mine: boolean }
-export interface Splat { on: 'p' | 'e'; id: number; d: number }
+export interface Splat { on: 'p' | 'e'; id: number; d: number; dodge?: boolean }
+/** A telegraphed boss attack: these tiles will be hit at tick `at`. */
+export interface TeleView { id: number; tiles: number[]; from: number; at: number }
 export interface TradeOffer { items: ItemId[]; credits: number }
 export interface TradeView { with: string; stage: 1 | 2; mine: TradeOffer; theirs: TradeOffer; mySlots: number[]; meOk: boolean; themOk: boolean; theirFree: number }
+export interface GroupMember { name: string; hp: number; max: number; world: MapId; leader: boolean }
 
 /** Server → browser. */
 export type S2C =
   | { t: 'authFail'; reason: string; mode?: string }
-  | { t: 'welcome'; id: number; name: string; save: PlayerSave; token: string; version: string }
+  | { t: 'welcome'; id: number; name: string; save: PlayerSave; token: string; version: string; map: MapId }
   | { t: 'self'; save: PlayerSave }
-  | { t: 'tick'; tk: number; players: PlayerView[]; enemies: EnemyView[]; dep: number[]; ground: GroundView[]; splats: Splat[] }
+  | { t: 'tick'; tk: number; players: PlayerView[]; enemies: EnemyView[]; dep: number[]; ground: GroundView[]; splats: Splat[]; tele: TeleView[] }
   | { t: 'msg'; text: string; c?: 'g' | 'w' | 'y' | 'r' }
   | { t: 'rare'; item: string }
   | { t: 'chat'; id: number; name: string; text: string }
   | { t: 'pm'; from: string; to: string; text: string; out: boolean }
-  | { t: 'ui'; kind: UiKind | null; q?: string }
+  | { t: 'ui'; kind: UiKind | null; q?: string; npc?: string }
+  | { t: 'confirm'; id: number; title: string; text: string; yes: string; no: string }
+  | { t: 'dial'; obj: number; glyphs: number[]; ok: boolean }
+  | { t: 'puzzle'; shrine: number; seq: number[]; idx: number; goAt: number; until: number; tk: number; end?: 'ok' | 'fail' }
   | { t: 'trade'; view: TradeView }
   | { t: 'tradeReq'; from: string; id: number }
+  | { t: 'friendReq'; from: string }
+  | { t: 'groupInvite'; from: string }
+  | { t: 'group'; members: GroupMember[] | null }
+  | { t: 'inspect'; name: string; cb: number; levels: Record<SkillId, number>; eq: Record<EquipSlot, ItemId | null>; agility: boolean }
+  | { t: 'auto'; on: boolean }
   | { t: 'xp'; skill: SkillId; amt: number }
   | { t: 'lvl'; skill: SkillId; level: number; note: string }
   | { t: 'online'; names: string[] }
   | { t: 'kicked'; reason: string }
-  | { t: 'world'; id: 'kessra' | 'vesper' | 'zenith'; save: PlayerSave };
+  | { t: 'world'; id: MapId; save: PlayerSave };

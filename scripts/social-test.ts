@@ -9,7 +9,7 @@ const world = new World();
 const URL = process.env.URL || 'ws://localhost:2567/ws';
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 class Bot {
-  ws: WebSocket; save!: PlayerSave; id = -1; x = 0; y = 0; ui: string | null = null; log: string[] = []; trade: TradeView | null = null; reqFrom = -1; pms: string[] = [];
+  ws: WebSocket; save!: PlayerSave; id = -1; x = 0; y = 0; ui: string | null = null; log: string[] = []; trade: TradeView | null = null; reqFrom = -1; pms: string[] = []; group: unknown[] | null = null;
   tick: Extract<S2C, { t: 'tick' }> | null = null;
   constructor(public name: string) {
     this.ws = new WebSocket(URL);
@@ -21,6 +21,7 @@ class Bot {
       if (m.t === 'trade') this.trade = m.view;
       if (m.t === 'tradeReq') this.reqFrom = m.id;
       if (m.t === 'pm') this.pms.push(`${m.from}>${m.to}:${m.text}`);
+      if (m.t === 'group') this.group = m.members;
       if (m.t === 'msg') this.log.push(m.text);
       if (m.t === 'authFail') throw new Error(m.reason);
       if (m.t === 'tick') { this.tick = m; const p = m.players.find(p => p.id === this.id); if (p) { this.x = p.x; this.y = p.y; } }
@@ -44,7 +45,13 @@ async function main() {
 
   // friends + whisper
   A.send({ t: 'friend', op: 'add', name: B.name.toLowerCase() });
-  await A.until(() => A.save.friends.includes(B.name), 3000, 'add friend');
+  await B.until(() => B.save.friendReqs.includes(A.name), 3000, 'friend request arrives');
+  B.send({ t: 'friend', op: 'accept', name: A.name });
+  await A.until(() => A.save.friends.includes(B.name), 3000, 'request accepted');
+  await B.until(() => B.save.friends.includes(A.name), 3000, 'both lists');
+  // group up: the group frames arrive for both
+  A.send({ t: 'group', op: 'invite', name: B.name }); await sleep(300); B.send({ t: 'group', op: 'accept', name: A.name });
+  await A.until(() => (A.group?.length ?? 0) === 2, 4000, 'group frames');
   A.send({ t: 'friend', op: 'add', name: 'NoSuchPilot' });
   await sleep(300);
   A.send({ t: 'pm', to: B.name, text: 'psst' });
@@ -91,17 +98,17 @@ async function main() {
   console.log('Trade cancel OK');
 
   // Hungry Crew quest can be started
-  A.send({ t: 'obj', id: obj('marrow')[0].id }); await A.until(() => A.ui === 'quest', 20000, 'reach Marrow');
-  A.send({ t: 'quest', op: 'accept', q: 'crew' }); await A.until(() => A.save.quests.crew?.stage === 1, 3000, 'accept crew');
-  console.log('Hungry Crew accepted');
+  A.send({ t: 'obj', id: obj('pip')[0].id }); await A.until(() => A.ui === 'quest', 20000, 'reach Pip');
+  A.send({ t: 'quest', op: 'accept', q: 'first_steps' }); await A.until(() => !!A.save.quests.first_steps, 3000, 'accept the tutorial');
+  console.log('First Steps accepted from Ensign Pip');
 
   // the queen exists and the lair is reachable
-  const q = A.tick!.enemies.find(e => e.kind === 'queen');
+  const q = world.objs.find(o => o.type === 'lair' && o.boss === 'queen');
   const path = world.findPath(14, 30, (x, y) => Math.max(Math.abs(x - q!.x), Math.abs(y - q!.y)) === 1, q!.x, q!.y);
   const sp = world.objs.filter(o => o.type === 'sporepod').map(o => world.findPath(14, 30, (x, y) => Math.max(Math.abs(x - o.x), Math.abs(y - o.y)) === 1, o.x, o.y));
-  if (!q || !path) throw new Error('Queen missing or unreachable');
+  if (!q || !path) throw new Error("Queen's lair missing or unreachable");
   if (sp.some(p => !p)) throw new Error('A spore pod cluster is unreachable');
-  console.log(`Queen at ${q.x},${q.y}, ${path.length} steps from the outpost; ${sp.length} spore pod clusters reachable`);
+  console.log(`Queen's lair at ${q.x},${q.y}, ${path.length} steps from the outpost; ${sp.length} spore pod clusters reachable`);
   console.log('PASS'); process.exit(0);
 }
 main().catch(e => { console.error('FAIL', e.message); process.exit(1); });

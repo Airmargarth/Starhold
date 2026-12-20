@@ -2,52 +2,73 @@
 // Browsers only send intentions ("walk there", "mine that"); the server decides what actually happens.
 import { WebSocket } from 'ws';
 import {
-  CRAFT, ENEMY, EQUIP_SLOTS, INV_SIZE, ITEMS, accuracy, maxHit, rollRare, OBJ, QUESTS, SHOPS, SKILL_NAME, STATION_SKILL, START, armourTotal, burnChance, combatLevel, isItem, levelOf, questFor,
-  type EnemyKind, type EquipSlot, type ItemId, type ObjType, type PlayerSave, type QuestState, type SkillId, type Station, type UiKind,
+  CRAFT, ENEMY, EQUIP_SLOTS, INV_SIZE, ITEMS, OBJ, SHOPS, SKILL_NAME, STATION_SKILL, START, burnChance, cleanLook, combatLevel, combatStats, enemyXpMul, isItem, levelOf, maxLevel, moveSpeed, rollRare,
+  type EnemyKind, type EquipSlot, type ItemId, type Job, type ObjType, type PlayerSave, type QuestState, type SkillId, type Station, type UiKind,
 } from '../shared/data.ts';
-import { DIRS, PAD_NAMES, WORLDS, WORLD_ORDER, World, cheb, los, type PadId, type WorldId, type WorldObj } from '../shared/world.ts';
-import type { C2S, EnemyView, GroundView, PlayerView, S2C, Splat, TradeView } from '../shared/protocol.ts';
-import { accountName, store } from './store.ts';
+import { ARENA_CENTER, COURSES, DIRS, PAD_NAMES, SHRINE_LVL, W, WORLDS, WORLD_ORDER, World, cheb, isArena, los, type MapId, type PadId, type WorldId, type WorldObj } from '../shared/world.ts';
+import { QUESTS, dayKey, jobText, lastDoneFor, makeJobs, questFor, stepNeed, stepText, weekKey, type Step } from '../shared/quests.ts';
+import { ADDRESS, GLYPH_NAMES, GLYPH_WORLD, sameAddress } from '../shared/glyphs.ts';
+import type { C2S, EnemyView, GroundView, PlayerView, S2C, Splat, TeleView, TradeView } from '../shared/protocol.ts';
+import { accountName, store, updateOffline } from './store.ts';
 
-interface Enemy { id: number; kind: EnemyKind; x: number; y: number; hx: number; hy: number; hp: number; cd: number; dead: boolean; resp: number; target: number | null; face: number; swing: boolean; dmg: Map<number, number>; hits: number }
+interface Enemy { id: number; kind: EnemyKind; x: number; y: number; hx: number; hy: number; hp: number; cd: number; dead: boolean; resp: number; target: number | null; face: number; swing: boolean; dmg: Map<number, number>; teleAt: number; pat: number }
 interface Ground { id: number; x: number; y: number; item: ItemId; q: number; exp: number; owner: number | null; publicAt: number }
+interface Tele { id: number; tiles: Set<number>; from: number; at: number; dmg: [number, number] }
 type Action =
   | { type: 'obj'; obj: WorldObj; started: boolean; alt: boolean }
   | { type: 'fight'; e: Enemy }
   | { type: 'take'; g: Ground }
   | { type: 'craft'; station: Station; idx: number; left: number; obj: WorldObj; next: number };
 interface Trade { a: Player; b: Player; offer: Map<number, { slots: number[]; credits: number }>; ok: Set<number>; stage: 1 | 2 }
+interface Puzzle { shrine: WorldObj; seq: number[]; idx: number; goAt: number; until: number }
+export interface Arena { boss: EnemyKind; origin: Game; exit: [number, number]; won: number }
 
-const RUN_STEPS = 2;      // tiles per tick
 const TRADE_RANGE = 6;    // tiles
 const MAX_FRIENDS = 50;
 const PAD_FARE = 15;
+const DIAL_TICKS = 11;    // seven chevrons, then the wormhole opens for a couple of seconds
 /** Changes on every deploy, so browsers can tell when to reload. */
 export const VERSION = process.env.RAILWAY_GIT_COMMIT_SHA?.slice(0, 7) || Date.now().toString(36);
 
 export class Player {
   path: [number, number][] = [];
   action: Action | null = null;
-  cd = 0; face = 1; anim: SkillId | null = null; animAt = -1; swing = false; shotAt = -1;
-  ui: UiKind | null = null; uiQuest: string | null = null; dirty = true; lastChat = 0;
+  cd = 0; face = 1; anim: SkillId | null = null; animAt = -1; swing = false; shotAt = -1; cleave: [number, number] | null = null;
+  ui: UiKind | null = null; uiQuest: string | null = null; uiNpc: ObjType | null = null; uiGate: WorldObj | null = null; dirty = true; lastChat = 0;
   tradeReq: { to: number; at: number } | null = null; trade: Trade | null = null;
   x: number; y: number;
+  game!: Game;
+  moveAcc = 0;
+  hop: { obj: WorldObj; at: number } | null = null;
+  course: { id: string; next: number } | null = null;
+  puzzle: Puzzle | null = null;
+  dial: { at: number; to: WorldId; gate: WorldObj } | null = null;
+  auto = false; autoKind: { node?: ObjType; enemy?: EnemyKind } | null = null; autoLoot: number[] = [];
+  confirm: { id: number; run: () => void } | null = null;
+  groupInvite: { from: string; at: number } | null = null;
   constructor(public id: number, public name: string, public save: PlayerSave, public ws: WebSocket) {
     [this.x, this.y] = save.pos;
   }
-  lvl(s: SkillId) { return levelOf(this.save.xp[s]); }
+  lvl(s: SkillId) { return levelOf(this.save.xp[s] || 0, s); }
   get maxHp() { return this.lvl('hull'); }
-  quest(id: string): QuestState { return this.save.quests[id] ||= { stage: 0, kills: {} }; }
+  get speed() { return moveSpeed(this.lvl('agility'), this.save.agility); }
+  stats() { return combatStats(this.save.xp, this.save.eq, this.lvl('agility'), this.save.agility); }
 }
 
-/** What a single world's Game needs from the rest of the universe: everyone online, and moving between worlds. */
+/** What a single world's Game needs from the rest of the universe. */
 export interface Hub {
   all(): Iterable<Player>;
   broadcastAll(m: S2C): void;
   sendOnline(): void;
   transfer(p: Player, to: WorldId): void;
+  startArena(leader: Player, boss: EnemyKind, from: Game, exit: [number, number]): void;
+  leaveArena(p: Player, knockedOut: boolean): void;
+  groupMates(p: Player): Player[];
+  isLeader(p: Player): boolean;
+  groupOp(p: Player, op: string, name: string): void;
 }
 let nextPlayer = 1; // ids are unique across all worlds
+let nextConfirm = 1;
 
 export class Game {
   world: World;
@@ -57,50 +78,54 @@ export class Game {
   depleted = new Map<number, number>(); // object id -> respawn tick
   ground: Ground[] = [];
   splats: Splat[] = [];
+  teles: Tele[] = [];
   tk = 0;
-  private nextGround = 1;
+  private nextGround = 1; private nextTele = 1;
 
-  constructor(worldId: WorldId = 'kessra', hub?: Hub) {
-    this.world = new World(worldId);
-    // on its own (as in the tests) a Game is its own little universe
-    this.hub = hub ?? { all: () => this.players.values(), broadcastAll: m => this.broadcast(m), sendOnline: () => this.broadcast({ t: 'online', names: [...this.players.values()].map(p => p.name) }), transfer: () => {} };
-    this.enemies = this.world.spawns.map(s => ({ id: s.id, kind: s.kind, x: s.x, y: s.y, hx: s.x, hy: s.y, hp: ENEMY[s.kind].hp, cd: 0, dead: false, resp: 0, target: null, face: 1, swing: false, dmg: new Map(), hits: 0 }));
+  constructor(public mapId: MapId = 'kessra', hub?: Hub, public arena: Arena | null = null) {
+    this.world = new World(mapId);
+    // on its own (as in some tests) a Game is its own little universe
+    this.hub = hub ?? {
+      all: () => this.players.values(), broadcastAll: m => this.broadcast(m), sendOnline: () => this.broadcast({ t: 'online', names: [...this.players.values()].map(p => p.name) }),
+      transfer: () => {}, startArena: () => {}, leaveArena: () => {}, groupMates: () => [], isLeader: () => true, groupOp: () => {},
+    };
+    this.enemies = this.world.spawns.map(s => ({ id: s.id, kind: s.kind, x: s.x, y: s.y, hx: s.x, hy: s.y, hp: ENEMY[s.kind].hp, cd: 0, dead: false, resp: 0, target: null, face: 1, swing: false, dmg: new Map(), teleAt: 0, pat: 0 }));
   }
+  /** The real world this game belongs to: itself, or for an arena the world outside. */
+  get home(): WorldId { return this.arena ? this.arena.origin.home : this.mapId as WorldId; }
 
   // ---------- connections ----------
   join(ws: WebSocket, name: string, save: PlayerSave, token = '') {
-    for (const p of this.players.values()) if (p.name.toLowerCase() === name.toLowerCase()) {
-      this.send(p, { t: 'kicked', reason: 'You logged in from another window or device.' });
-      this.leave(p); p.ws.close();
-    }
-    save.world = this.world.id;
+    save.world = this.home;
     if (!this.world.walkable(save.pos[0], save.pos[1])) save.pos = this.world.nearestOpen(save.pos[0], save.pos[1]) ?? this.respawnPoint();
-    save.hp = Math.max(1, Math.min(levelOf(save.xp.hull), save.hp | 0));
+    save.hp = Math.max(1, Math.min(levelOf(save.xp.hull, 'hull'), save.hp | 0));
     const p = new Player(nextPlayer++, name, save, ws);
-    this.players.set(p.id, p);
-    this.send(p, { t: 'welcome', id: p.id, name, save: p.save, token, version: VERSION });
-    this.hub.broadcastAll({ t: 'msg', text: `${name} has landed on ${WORLDS[this.world.id].name}.`, c: 'g' });
+    p.game = this; this.players.set(p.id, p);
+    this.ensureJobs(p);
+    this.send(p, { t: 'welcome', id: p.id, name, save: p.save, token, version: VERSION, map: this.mapId });
+    this.hub.broadcastAll({ t: 'msg', text: `${name} has landed on ${WORLDS[this.home].name}.`, c: 'g' });
     this.hub.sendOnline();
     return p;
   }
   /** Where pilots appear after being knocked out, or if their saved spot is no longer walkable. */
   respawnPoint(): [number, number] {
-    if (this.world.id === 'kessra') return [...START];
+    if (this.mapId === 'kessra') return [...START];
     const pad = this.world.pads[0]; return pad ? this.world.spotNear(pad.obj) : [...START];
   }
-  /** Take a pilot out of this world quietly, to send them through a stargate. */
+  /** Take a pilot out of this game quietly, to send them somewhere else. */
   release(p: Player) {
-    this.cancelTrade(p, `${p.name} stepped through the stargate.`);
+    this.cancelTrade(p, `${p.name} has gone.`);
     this.players.delete(p.id);
+    p.puzzle = null; p.dial = null; p.hop = null; p.course = null; p.confirm = null;
     for (const e of this.enemies) if (e.target === p.id) e.target = null;
   }
-  /** Receive a pilot from another world, next to this world's stargate. */
-  receive(p: Player) {
-    p.save.world = this.world.id; p.path = []; p.action = null; p.anim = null; p.ui = null; p.uiQuest = null; p.cd = 0;
-    [p.x, p.y] = this.world.gate ? this.world.spotNear(this.world.gate) : this.respawnPoint();
+  /** Receive a pilot from elsewhere, at (x, y). */
+  receive(p: Player, at: [number, number], note: string) {
+    p.game = this; p.save.world = this.home; p.path = []; p.action = null; p.anim = null; p.ui = null; p.uiQuest = null; p.cd = 0; p.moveAcc = 0;
+    [p.x, p.y] = this.world.passable(at[0], at[1]) ? at : this.world.nearestOpen(at[0], at[1]) ?? this.respawnPoint();
     this.players.set(p.id, p);
-    this.send(p, { t: 'world', id: this.world.id, save: p.save });
-    this.msg(p, `You step through the stargate and arrive on ${WORLDS[this.world.id].name}.`, 'y');
+    this.send(p, { t: 'world', id: this.mapId, save: p.save });
+    if (note) this.msg(p, note, 'y');
   }
   leave(p: Player) {
     if (!this.players.has(p.id)) return;
@@ -109,54 +134,66 @@ export class Game {
     this.players.delete(p.id);
     for (const e of this.enemies) if (e.target === p.id) e.target = null;
     this.hub.broadcastAll({ t: 'msg', text: `${p.name} has left.` });
-    this.hub.sendOnline();
   }
-  persist(p: Player) { p.save.pos = [p.x, p.y]; store(p.name, p.save); }
+  persist(p: Player) {
+    if (this.arena) { p.save.world = this.home; p.save.pos = [...this.arena.exit]; }
+    else p.save.pos = [p.x, p.y];
+    store(p.name, p.save);
+  }
   persistAll() { for (const p of this.players.values()) this.persist(p); }
 
   send(p: Player, m: S2C) { if (p.ws.readyState === WebSocket.OPEN) p.ws.send(JSON.stringify(m)); }
   broadcast(m: S2C) { const s = JSON.stringify(m); for (const p of this.players.values()) if (p.ws.readyState === WebSocket.OPEN) p.ws.send(s); }
   msg(p: Player, text: string, c?: 'g' | 'w' | 'y' | 'r') { this.send(p, { t: 'msg', text, c }); }
-  sendOnline() { this.hub.sendOnline(); }
   private byName(name: string) { const n = name.toLowerCase(); for (const p of this.hub.all()) if (p.name.toLowerCase() === n) return p; return undefined; }
+  private ask(p: Player, title: string, text: string, yes: string, no: string, run: () => void) {
+    const id = nextConfirm++; p.confirm = { id, run };
+    this.send(p, { t: 'confirm', id, title, text, yes, no });
+  }
 
   // ---------- input ----------
   handle(p: Player, m: C2S) {
     const int = (v: unknown, lo: number, hi: number) => Number.isInteger(v) && (v as number) >= lo && (v as number) <= hi;
     switch (m.t) {
-      case 'walk': if (int(m.x, 0, 999) && int(m.y, 0, 999)) this.walk(p, m.x, m.y); break;
+      case 'walk': if (int(m.x, 0, 999) && int(m.y, 0, 999)) { p.autoKind = null; this.walk(p, m.x, m.y); } break;
       case 'obj': if (int(m.id, 0, this.world.objs.length - 1)) this.useObj(p, this.world.objs[m.id], !!m.alt); break;
       case 'travel': if (p.ui === 'pads' && typeof m.to === 'string') this.travel(p, m.to as PadId); break;
-      case 'gate': if (p.ui === 'gate' && WORLD_ORDER.includes(m.to as WorldId)) this.useGate(p, m.to as WorldId); break;
-      case 'attack': { const e = this.enemies.find(e => e.id === m.id && !e.dead); if (e) this.attack(p, e); break; }
+      case 'dial': if (p.ui === 'gate' && Array.isArray(m.glyphs) && m.glyphs.length === 7 && m.glyphs.every(g => int(g, 0, 25))) this.dial(p, m.glyphs); break;
+      case 'attack': { const e = this.enemies.find(e => e.id === m.id && !e.dead); if (e) { p.autoKind = { enemy: e.kind }; this.attack(p, e); } break; }
       case 'take': { const g = this.ground.find(g => g.id === m.id); if (g) this.take(p, g); break; }
       case 'item': if (int(m.slot, 0, INV_SIZE - 1)) this.itemOp(p, m.slot, m.op); break;
       case 'unequip': if (EQUIP_SLOTS.includes(m.slot) && p.ui !== 'trade') this.unequip(p, m.slot); break;
       case 'withdraw': if (p.ui === 'bank' && isItem(m.item) && int(m.n, 1, 1e9)) this.withdraw(p, m.item, m.n); break;
-      case 'depositAll': if (p.ui === 'bank') { for (const id of p.save.inv) if (id) p.save.bank[id] = (p.save.bank[id] || 0) + 1; p.save.inv.fill(null); p.dirty = true; } break;
+      case 'depositAll': if (p.ui === 'bank') { let any = false; for (const id of p.save.inv) if (id) { p.save.bank[id] = (p.save.bank[id] || 0) + 1; any = true; } p.save.inv.fill(null); p.dirty = true; if (any) this.questEvent(p, { k: 'bank' }); } break;
       case 'sellCargo': if (p.ui === 'shop') this.sellCargo(p); break;
       case 'buy': if (p.ui === 'shop' && isItem(m.item)) this.buy(p, m.item); break;
       case 'craft': if (m.station in CRAFT && p.ui === m.station && int(m.idx, 0, CRAFT[m.station].length - 1) && int(m.n, 1, 28)) this.startCraft(p, m.station, m.idx, m.n); break;
-      case 'quest': if (p.ui === 'quest' && p.uiQuest === m.q && QUESTS[m.q]) this.quest(p, m.q, m.op); break;
+      case 'quest': if (p.ui === 'quest' && typeof m.q === 'string' && QUESTS[m.q]) this.questOp(p, m.q, m.op); break;
+      case 'confirm': { const c = p.confirm; p.confirm = null; if (c && c.id === m.id && m.yes) c.run(); break; }
       case 'style': if (m.v === 'attack' || m.v === 'strength' || m.v === 'defence') { p.save.style = m.v; p.dirty = true; } break;
+      case 'auto': p.auto = !!m.on; if (!p.auto) p.autoLoot = []; this.send(p, { t: 'auto', on: p.auto }); this.msg(p, p.auto ? 'Auto mode on: you will keep gathering or fighting the same thing, and pick up your loot, until your cargo is full.' : 'Auto mode off.'); break;
+      case 'look': if (m.look && typeof m.look === 'object') { p.save.look = cleanLook({ ...m.look, made: true }); p.dirty = true; } break;
       case 'chat': this.chat(p, m.text); break;
       case 'pm': this.pm(p, m.to, m.text); break;
       case 'friend': this.friend(p, m.op, m.name); break;
+      case 'group': if (typeof m.name === 'string') this.hub.groupOp(p, m.op, m.name); break;
+      case 'inspect': if (typeof m.name === 'string') this.inspect(p, m.name); break;
       case 'trade': this.tradeMsg(p, m); break;
       case 'close': this.setUi(p, null); break;
     }
   }
 
-  private setUi(p: Player, kind: UiKind | null, q: string | null = null) {
-    if (p.ui === kind && p.uiQuest === q) return;
+  setUi(p: Player, kind: UiKind | null, q: string | null = null, npc: ObjType | null = null) {
+    if (p.ui === kind && p.uiQuest === q && p.uiNpc === npc && kind !== 'quest') return;
     if (p.ui === 'trade' && kind !== 'trade') this.cancelTrade(p, `${p.name} declined the trade.`);
-    p.ui = kind; p.uiQuest = q;
-    this.send(p, { t: 'ui', kind, q: q ?? undefined });
+    p.ui = kind; p.uiQuest = q; p.uiNpc = npc;
+    this.send(p, { t: 'ui', kind, q: q ?? undefined, npc: npc ?? undefined });
   }
   private stop(p: Player) { this.setUi(p, null); p.action = null; p.anim = null; }
 
   private walk(p: Player, x: number, y: number) {
     this.stop(p);
+    if (p.hop) return;
     if (!this.world.passable(x, y)) {
       let best: [number, number] | null = null;
       for (let r = 1; r <= 3 && !best; r++) for (let dy = -r; dy <= r && !best; dy++) for (let dx = -r; dx <= r && !best; dx++) if (this.world.passable(x + dx, y + dy)) best = [x + dx, y + dy];
@@ -173,12 +210,17 @@ export class Game {
     if (!path) { this.msg(p, "You can't reach that."); p.action = null; return false; }
     p.path = path; return true;
   }
-  private useObj(p: Player, o: WorldObj, alt = false) { this.stop(p); p.action = { type: 'obj', obj: o, started: false, alt }; this.pathAdj(p, o.x, o.y); }
-  private attack(p: Player, e: Enemy) { this.stop(p); p.action = { type: 'fight', e }; this.pathReach(p, e); }
-  /** Weapon reach: 1 for melee, the gun's range for ranged weapons. */
-  private reach(p: Player) { const w = p.save.eq.weapon; return (w && ITEMS[w]?.range) || 1; }
+  private useObj(p: Player, o: WorldObj, alt = false) {
+    if (p.hop) return;
+    this.stop(p); p.action = { type: 'obj', obj: o, started: false, alt };
+    const d = OBJ[o.type]; if (d.skill && d.loot) p.autoKind = { node: o.type };
+    // agility obstacles are only used from the start side
+    if (o.from) { if (p.x === o.from[0] && p.y === o.from[1]) { p.path = []; return; } const path = this.world.findPath(p.x, p.y, (a, b) => a === o.from![0] && b === o.from![1], o.from[0], o.from[1]); if (!path) { this.msg(p, 'You need to start from the other side.'); p.action = null; return; } p.path = path; return; }
+    this.pathAdj(p, o.x, o.y);
+  }
+  private attack(p: Player, e: Enemy) { if (p.hop) return; this.stop(p); p.action = { type: 'fight', e }; this.pathReach(p, e); }
   private inReach(p: Player, x: number, y: number, e: Enemy) {
-    const r = this.reach(p), d = cheb(x, y, e.x, e.y);
+    const r = p.stats().range, d = cheb(x, y, e.x, e.y);
     return r === 1 ? d === 1 : d >= 1 && d <= r && los(this.world, x, y, e.x, e.y);
   }
   private pathReach(p: Player, e: Enemy) {
@@ -194,7 +236,7 @@ export class Game {
   }
 
   // ---------- inventory ----------
-  private free(p: Player) { return p.save.inv.indexOf(null); }
+  free(p: Player) { return p.save.inv.indexOf(null); }
   private freeCount(p: Player) { return p.save.inv.filter(x => x === null).length; }
   private count(p: Player, id: ItemId) { return p.save.inv.filter(x => x === id).length; }
   addItem(p: Player, id: ItemId, q = 1) {
@@ -203,14 +245,17 @@ export class Game {
     p.dirty = true; return true;
   }
   /** Give an item, or put it in the locker if the cargo hold is full. */
-  private giveOrBank(p: Player, id: ItemId) {
-    if (this.addItem(p, id)) return;
-    p.save.bank[id] = (p.save.bank[id] || 0) + 1; p.dirty = true;
-    this.msg(p, `Your cargo is full, so the ${ITEMS[id].name.toLowerCase()} was sent to your locker.`);
+  giveOrBank(p: Player, id: ItemId, q = 1) {
+    for (let k = 0; k < q; k++) {
+      if (this.addItem(p, id)) continue;
+      p.save.bank[id] = (p.save.bank[id] || 0) + 1; p.dirty = true;
+      if (k === 0) this.msg(p, `Your cargo is full, so the ${ITEMS[id].name.toLowerCase()} went to your locker.`);
+    }
   }
   private removeItem(p: Player, id: ItemId, q = 1) { for (let k = 0; k < q; k++) { const i = p.save.inv.indexOf(id); if (i >= 0) p.save.inv[i] = null; } p.dirty = true; }
   private dropGround(x: number, y: number, item: ItemId, q: number, owner: number | null, life = 200) {
-    this.ground.push({ id: this.nextGround++, x, y, item, q, exp: this.tk + life, owner, publicAt: owner === null ? 0 : this.tk + 60 });
+    const g = { id: this.nextGround++, x, y, item, q, exp: this.tk + life, owner, publicAt: owner === null ? 0 : this.tk + 60 };
+    this.ground.push(g); return g;
   }
 
   private itemOp(p: Player, slot: number, op: string) {
@@ -221,23 +266,38 @@ export class Game {
       if (p.save.hp >= p.maxHp) return this.msg(p, 'Your health is already full.');
       p.save.inv[slot] = null; p.save.hp = Math.min(p.maxHp, p.save.hp + it.heal); p.cd = Math.max(p.cd, 2); p.dirty = true;
       this.msg(p, `You eat the ${it.name.toLowerCase()}. It restores ${it.heal} health.`, 'g');
+      this.questEvent(p, { k: 'eat' });
     } else if (op === 'equip' && it.slot && it.req) {
       if (p.lvl(it.req[0]) < it.req[1]) return this.msg(p, `You need ${SKILL_NAME[it.req[0]]} level ${it.req[1]} to equip that.`, 'w');
-      p.save.inv[slot] = p.save.eq[it.slot]; p.save.eq[it.slot] = id; p.dirty = true;
+      const eq = p.save.eq, wep = eq.weapon ? ITEMS[eq.weapon] : null;
+      // two-handed weapons and offhands can't be used together: the other one goes back into the cargo
+      if (it.slot === 'weapon' && it.twoHand && eq.off) {
+        const before = eq.weapon; p.save.inv[slot] = before; eq.weapon = id;
+        if (!this.addItem(p, eq.off)) { eq.weapon = before; p.save.inv[slot] = id; return this.msg(p, 'You need a free cargo slot to take your offhand off first.', 'w'); }
+        eq.off = null; p.dirty = true; this.msg(p, `You equip the ${it.name.toLowerCase()} in both hands.`); this.questEvent(p, { k: 'equip' }); return;
+      }
+      if (it.slot === 'off' && wep?.twoHand) {
+        const before = eq.off; p.save.inv[slot] = before; eq.off = id;
+        if (!this.addItem(p, eq.weapon!)) { eq.off = before; p.save.inv[slot] = id; return this.msg(p, 'You need a free cargo slot to put your two-handed weapon away first.', 'w'); }
+        eq.weapon = null; p.dirty = true; this.msg(p, `You equip the ${it.name.toLowerCase()}.`); this.questEvent(p, { k: 'equip' }); return;
+      }
+      p.save.inv[slot] = eq[it.slot]; eq[it.slot] = id; p.dirty = true;
       this.msg(p, `You equip the ${it.name.toLowerCase()}.`);
+      this.questEvent(p, { k: 'equip' });
     } else if (op === 'drop') {
       p.save.inv[slot] = null; p.dirty = true; this.dropGround(p.x, p.y, id, 1, null);
     } else if (op === 'dropAll') {
-      const n = this.count(p, id); this.removeItem(p, id, n); this.dropGround(p.x, p.y, id, 1, null);
-      for (let k = 1; k < n; k++) this.dropGround(p.x, p.y, id, 1, null);
+      const n = this.count(p, id); this.removeItem(p, id, n);
+      for (let k = 0; k < n; k++) this.dropGround(p.x, p.y, id, 1, null);
     } else if (op === 'sellAll' && p.ui === 'shop') {
-      if (!it.value) return this.msg(p, "Ibo won't pay for that.");
+      if (!it.value) return this.msg(p, "They won't pay for that.");
       const n = this.count(p, id); this.removeItem(p, id, n); p.save.credits += it.value * n;
       this.msg(p, `You sell ${n} × ${it.name.toLowerCase()} for ${(it.value * n).toLocaleString()} credits.`);
     } else if (op === 'deposit' && p.ui === 'bank') {
       const n = this.count(p, id); this.removeItem(p, id, n); p.save.bank[id] = (p.save.bank[id] || 0) + n;
+      this.questEvent(p, { k: 'bank' });
     } else if (op === 'sell' && p.ui === 'shop') {
-      if (!it.value) return this.msg(p, "Ibo won't pay for that.");
+      if (!it.value) return this.msg(p, "They won't pay for that.");
       p.save.inv[slot] = null; p.save.credits += it.value; p.dirty = true;
       this.msg(p, `You sell the ${it.name.toLowerCase()} for ${it.value} credits.`);
     }
@@ -248,11 +308,10 @@ export class Game {
     p.save.eq[slot] = null; this.addItem(p, id);
   }
   private sellCargo(p: Player) {
-    let total = 0, n = 0;
+    let total = 0, n = 0, kept = 0;
     // rare finds are kept: selling them should be a choice, not an accident
-    let kept = 0;
     p.save.inv.forEach((id, i) => { if (id && ITEMS[id].rare) { kept++; return; } if (id && ITEMS[id].value) { total += ITEMS[id].value; n++; p.save.inv[i] = null; } });
-    if (!n) return this.msg(p, 'Nothing in your cargo that Ibo will buy.');
+    if (!n) return this.msg(p, 'Nothing in your cargo that they will buy.');
     p.save.credits += total; p.dirty = true;
     this.msg(p, `You sell ${n} item${n === 1 ? '' : 's'} for ${total.toLocaleString()} credits.`, 'g');
     if (kept) this.msg(p, `You keep your rare find${kept === 1 ? '' : 's'}. Sell ${kept === 1 ? 'it' : 'them'} one at a time if you really mean to.`);
@@ -284,7 +343,6 @@ export class Game {
     p.action = a;
     this.craftOne(p, a); // the first one is made straight away
   }
-  /** Make one item at a station. Returns false when crafting should stop. */
   private craftOne(p: Player, a: Extract<Action, { type: 'craft' }>) {
     const r = CRAFT[a.station][a.idx], skill = STATION_SKILL[a.station];
     for (const [n, q] of Object.entries(r.need)) this.removeItem(p, n, q);
@@ -294,18 +352,153 @@ export class Game {
       this.addItem(p, r.out); this.gainXp(p, skill, r.xp);
       const an = /s$/.test(name) ? '' : /^[aeiou]/.test(name) ? 'an ' : 'a ';
       this.msg(p, `You ${a.station === 'galley' ? 'cook' : a.station === 'refinery' ? 'refine' : 'make'} ${an}${name}.`);
+      this.questEvent(p, { k: 'make', item: r.out });
+      this.jobEvent(p, 'make', r.out);
     }
     a.left--;
     p.anim = skill; p.animAt = a.obj.id; p.face = Math.sign(a.obj.x - p.x) || p.face;
   }
 
+  // ---------- quests ----------
+  private *active(p: Player): Generator<[string, QuestState, Step]> {
+    for (const [id, st] of Object.entries(p.save.quests)) { const d = QUESTS[id]; if (!st.done && d && d.steps[st.step]) yield [id, st, d.steps[st.step]]; }
+  }
+  /** Something happened that a quest step might be waiting for. */
+  questEvent(p: Player, ev: { k: 'gather' | 'make'; item: ItemId } | { k: 'kill' | 'boss'; enemy: EnemyKind } | { k: 'lap'; course: string } | { k: 'equip' | 'eat' | 'bank' }) {
+    for (const [id, st, s] of [...this.active(p)]) {
+      const hit = s.k === ev.k && (
+        ev.k === 'gather' || ev.k === 'make' ? (s as { item: ItemId }).item === ev.item
+          : ev.k === 'kill' || ev.k === 'boss' ? (s as { enemy: EnemyKind }).enemy === ev.enemy
+            : ev.k === 'lap' ? (s as { course: string }).course === ev.course : true);
+      if (!hit) continue;
+      st.n++; p.dirty = true;
+      const need = stepNeed(s);
+      if (st.n >= need) this.advance(p, id);
+      else this.msg(p, `${QUESTS[id].name}: ${stepText(s, p.save)} (${st.n}/${need})`, 'g');
+    }
+  }
+  private advance(p: Player, id: string) {
+    const d = QUESTS[id], st = p.save.quests[id];
+    st.step++; st.n = 0; p.dirty = true;
+    if (st.step >= d.steps.length) return this.completeQuest(p, id);
+    this.msg(p, `${d.name}: next, ${lcFirst(stepText(d.steps[st.step], p.save))}.`, 'g');
+    this.autoSteps(p, id);
+  }
+  /** Steps that may already be done when you reach them, like knowing enough glyphs. */
+  private autoSteps(p: Player, id: string) {
+    const d = QUESTS[id], st = p.save.quests[id]; if (!st || st.done) return;
+    const s = d.steps[st.step]; if (!s) return;
+    if (s.k === 'glyph' && p.save.glyphs.length >= s.n) this.advance(p, id);
+    else if (s.k === 'glyphs' && GLYPH_WORLD[s.world].every(g => p.save.glyphs.includes(g))) this.advance(p, id);
+  }
+  private completeQuest(p: Player, id: string) {
+    const d = QUESTS[id], st = p.save.quests[id];
+    st.done = true; p.save.credits += d.reward.credits;
+    for (const [s, x] of d.reward.xp) this.gainXp(p, s, x);
+    for (const it of d.reward.items) this.giveOrBank(p, it);
+    this.msg(p, `Quest complete: ${d.name}! You receive ${d.reward.credits.toLocaleString()} credits${d.reward.items.length ? ' and ' + d.reward.items.map(i => ITEMS[i].name.toLowerCase()).join(', ') : ''}.`, 'y');
+    this.hub.broadcastAll({ t: 'msg', text: `${p.name} has completed ${d.name}!`, c: 'y' });
+    const u = d.unlock;
+    if (u?.address) for (const w of u.address) if (!p.save.addresses.includes(w)) p.save.addresses.push(w);
+    if (u?.raise && !p.save.raised.includes(u.raise)) p.save.raised.push(u.raise);
+    if (u?.gate && !p.save.gates.includes(u.gate)) {
+      p.save.gates.push(u.gate);
+      this.msg(p, `The way to ${WORLDS[u.gate].name} is open. Dial its address at the stargate.`, 'y');
+      this.hub.broadcastAll({ t: 'msg', text: `${p.name} has opened the way to ${WORLDS[u.gate].name}!`, c: 'y' });
+    }
+    p.dirty = true;
+  }
+  private startQuest(p: Player, id: string) {
+    const d = QUESTS[id];
+    p.save.quests[id] = { step: 0, n: 0 }; p.dirty = true;
+    this.msg(p, `Quest started: ${d.name}. ${stepText(d.steps[0], p.save)}.`, 'g');
+    if (d.unlock?.agility && !p.save.agility) {
+      p.save.agility = true;
+      this.msg(p, 'Ilun touches your shoulder, and a faint light settles around you. You can now train Agility.', 'y');
+    }
+    this.autoSteps(p, id);
+  }
+  /** Talk to someone: a step that needs them comes first, then a quest they offer, then their shop. */
+  private talk(p: Player, npc: ObjType) {
+    for (const [id, , s] of this.active(p)) if ((s.k === 'talk' || s.k === 'give') && s.npc === npc) return this.setUi(p, 'quest', id, npc);
+    const offer = questFor(npc, p.save);
+    if (offer) return this.setUi(p, 'quest', offer, npc);
+    if (SHOPS[npc]) return this.setUi(p, 'shop', npc);
+    const last = lastDoneFor(npc, p.save);
+    if (last) return this.setUi(p, 'quest', last, npc);
+    const busy = [...this.active(p)].find(([id]) => QUESTS[id].giver === npc);
+    if (busy) return this.setUi(p, 'quest', busy[0], npc);
+    this.msg(p, `${OBJ[npc].name} has nothing for you right now.`);
+  }
+  private questOp(p: Player, id: string, op: string) {
+    const d = QUESTS[id], st = p.save.quests[id];
+    if (op === 'accept') {
+      if (st || questFor(p.uiNpc!, p.save) !== id) return;
+      this.startQuest(p, id); this.setUi(p, null); return;
+    }
+    if (op === 'continue' && st && !st.done) {
+      const s = d.steps[st.step];
+      if ((s.k !== 'talk' && s.k !== 'give') || s.npc !== p.uiNpc) return;
+      if (s.k === 'give') {
+        if (!this.hasAll(p, s.items)) return this.msg(p, "You don't have everything yet.", 'w');
+        for (const [n, c] of Object.entries(s.items)) this.removeItem(p, n, c);
+      }
+      this.advance(p, id);
+      this.setUi(p, 'quest', id, p.uiNpc); // redraw: next step, or the thank-you
+    }
+  }
+  private checkVisits(p: Player) {
+    for (const [id, , s] of [...this.active(p)]) if (s.k === 'visit' && s.world === this.mapId && cheb(p.x, p.y, s.x, s.y) <= s.r) this.advance(p, id);
+  }
+  // ---------- daily and weekly jobs ----------
+  ensureJobs(p: Player) {
+    const j = p.save.jobs, d = dayKey(), w = weekKey();
+    if (j.day !== d) { j.day = d; j.daily = makeJobs(p.save, p.name, d, false); p.dirty = true; }
+    if (j.week !== w) { j.week = w; j.weekly = makeJobs(p.save, p.name, w, true); p.dirty = true; }
+  }
+  jobEvent(p: Player, kind: Job['kind'], target: string) {
+    this.ensureJobs(p);
+    for (const job of [...p.save.jobs.daily, ...p.save.jobs.weekly]) {
+      if (job.done || job.kind !== kind || job.target !== target) continue;
+      job.have++; p.dirty = true;
+      if (job.have < job.n) { if (job.have % 5 === 0) this.msg(p, `Job: ${jobText(job)} (${job.have}/${job.n})`); continue; }
+      job.done = true; p.save.credits += job.credits;
+      const skill: SkillId = job.kind === 'kill' || job.kind === 'boss' ? (p.stats().ranged ? 'ranged' : p.save.style) : job.skill;
+      this.gainXp(p, skill, job.xp);
+      this.msg(p, `Job done: ${jobText(job)}! You earn ${job.credits.toLocaleString()} credits and ${job.xp.toLocaleString()} bonus ${SKILL_NAME[skill]} xp.`, 'y');
+    }
+  }
+
   // ---------- stargates ----------
-  private useGate(p: Player, to: WorldId) {
-    if (to === this.world.id) return;
-    if (to !== 'kessra' && !p.save.gates.includes(to)) return this.msg(p, 'That route is not powered yet.', 'w');
-    if (p.trade) return;
+  /** Is this gate standing on its pedestal for this pilot? Arrival gates always are; the two buried ones are raised by the story. */
+  gateRaised(p: Player, o: WorldObj) {
+    if (o.type === 'supergate') return p.save.raised.includes('vesper');
+    return this.mapId !== 'kessra' || p.save.raised.includes('kessra');
+  }
+  private useGate(p: Player, o: WorldObj) {
+    if (this.gateRaised(p, o)) { p.uiGate = o; return this.setUi(p, 'gate', o.type); }
+    const boss: EnemyKind = o.type === 'supergate' ? 'colossus' : 'guardian';
+    const ready = [...this.active(p)].some(([, , s]) => s.k === 'boss' && s.enemy === boss);
+    if (!ready) return this.msg(p, o.type === 'supergate' ? 'The Super Stargate lies buried in rubble on its pedestal. Lyss and Elder Sareth will know when it can be raised.' : 'The ring lies half-buried in rubble on its pedestal. Ilun and Commander Vale will know when it can be raised.');
+    if (!this.hub.isLeader(p)) return this.msg(p, 'Only your group leader can start a boss fight.', 'w');
+    const mates = this.hub.groupMates(p).filter(q => q.game === this);
+    this.ask(p, o.type === 'supergate' ? 'Raise the Super Stargate?' : 'Lift the ring?',
+      `Lifting the ${o.type === 'supergate' ? 'Super Stargate' : 'ring'} out of the rubble will wake ${ENEMY[boss].name} and start a boss fight in its own arena.${mates.length ? ` Your group (${mates.map(q => q.name).join(', ')}) will come with you.` : ''} Bring food.`,
+      'Lift it', 'Not yet', () => this.hub.startArena(p, boss, this, this.world.spotNear(o)));
+  }
+  private dial(p: Player, glyphs: number[]) {
+    const gate = p.uiGate; if (!gate || cheb(p.x, p.y, gate.x, gate.y) > 3 || p.dial) return;
+    if (!glyphs.every(g => p.save.glyphs.includes(g))) return this.msg(p, "You don't know all of those glyphs yet.", 'w');
+    const to = WORLD_ORDER.find(w => w !== this.mapId && sameAddress(ADDRESS[w], glyphs));
     this.setUi(p, null);
-    this.hub.transfer(p, to);
+    const fail = (why: string) => { this.broadcast({ t: 'dial', obj: gate.id, glyphs, ok: false }); this.msg(p, why, 'w'); };
+    if (!to) return fail('The ring spins and the chevrons lock, but nothing answers. There is no gate at that address.');
+    if (to !== 'kessra' && !p.save.gates.includes(to)) return fail(`The gate locks onto ${WORLDS[to].name}, but the other side is dormant. The story has not opened that route for you yet.`);
+    if (to === 'zenith' && gate.type !== 'supergate') return fail('This gate is not strong enough to reach Zenith. Only the Super Stargate can.');
+    if (!p.save.addresses.includes(to)) { p.save.addresses.push(to); p.dirty = true; }
+    this.broadcast({ t: 'dial', obj: gate.id, glyphs, ok: true });
+    this.msg(p, `Chevrons locking... the address of ${WORLDS[to].name}.`, 'y');
+    p.dial = { at: this.tk + DIAL_TICKS, to, gate }; p.path = []; p.action = null;
   }
 
   // ---------- transit pads ----------
@@ -326,33 +519,95 @@ export class Game {
     this.msg(p, `You arrive at ${PAD_NAMES[to]}.`, 'g');
   }
 
-  // ---------- quests ----------
-  private openQuest(p: Player, giver: ObjType) {
-    const id = questFor(giver, p.save.quests);
-    if (!id || (p.save.quests[id]?.stage === 2 && SHOPS[giver])) { if (SHOPS[giver]) return this.setUi(p, 'shop', giver); return this.msg(p, 'They have nothing for you right now.'); }
-    this.setUi(p, 'quest', id);
+  // ---------- agility: obstacles and glyph shrines ----------
+  private obstacle(p: Player, o: WorldObj) {
+    const c = COURSES[o.course!];
+    if (!p.save.agility) return this.msg(p, 'You have no idea how to get across that. Perhaps the Veyl could teach you.', 'w');
+    if (p.lvl('agility') < c.lvl) return this.msg(p, `You need Agility level ${c.lvl} for the ${c.name}.`, 'w');
+    if (p.x !== o.from![0] || p.y !== o.from![1]) return;
+    p.hop = { obj: o, at: this.tk + 2 }; p.path = []; p.anim = 'agility'; p.animAt = o.id; p.face = 1;
   }
-  private questReady(p: Player, id: string) {
-    const d = QUESTS[id], q = p.quest(id);
-    return q.stage === 1 && this.hasAll(p, d.items || {}) && (Object.entries(d.kills || {}) as [EnemyKind, number][]).every(([k, n]) => (q.kills[k] || 0) >= n);
+  private land(p: Player) {
+    const o = p.hop!.obj, c = COURSES[o.course!], L = p.lvl('agility'); p.hop = null; p.anim = null; p.action = null;
+    const fail = Math.max(0, .12 - (L - c.lvl) * .012);
+    if (Math.random() < fail) {
+      const dmg = Math.max(1, Math.round(c.lvl / 12 + 1)); p.save.hp = Math.max(1, p.save.hp - dmg); p.dirty = true;
+      this.splats.push({ on: 'p', id: p.id, d: dmg });
+      p.course = null; this.msg(p, `You slip and fall, and climb back up bruised. (-${dmg} health)`, 'w');
+      return;
+    }
+    [p.x, p.y] = o.to!;
+    this.gainXp(p, 'agility', c.xp);
+    const list = this.world.courses[o.course!];
+    if (o.idx === 0) p.course = { id: o.course!, next: 1 };
+    else { const pc = p.course; if (pc && pc.id === o.course && pc.next === o.idx) pc.next++; else p.course = null; }
+    if (p.course && p.course.next === list.length) {
+      p.course = null; this.gainXp(p, 'agility', c.lap);
+      this.msg(p, `Lap complete! The ${c.name} bonus: ${c.lap} Agility xp.`, 'y');
+      this.questEvent(p, { k: 'lap', course: o.course! });
+      this.jobEvent(p, 'lap', o.course!);
+    }
+    // keep running the course: click the next obstacle for them
+    const next = list[o.idx! + 1];
+    if (next && p.auto) this.useObj(p, next);
   }
-  private quest(p: Player, id: string, op: string) {
-    const d = QUESTS[id], q = p.quest(id);
-    if (op === 'accept' && q.stage === 0) {
-      q.stage = 1; q.kills = {}; p.dirty = true;
-      this.msg(p, `Quest started: ${d.name}.`, 'g'); this.setUi(p, null);
-    }
-    if (op === 'turnin' && this.questReady(p, id)) {
-      for (const [n, c] of Object.entries(d.items || {}) as [ItemId, number][]) this.removeItem(p, n, c);
-      q.stage = 2; p.save.credits += d.reward.credits;
-      for (const [s, x] of d.reward.xp) this.gainXp(p, s, x);
-      for (const it of d.reward.items) this.giveOrBank(p, it);
-      this.msg(p, `Quest complete: ${d.name}! You receive ${d.reward.credits} credits${d.reward.items.length ? ' and ' + d.reward.items.map(i => ITEMS[i].name.toLowerCase()).join(', ') : ''}.`, 'y');
-      this.hub.broadcastAll({ t: 'msg', text: `${p.name} has completed ${d.name}!`, c: 'y' });
-      if (d.unlocks && !p.save.gates.includes(d.unlocks)) { p.save.gates.push(d.unlocks); this.msg(p, `The way to ${WORLDS[d.unlocks].name} is open. Use a stargate to travel there.`, 'y'); this.hub.broadcastAll({ t: 'msg', text: `${p.name} has opened the stargate to ${WORLDS[d.unlocks].name}!`, c: 'y' }); }
-      p.dirty = true;
-      this.send(p, { t: 'ui', kind: 'quest', q: id }); // redraw with the "done" text
-    }
+  private shrine(p: Player, o: WorldObj) {
+    const g = o.glyph!, need = SHRINE_LVL[g];
+    if (!p.save.agility) return this.msg(p, 'The shrine is covered in strange marks. The Veyl might be able to explain it.', 'w');
+    if (p.lvl('agility') < need) return this.msg(p, `The plates race faster than you can follow. You need Agility level ${need} for this shrine.`, 'w');
+    if (p.puzzle) return;
+    // the sequence: plates in a random order, never the same plate twice in a row
+    const len = 4 + Math.floor(need / 25), seq: number[] = [];
+    while (seq.length < len) { const k = Math.floor(Math.random() * o.plates!.length); if (k !== seq[seq.length - 1]) seq.push(k); }
+    // time to run it: the distance at the shrine's level speed, plus a little slack
+    let dist = 0, [lx, ly] = [p.x, p.y];
+    for (const k of seq) { const [x, y] = o.plates![k]; dist += cheb(lx, ly, x, y); [lx, ly] = [x, y]; }
+    const ticks = Math.ceil(dist * 1.3 / moveSpeed(need, true)) + 3 + Math.ceil(len / 2);
+    const goAt = this.tk + len + 2;
+    p.puzzle = { shrine: o, seq, idx: 0, goAt, until: goAt + ticks };
+    this.sendPuzzle(p);
+    this.msg(p, `The shrine wakes. Watch the plates light up, then step on them in the same order. You will have ${(ticks * .6).toFixed(1)} seconds.`, 'y');
+  }
+  private sendPuzzle(p: Player, end?: 'ok' | 'fail') {
+    const z = p.puzzle!; this.send(p, { t: 'puzzle', shrine: z.shrine.id, seq: z.seq, idx: z.idx, goAt: z.goAt, until: z.until, tk: this.tk, end });
+  }
+  /** Called for every tile a pilot steps on. */
+  private onStep(p: Player, x: number, y: number) {
+    const z = p.puzzle; if (!z || this.tk < z.goAt) return;
+    if (this.world.plateAt[y * W + x] !== z.shrine.id) return;
+    const k = z.shrine.plates!.findIndex(([px, py]) => px === x && py === y);
+    if (k === z.seq[z.idx]) { z.idx++; if (z.idx >= z.seq.length) return this.puzzleDone(p, true); this.sendPuzzle(p); }
+    else if (k !== z.seq[z.idx - 1]) this.puzzleDone(p, false);
+  }
+  private puzzleDone(p: Player, ok: boolean) {
+    const z = p.puzzle!; this.sendPuzzle(p, ok ? 'ok' : 'fail'); p.puzzle = null;
+    if (!ok) return this.msg(p, 'Wrong plate, or too slow. The shrine goes dark. Study it again to retry.', 'w');
+    const g = z.shrine.glyph!, need = SHRINE_LVL[g];
+    if (p.save.glyphs.includes(g)) { this.gainXp(p, 'agility', need * 6); return this.msg(p, `The glyph ${GLYPH_NAMES[g]} glows again. You already know it.`, 'g'); }
+    p.save.glyphs.push(g); p.dirty = true;
+    this.gainXp(p, 'agility', 150 + need * 40);
+    this.msg(p, `You learned the glyph ${GLYPH_NAMES[g]}!`, 'y');
+    for (const [id] of [...this.active(p)]) this.autoSteps(p, id);
+    const left = GLYPH_WORLD[this.home].filter(x => !p.save.glyphs.includes(x)).length;
+    if (left) this.msg(p, `${left} glyph${left === 1 ? '' : 's'} of ${WORLDS[this.home].name} still to find.`);
+    else this.msg(p, `You know every glyph on ${WORLDS[this.home].name}.`, 'y');
+  }
+
+  // ---------- space debris ----------
+  private debris(p: Player, o: WorldObj) {
+    if (p.save.debris.includes(o.debris!)) return this.msg(p, 'You already emptied this pod.');
+    if (this.freeCount(p) < 3) return this.msg(p, 'You need three free cargo slots to search the pod.', 'w');
+    p.save.debris.push(o.debris!); p.dirty = true;
+    const tot = Object.keys(p.save.xp).reduce((a, s) => a + p.lvl(s as SkillId), 0), avg = tot / Object.keys(p.save.xp).length;
+    const pool: ItemId[] = avg < 15 ? ['ferrite_ingot', 'cobalt_ingot', 'medgel', 'circuit', 'glowcap_stew', 'aurium_ingot']
+      : avg < 35 ? ['cobalt_ingot', 'iridium_ingot', 'xenite_core', 'circuit', 'medgel', 'spore_pie', 'mesh_liner']
+        : avg < 60 ? ['titan_ingot', 'emberite_ingot', 'reactor_cell', 'frostberry_tart', 'mesh_liner', 'cryonite_core']
+          : ['cryonite_core', 'reactor_cell', 'viridium_ingot', 'glowfruit_salad', 'lumen_thread', 'solarite_core'];
+    const got: string[] = [];
+    for (let k = 0; k < 3; k++) { const it = pool[Math.floor(Math.random() * pool.length)], n = 1 + Math.floor(Math.random() * 3); this.giveOrBank(p, it, n); got.push(`${n} × ${ITEMS[it].name.toLowerCase()}`); }
+    const cr = Math.round(80 + tot * 4); p.save.credits += cr;
+    this.msg(p, `You pry the pod open: ${got.join(', ')} and ${cr} credits. (${p.save.debris.length}/5 pods found)`, 'y');
+    if (Math.random() < .12) this.rareFind(p, avg < 30 ? 'void_opal' : 'sunstone', 'salvage');
   }
 
   // ---------- social ----------
@@ -370,17 +625,42 @@ export class Game {
     this.send(q, { t: 'pm', from: p.name, to: q.name, text: t, out: false });
     this.send(p, { t: 'pm', from: p.name, to: q.name, text: t, out: true });
   }
+  /** Friends are two-way: adding someone sends them a request, and both lists update when they accept. */
   private friend(p: Player, op: string, name: unknown) {
     if (typeof name !== 'string') return;
-    const n = name.trim(), real = accountName(n);
-    const list = p.save.friends, i = list.findIndex(f => f.toLowerCase() === n.toLowerCase());
-    if (op === 'remove') { if (i >= 0) { list.splice(i, 1); p.dirty = true; } return; }
-    if (op !== 'add') return;
-    if (!real) return this.msg(p, `There is no pilot called ${n.slice(0, 12)}.`, 'w');
+    const n = name.trim().slice(0, 12), real = accountName(n), lc = n.toLowerCase();
+    const mine = p.save.friends, hasF = (s: PlayerSave, who: string) => s.friends.some(f => f.toLowerCase() === who.toLowerCase());
+    const edit = (who: string, f: (s: PlayerSave) => void) => { const q = this.byName(who); if (q) { f(q.save); q.dirty = true; return q; } updateOffline(who, f); return null; };
+    if (op === 'remove') {
+      const i = mine.findIndex(f => f.toLowerCase() === lc); if (i < 0) return;
+      const who = mine[i]; mine.splice(i, 1); p.dirty = true;
+      edit(who, s => { s.friends = s.friends.filter(f => f.toLowerCase() !== p.name.toLowerCase()); });
+      return this.msg(p, `${who} removed from your friends list.`);
+    }
+    if (op === 'decline') { p.save.friendReqs = p.save.friendReqs.filter(f => f.toLowerCase() !== lc); p.dirty = true; return; }
+    if (!real) return this.msg(p, `There is no pilot called ${n}.`, 'w');
     if (real.toLowerCase() === p.name.toLowerCase()) return this.msg(p, 'You are already your own best friend.');
-    if (i >= 0) return this.msg(p, `${real} is already on your friends list.`);
-    if (list.length >= MAX_FRIENDS) return this.msg(p, 'Your friends list is full.', 'w');
-    list.push(real); p.dirty = true; this.msg(p, `${real} added to your friends list.`, 'g');
+    if (hasF(p.save, real)) return this.msg(p, `${real} is already on your friends list.`);
+    if (mine.length >= MAX_FRIENDS) return this.msg(p, 'Your friends list is full.', 'w');
+    const requested = p.save.friendReqs.some(f => f.toLowerCase() === real.toLowerCase());
+    if (op === 'accept' || (op === 'add' && requested)) {
+      if (!requested) return;
+      p.save.friendReqs = p.save.friendReqs.filter(f => f.toLowerCase() !== real.toLowerCase());
+      mine.push(real); p.dirty = true;
+      const q = edit(real, s => { if (!hasF(s, p.name)) s.friends.push(p.name); s.friendReqs = s.friendReqs.filter(f => f.toLowerCase() !== p.name.toLowerCase()); });
+      this.msg(p, `You and ${real} are now friends.`, 'g');
+      if (q) this.msg(q, `${p.name} accepted your friend request.`, 'g');
+      return;
+    }
+    if (op !== 'add') return;
+    const q = edit(real, s => { if (!s.friendReqs.some(f => f.toLowerCase() === p.name.toLowerCase())) s.friendReqs.push(p.name); });
+    if (q) this.send(q, { t: 'friendReq', from: p.name });
+    this.msg(p, `Friend request sent to ${real}. They'll show up on your list when they accept.`, 'g');
+  }
+  private inspect(p: Player, name: string) {
+    const q = this.byName(name.trim()); if (!q) return this.msg(p, `${name.trim().slice(0, 12)} is not online.`);
+    const levels = Object.fromEntries(Object.keys(q.save.xp).map(s => [s, q.lvl(s as SkillId)])) as Record<SkillId, number>;
+    this.send(p, { t: 'inspect', name: q.name, cb: combatLevel(q.save.xp), levels, eq: q.save.eq, agility: q.save.agility });
   }
 
   // ---------- trading ----------
@@ -471,6 +751,7 @@ export class Game {
 
   // ---------- xp ----------
   gainXp(p: Player, s: SkillId, amt: number) {
+    if (s === 'agility' && !p.save.agility) return;
     const before = p.lvl(s); p.save.xp[s] += Math.round(amt); p.dirty = true;
     this.send(p, { t: 'xp', skill: s, amt: Math.round(amt) });
     const L = p.lvl(s);
@@ -478,7 +759,7 @@ export class Game {
       if (s === 'hull') p.save.hp += L - before;
       this.send(p, { t: 'lvl', skill: s, level: L, note: unlockText(s, L) });
       this.msg(p, `Level up! Your ${SKILL_NAME[s]} level is now ${L}.`, 'g');
-      if (L % 10 === 0 || L === 99) this.hub.broadcastAll({ t: 'msg', text: `${p.name} just reached ${SKILL_NAME[s]} level ${L}!`, c: 'y' });
+      if (L % 10 === 0 || L === maxLevel(s)) this.hub.broadcastAll({ t: 'msg', text: `${p.name} just reached ${SKILL_NAME[s]} level ${L}!`, c: 'y' });
     }
   }
 
@@ -488,37 +769,56 @@ export class Game {
     this.splats = [];
     for (const [id, at] of this.depleted) if (this.tk >= at) this.depleted.delete(id);
     this.ground = this.ground.filter(g => this.tk < g.exp);
-    for (const p of this.players.values()) {
-      p.swing = false; p.shotAt = -1;
+    for (const p of [...this.players.values()]) {
+      if (!this.players.has(p.id)) continue;
+      p.swing = false; p.shotAt = -1; p.cleave = null;
       if (p.cd > 0) p.cd--;
       if (this.tk % 12 === 0 && p.save.hp < p.maxHp) { p.save.hp++; p.dirty = true; }
       if (p.tradeReq && this.tk - p.tradeReq.at > 100) p.tradeReq = null;
+      if (p.puzzle && this.tk > p.puzzle.until) this.puzzleDone(p, false);
+      if (p.dial && this.tk >= p.dial.at) { const d = p.dial; p.dial = null; this.gateTravel(p, d.to, d.gate); continue; }
       this.move(p);
+      if (!this.players.has(p.id)) continue;
       this.doAction(p);
+      if (p.auto) this.autoTick(p);
+      if (this.tk % 3 === 0) this.checkVisits(p);
     }
     this.enemyTick();
+    this.teleTick();
+    if (this.arena && this.arena.won && this.tk - this.arena.won > 300) for (const p of [...this.players.values()]) this.hub.leaveArena(p, false);
     this.broadcastState();
+  }
+  /** Through the wormhole, with any group mates standing at the gate who can make the trip. */
+  private gateTravel(p: Player, to: WorldId, gate: WorldObj) {
+    if (cheb(p.x, p.y, gate.x, gate.y) > 3) return this.msg(p, 'You walked away from the gate and the wormhole closed.');
+    const crew = [p, ...this.hub.groupMates(p).filter(q => q.game === this && cheb(q.x, q.y, gate.x, gate.y) <= 3 && (to === 'kessra' || q.save.gates.includes(to)) && !q.dial)];
+    for (const q of crew) this.hub.transfer(q, to);
   }
 
   private move(p: Player) {
-    for (let s = 0; s < RUN_STEPS && p.path.length; s++) {
+    if (p.hop) { if (this.tk >= p.hop.at) this.land(p); return; }
+    if (!p.path.length) { p.moveAcc = 0; return; }
+    p.moveAcc += p.speed;
+    let n = Math.floor(p.moveAcc); p.moveAcc -= n;
+    for (; n > 0 && p.path.length; n--) {
       const [nx, ny] = p.path[0];
       if (!this.world.passable(nx, ny)) { p.path = []; break; }
       if (nx !== p.x) p.face = Math.sign(nx - p.x);
       p.x = nx; p.y = ny; p.path.shift();
+      this.onStep(p, nx, ny);
       const a = p.action; if (a && a.type === 'fight' && this.inReach(p, p.x, p.y, a.e)) { p.path = []; break; }
     }
   }
 
   private doAction(p: Player) {
-    const a = p.action; if (!a) { p.anim = null; return; }
+    const a = p.action; if (!a) { if (!p.hop) p.anim = null; return; }
     if (a.type === 'take') {
       const g = a.g;
       if (!this.ground.includes(g)) { p.action = null; return; }
       if (p.x !== g.x || p.y !== g.y || p.path.length) return;
       p.action = null;
       if (g.owner !== null && g.owner !== p.id && this.tk < g.publicAt) return this.msg(p, "That isn't yours yet.");
-      if (g.item !== 'credits' && this.free(p) < 0) return this.msg(p, 'Your cargo hold is full.', 'w');
+      if (g.item !== 'credits' && this.free(p) < 0) return this.cargoFull(p);
       this.addItem(p, g.item, g.q); this.ground.splice(this.ground.indexOf(g), 1);
       this.msg(p, g.item === 'credits' ? `You pick up ${g.q} credits.` : `You pick up the ${ITEMS[g.item].name.toLowerCase()}.`);
       return;
@@ -536,37 +836,48 @@ export class Game {
     if (a.type === 'obj') {
       const o = a.obj, d = OBJ[o.type];
       if (p.path.length) return;
+      if (o.from) { p.action = null; if (p.x === o.from[0] && p.y === o.from[1]) this.obstacle(p, o); return; }
       if (cheb(p.x, p.y, o.x, o.y) !== 1) { this.pathAdj(p, o.x, o.y); return; }
       p.face = Math.sign(o.x - p.x) || p.face;
+      switch (o.type) {
+        case 'shrine': p.action = null; return this.shrine(p, o);
+        case 'debris': p.action = null; return this.debris(p, o);
+        case 'lair': p.action = null; return this.lair(p, o);
+        case 'exit': p.action = null; return this.hub.leaveArena(p, false);
+        case 'stargate': case 'supergate': p.action = null; return this.useGate(p, o);
+      }
       const ui = a.alt && d.alt ? d.alt.ui : d.ui;
       if (ui) {
         p.action = null;
         if (ui === 'pads') this.openPads(p, o);
-        else if (ui === 'gate') this.setUi(p, 'gate', this.world.id);
         else if (ui === 'shop') this.setUi(p, 'shop', o.type);
+        else if (ui === 'jobs') { this.ensureJobs(p); this.setUi(p, 'jobs'); }
         else if (ui === 'med') {
           if (p.save.hp >= p.maxHp) this.msg(p, 'The med pod scans you. No damage found.');
           else { p.save.hp = p.maxHp; p.dirty = true; this.msg(p, 'The med pod hums. You are fully healed.', 'g'); }
-        } else if (ui === 'quest') this.openQuest(p, o.type);
+        } else if (ui === 'quest') this.talk(p, o.type);
         else this.setUi(p, ui);
         return;
       }
-      if (this.depleted.has(o.id)) { this.msg(p, `The ${d.name.toLowerCase()} has been picked clean.`); p.action = null; p.anim = null; return; }
-      if (p.lvl(d.skill!) < d.lvl!) { this.msg(p, `You need ${SKILL_NAME[d.skill!]} level ${d.lvl} to ${d.act.toLowerCase()} this.`, 'w'); p.action = null; return; }
-      if (this.free(p) < 0) { this.msg(p, 'Your cargo hold is full. Visit your storage locker.', 'w'); p.action = null; p.anim = null; return; }
+      if (!d.skill || !d.loot) { p.action = null; return; }
+      if (this.depleted.has(o.id)) { p.action = null; p.anim = null; if (!p.auto || !this.autoNext(p)) this.msg(p, `The ${d.name.toLowerCase()} has been picked clean.`); return; }
+      if (p.lvl(d.skill) < d.lvl!) { this.msg(p, `You need ${SKILL_NAME[d.skill]} level ${d.lvl} to ${d.act.toLowerCase()} this.`, 'w'); p.action = null; return; }
+      if (this.free(p) < 0) { p.action = null; p.anim = null; return this.cargoFull(p); }
       const verb = d.skill === 'mining' ? 'mine' : d.skill === 'salvage' ? 'salvage' : 'pick';
       if (!a.started) { a.started = true; this.msg(p, d.skill === 'mining' ? 'You start the drill...' : d.skill === 'salvage' ? 'You start cutting into the wreck...' : 'You start searching the patch...'); }
-      p.anim = d.skill!; p.animAt = o.id;
-      const chance = Math.min(.9, Math.max(.25, .32 + (p.lvl(d.skill!) - d.lvl!) * .025));
+      p.anim = d.skill; p.animAt = o.id;
+      const chance = Math.min(.9, Math.max(.25, .32 + (p.lvl(d.skill) - d.lvl!) * .025));
       if (Math.random() < chance) {
-        const it = pick(d.loot!);
-        this.addItem(p, it); this.gainXp(p, d.skill!, d.xp!);
+        const it = pick(d.loot);
+        this.addItem(p, it); this.gainXp(p, d.skill, d.xp!);
         this.msg(p, `You ${verb} some ${ITEMS[it].name.toLowerCase()}.`);
-        const rare = rollRare(d.skill!, d.lvl!, p.lvl(d.skill!), Math.random(), Math.random());
-        if (rare) this.rareFind(p, rare, d.skill!);
+        this.questEvent(p, { k: 'gather', item: it });
+        this.jobEvent(p, 'gather', o.type);
+        const rare = rollRare(d.skill, d.lvl!, p.lvl(d.skill), Math.random(), Math.random());
+        if (rare) this.rareFind(p, rare, d.skill);
         if (Math.random() < d.dep!) {
           this.depleted.set(o.id, this.tk + d.resp!);
-          for (const q of this.players.values()) { const qa = q.action; if (qa && qa.type === 'obj' && qa.obj === o) { q.action = null; q.anim = null; } }
+          for (const q of this.players.values()) { const qa = q.action; if (qa && qa.type === 'obj' && qa.obj === o) { q.action = null; q.anim = null; if (q.auto) this.autoNext(q); } }
         }
       }
       return;
@@ -582,20 +893,65 @@ export class Game {
     p.path = []; p.face = Math.sign(e.x - p.x) || p.face;
     if (e.target === null) e.target = p.id;
     if (p.cd > 0) return;
-    const wid = p.save.eq.weapon, w = wid ? ITEMS[wid] : null, ranged = !!w?.range, E = ENEMY[e.kind];
-    const hit = Math.random() < hitChance(accuracy(p.save.xp, wid, p.save.eq.neck), (E.def + 8) * 64);
-    const dmg = hit ? Math.min(e.hp, 1 + Math.floor(Math.random() * maxHit(p.save.xp, wid, p.save.eq.neck))) : 0;
-    p.cd = w?.spd ?? 4; p.swing = true; p.shotAt = e.id;
+    const st = p.stats(), E = ENEMY[e.kind];
+    const hit = Math.random() < hitChance(st.accuracy, (E.def + 8) * 64);
+    const dmg = hit ? Math.min(e.hp, 1 + Math.floor(Math.random() * st.maxHit)) : 0;
+    p.cd = st.spd; p.swing = true; p.shotAt = e.id;
     e.hp -= dmg; this.splats.push({ on: 'e', id: e.id, d: dmg });
     if (dmg) {
       e.dmg.set(p.id, (e.dmg.get(p.id) || 0) + dmg);
-      // Accurate trains Attack, Aggressive trains Strength, Defensive trains Defence. With a gun, the first two
-      // train Ranged and Defensive splits between Ranged and Defence.
-      if (ranged) { if (p.save.style === 'defence') { this.gainXp(p, 'ranged', dmg * 2); this.gainXp(p, 'defence', dmg * 2); } else this.gainXp(p, 'ranged', dmg * 4); }
-      else this.gainXp(p, p.save.style, dmg * 4);
-      this.gainXp(p, 'hull', dmg * 1.4);
+      // Melee styles train Attack, Strength or Defence. Guns always train Ranged, and some Defence too;
+      // Longrange splits evenly. Health trains with every hit. Tougher enemies give more.
+      const k = dmg * enemyXpMul(E.lvl);
+      if (st.ranged) { if (p.save.style === 'defence') { this.gainXp(p, 'ranged', k * 2); this.gainXp(p, 'defence', k * 2); } else { this.gainXp(p, 'ranged', k * 3); this.gainXp(p, 'defence', k); } }
+      else this.gainXp(p, p.save.style, k * 4);
+      this.gainXp(p, 'hull', k * 1.4);
     }
     if (e.hp <= 0) this.kill(e, p);
+    // two-handed melee weapons swing in an arc: the tiles in front of you and to either side get hit too
+    const w = p.save.eq.weapon ? ITEMS[p.save.eq.weapon] : null;
+    if (w?.twoHand && !st.ranged) {
+      const dx = Math.sign(e.x - p.x), dy = Math.sign(e.y - p.y); p.cleave = [dx, dy];
+      for (const o of this.enemies) {
+        if (o === e || o.dead) continue;
+        const ox = o.x - p.x, oy = o.y - p.y;
+        if (Math.max(Math.abs(ox), Math.abs(oy)) !== 1 || ox * dx + oy * dy < 0) continue; // front half, sides included
+        const O = ENEMY[o.kind];
+        const d2 = Math.random() < hitChance(st.accuracy, (O.def + 8) * 64) ? Math.min(o.hp, 1 + Math.floor(Math.random() * st.maxHit * .75)) : 0;
+        o.hp -= d2; this.splats.push({ on: 'e', id: o.id, d: d2 });
+        if (o.target === null) o.target = p.id;
+        if (d2) { o.dmg.set(p.id, (o.dmg.get(p.id) || 0) + d2); const k2 = d2 * enemyXpMul(O.lvl); this.gainXp(p, p.save.style, k2 * 4); this.gainXp(p, 'hull', k2 * 1.4); }
+        if (o.hp <= 0) this.kill(o, p);
+      }
+    }
+  }
+  private cargoFull(p: Player) {
+    if (p.auto) { p.auto = false; p.autoLoot = []; this.send(p, { t: 'auto', on: false }); this.msg(p, 'Your cargo hold is full, so auto mode has stopped.', 'w'); }
+    else this.msg(p, 'Your cargo hold is full. Visit your storage locker.', 'w');
+  }
+  /** Auto mode: after a node runs dry, walk to the nearest one of the same kind. */
+  private autoNext(p: Player) {
+    const t = p.autoKind?.node; if (!t) return false;
+    const next = this.world.objs.filter(o => o.type === t && !this.depleted.has(o.id) && cheb(o.x, o.y, p.x, p.y) <= 16).sort((a, b) => cheb(a.x, a.y, p.x, p.y) - cheb(b.x, b.y, p.x, p.y))[0];
+    if (!next) return false;
+    this.useObj(p, next); return true;
+  }
+  /** Auto mode between actions: eat when hurt, pick up your loot, then find the next enemy of the same kind. */
+  private autoTick(p: Player) {
+    if (p.save.hp < p.maxHp * .4) {
+      const slot = p.save.inv.findIndex(id => id && ITEMS[id].heal);
+      if (slot >= 0 && p.cd <= 1) { this.itemOp(p, slot, 'eat'); return; }
+    }
+    if (p.action || p.path.length || p.hop || p.trade || p.ui) return;
+    while (p.autoLoot.length) {
+      const g = this.ground.find(x => x.id === p.autoLoot[0]); p.autoLoot.shift();
+      if (!g) continue;
+      if (g.item !== 'credits' && this.free(p) < 0) { this.cargoFull(p); return; }
+      this.take(p, g); return;
+    }
+    const kind = p.autoKind?.enemy; if (!kind) return;
+    const e = this.enemies.filter(x => !x.dead && x.kind === kind && (x.target === null || x.target === p.id) && cheb(x.x, x.y, p.x, p.y) <= 12).sort((a, b) => cheb(a.x, a.y, p.x, p.y) - cheb(b.x, b.y, p.x, p.y))[0];
+    if (e) this.attack(p, e);
   }
 
   /** A rare find: into the cargo (or the locker if full), with a fanfare for the finder and news for everyone. */
@@ -604,7 +960,7 @@ export class Game {
     const name = ITEMS[id].name, a = /^[AEIOU]/.test(name) ? 'an' : 'a';
     this.send(p, { t: 'rare', item: id });
     this.msg(p, `Rare find! You found ${a} ${name.toLowerCase()}!`, 'r');
-    this.hub.broadcastAll({ t: 'msg', text: `★ ${p.name} found ${a} ${name} while ${skill === 'mining' ? 'mining' : skill === 'salvage' ? 'salvaging' : 'foraging'} on ${WORLDS[this.world.id].name}!`, c: 'r' });
+    this.hub.broadcastAll({ t: 'msg', text: `★ ${p.name} found ${a} ${name} while ${skill === 'mining' ? 'mining' : skill === 'salvage' ? 'salvaging' : 'foraging'} on ${WORLDS[this.home].name}!`, c: 'r' });
   }
 
   private kill(e: Enemy, killer: Player) {
@@ -612,22 +968,25 @@ export class Game {
     e.dead = true; e.resp = this.tk + E.resp; e.target = null;
     let top = killer.id, best = -1;
     for (const [id, d] of e.dmg) if (d > best && this.players.has(id)) { best = d; top = id; }
-    for (const [item, a, b, chance] of E.drops) if (Math.random() < chance) this.dropGround(e.x, e.y, item, a + Math.floor(Math.random() * (b - a + 1)), top, E.boss ? 400 : 200);
-    const crew: string[] = [];
-    for (const id of e.dmg.keys()) {
-      const p = this.players.get(id); if (!p) continue;
-      crew.push(p.name);
+    const drops: number[] = [];
+    for (const [item, a, b, chance] of E.drops) if (Math.random() < chance) drops.push(this.dropGround(e.x, e.y, item, a + Math.floor(Math.random() * (b - a + 1)), top, E.boss ? 400 : 200).id);
+    // who gets credit: everyone who did damage, their group mates close by who share the quest, and everyone in a boss arena
+    const crew = new Set<Player>();
+    for (const id of e.dmg.keys()) { const p = this.players.get(id); if (!p) continue; crew.add(p); for (const q of this.hub.groupMates(p)) if (q.game === this && cheb(q.x, q.y, e.x, e.y) <= 20) crew.add(q); }
+    if (this.arena) for (const p of this.players.values()) crew.add(p);
+    for (const p of crew) {
       const pa = p.action; if (pa && pa.type === 'fight' && pa.e === e) p.action = null;
-      this.msg(p, `${the(E.name)} is destroyed.`, 'y');
-      for (const [qid, d] of Object.entries(QUESTS)) {
-        const need = d.kills?.[e.kind]; const q = p.save.quests[qid];
-        if (!need || !q || q.stage !== 1 || (q.kills[e.kind] || 0) >= need) continue;
-        q.kills[e.kind] = (q.kills[e.kind] || 0) + 1; p.dirty = true;
-        this.msg(p, `${d.name}: ${q.kills[e.kind]}/${need} ${E.name.replace(/^The /, '').toLowerCase()} destroyed.`, 'g');
-      }
+      if (e.dmg.has(p.id)) this.msg(p, `${the(E.name)} is destroyed.`, 'y');
+      this.questEvent(p, { k: E.boss ? 'boss' : 'kill', enemy: e.kind });
+      this.jobEvent(p, E.boss ? 'boss' : 'kill', e.kind);
+      if (p.auto && p.id === top) p.autoLoot = drops.slice();
     }
-    if (E.boss) this.hub.broadcastAll({ t: 'msg', text: `${crew.join(', ')} destroyed ${E.name}! The loot goes to ${this.players.get(top)?.name ?? killer.name}.`, c: 'y' });
-    e.dmg.clear(); e.hits = 0;
+    if (E.boss) {
+      this.hub.broadcastAll({ t: 'msg', text: `${[...crew].map(p => p.name).join(', ')} destroyed ${E.name}! The loot goes to ${this.players.get(top)?.name ?? killer.name}.`, c: 'y' });
+      this.teles = [];
+      if (this.arena) { this.arena.won = this.tk; this.broadcast({ t: 'msg', text: 'The arena falls quiet. Pick up the loot, then take the way out at the south edge.', c: 'g' }); }
+    }
+    e.dmg.clear();
   }
 
   private occupied(x: number, y: number) {
@@ -640,10 +999,7 @@ export class Game {
     for (const e of this.enemies) {
       const E = ENEMY[e.kind]; e.swing = false;
       if (e.dead) {
-        if (this.tk >= e.resp && !this.occupied(e.hx, e.hy)) {
-          e.dead = false; e.hp = E.hp; e.x = e.hx; e.y = e.hy; e.target = null;
-          if (E.boss && E.wake) this.broadcast({ t: 'msg', text: E.wake, c: 'w' });
-        }
+        if (this.tk >= e.resp && !this.occupied(e.hx, e.hy)) { e.dead = false; e.hp = E.hp; e.x = e.hx; e.y = e.hy; e.target = null; }
         continue;
       }
       let t = e.target !== null ? this.players.get(e.target) : undefined;
@@ -659,7 +1015,11 @@ export class Game {
           // lost the target: switch to another attacker who is still close, before giving up
           const other = [...e.dmg.keys()].map(id => this.players.get(id)).find(q => q && q !== t && cheb(q.x, q.y, e.hx, e.hy) <= leash);
           if (other) { e.target = other.id; continue; }
-          e.target = null; e.hp = E.hp; e.dmg.clear(); e.hits = 0; continue;
+          e.target = null; e.hp = E.hp; e.dmg.clear(); continue;
+        }
+        if (E.tele) {
+          if (!e.teleAt) e.teleAt = this.tk + 4;
+          else if (this.tk >= e.teleAt) { this.castTele(e); e.teleAt = this.tk + E.tele.every; }
         }
         if (dist === 1) { if (--e.cd <= 0) { e.cd = E.spd; this.enemyHit(e, t); } }
         else this.step(e, t);
@@ -668,6 +1028,39 @@ export class Game {
         if (this.world.passable(nx, ny) && !this.occupied(nx, ny) && cheb(nx, ny, e.hx, e.hy) <= (E.boss ? 2 : 4)) { if (dx) e.face = dx; e.x = nx; e.y = ny; }
       }
     }
+  }
+  /** A boss winds up: mark the tiles it will hit, in red, a moment before it lands. */
+  private castTele(e: Enemy) {
+    const T = ENEMY[e.kind].tele!, pat = T.pats[e.pat++ % T.pats.length], tiles = new Set<number>();
+    const add = (x: number, y: number) => { if (this.world.walkable(x, y)) tiles.add(y * W + x); };
+    const R = 14;
+    for (let y = e.y - R; y <= e.y + R; y++) for (let x = e.x - R; x <= e.x + R; x++) {
+      const db = Math.hypot(x - e.x, y - e.y);
+      if (pat === 'nova' && db <= T.r + 1) add(x, y);
+      if (pat === 'ring' && db >= 3 && db <= R) add(x, y);
+      if (pat === 'cross' && (Math.abs(x - e.x) <= 1 || Math.abs(y - e.y) <= 1)) add(x, y);
+    }
+    if (pat === 'circle') {
+      // small circles land on everyone; big ones mark one pilot at a time, so there is always somewhere to run
+      const near = [...this.players.values()].filter(p => cheb(p.x, p.y, e.x, e.y) <= R);
+      const marked = T.r <= 4 ? near : near.length ? [near[Math.floor(Math.random() * near.length)]] : [];
+      for (const p of marked) {
+        if (T.r > 4) this.msg(p, 'You are marked! Run!', 'w');
+        for (let y = p.y - T.r; y <= p.y + T.r; y++) for (let x = p.x - T.r; x <= p.x + T.r; x++) if (Math.hypot(x - p.x, y - p.y) <= T.r + .3) add(x, y);
+      }
+    }
+    if (!tiles.size) return;
+    this.teles.push({ id: this.nextTele++, tiles, from: this.tk, at: this.tk + T.warn, dmg: T.dmg });
+    this.broadcast({ t: 'msg', text: T.msg, c: 'w' });
+  }
+  private teleTick() {
+    for (const t of this.teles) if (this.tk >= t.at) {
+      for (const p of [...this.players.values()]) if (t.tiles.has(p.y * W + p.x)) {
+        const boss = this.enemies.find(e => !e.dead && ENEMY[e.kind].tele); if (!boss) continue;
+        this.damage(p, boss, t.dmg[0] + Math.floor(Math.random() * (t.dmg[1] - t.dmg[0] + 1)));
+      }
+    }
+    this.teles = this.teles.filter(t => this.tk < t.at);
   }
   private step(e: Enemy, t: Player) {
     const dist = cheb(e.x, e.y, t.x, t.y);
@@ -682,41 +1075,56 @@ export class Game {
     if (best) { if (best[0] !== e.x) e.face = Math.sign(best[0] - e.x); e.x = best[0]; e.y = best[1]; }
   }
   private enemyHit(e: Enemy, p: Player) {
-    const E = ENEMY[e.kind];
-    e.swing = true; e.hits++;
-    // a boss's every third attack hits everyone close by
-    if (E.aoe && e.hits % 3 === 0) {
-      const [lo, hi, text] = E.aoe;
-      for (const q of [...this.players.values()].filter(q => cheb(q.x, q.y, e.x, e.y) <= 2)) { this.msg(q, text, 'w'); this.damage(q, e, lo + Math.floor(Math.random() * (hi - lo + 1))); }
-      return;
-    }
-    const hit = Math.random() < hitChance((E.att + 8) * 64, (p.lvl('defence') + 8) * (64 + armourTotal(p.save.eq)));
-    this.damage(p, e, hit ? 1 + Math.floor(Math.random() * E.max) : 0);
+    const E = ENEMY[e.kind], st = p.stats();
+    e.swing = true;
+    // evasion first (armour type, offhand, Agility), then the usual attack-against-defence roll
+    if (Math.random() * 100 < st.evasion) { this.splats.push({ on: 'p', id: p.id, d: 0, dodge: true }); this.fightBack(p, e); return; }
+    const hit = Math.random() < hitChance((E.att + 8) * 64, (p.lvl('defence') + 8) * (64 + st.armour));
+    const raw = hit ? 1 + Math.floor(Math.random() * E.max) : 0;
+    this.damage(p, e, raw ? Math.max(1, Math.round(raw * (1 - st.dr / 100))) : 0);
   }
+  private fightBack(p: Player, e: Enemy) { if (!p.action && !p.path.length && !p.trade && !p.hop && !p.puzzle) p.action = { type: 'fight', e }; }
   private damage(p: Player, e: Enemy, dmg: number) {
     p.save.hp = Math.max(0, p.save.hp - dmg); p.dirty = true;
     this.splats.push({ on: 'p', id: p.id, d: dmg });
-    if (!p.action && !p.path.length && !p.trade) p.action = { type: 'fight', e };
+    this.fightBack(p, e);
     if (p.save.hp <= 0) this.die(p);
   }
   private die(p: Player) {
-    this.msg(p, this.world.id === 'kessra' ? 'Your suit beacon fires and pulls you back to Haven Outpost.' : 'Your suit beacon fires and pulls you back to base.', 'w');
     this.broadcast({ t: 'msg', text: `${p.name} was knocked out and beamed home.` });
-    p.save.hp = p.maxHp; [p.x, p.y] = this.respawnPoint(); p.path = []; this.stop(p);
+    p.save.hp = p.maxHp; p.path = []; this.stop(p); p.puzzle = null; p.course = null; p.dial = null;
     for (const e of this.enemies) if (e.target === p.id) e.target = null;
+    if (this.arena) return this.hub.leaveArena(p, true);
+    this.msg(p, this.mapId === 'kessra' ? 'Your suit beacon fires and pulls you back to Haven Outpost.' : 'Your suit beacon fires and pulls you back to base.', 'w');
+    [p.x, p.y] = this.respawnPoint();
+  }
+  /** Boss lairs: confirm, then the leader takes the group into the arena. */
+  private lair(p: Player, o: WorldObj) {
+    const boss = o.boss!, E = ENEMY[boss];
+    if (boss === 'sovereign' && !GLYPH_WORLD.zenith.every(g => p.save.glyphs.includes(g))) return this.msg(p, 'A seal of eight glyphs bars the throne room. Seer Oma says you must learn every glyph of Zenith first.', 'w');
+    if (!this.hub.isLeader(p)) return this.msg(p, 'Only your group leader can start a boss fight.', 'w');
+    const mates = this.hub.groupMates(p).filter(q => q.game === this);
+    this.ask(p, `Enter the lair of ${E.name}?`, `${E.name} (level ${E.lvl}) waits inside. The fight happens in its own arena, away from everyone else.${mates.length ? ` Your group (${mates.map(q => q.name).join(', ')}) will come with you.` : ' Bring a group if you can.'} Watch for red tiles on the ground: that is where its big attacks will land.`,
+      'Enter', 'Not yet', () => this.hub.startArena(p, boss, this, this.world.spotNear(o)));
   }
 
   // ---------- network state ----------
   private broadcastState() {
-    const players: PlayerView[] = [...this.players.values()].map(p => ({
-      id: p.id, name: p.name, x: p.x, y: p.y, face: p.face, hp: p.save.hp, max: p.maxHp, cb: combatLevel(p.save.xp),
-      anim: p.anim, animAt: p.animAt, w: p.save.eq.weapon, a: p.save.eq.body, h: p.save.eq.head, l: p.save.eq.legs, swing: p.swing, shot: p.shotAt, fight: p.action?.type === 'fight',
-    }));
+    const players: PlayerView[] = [...this.players.values()].map(p => {
+      const l = p.save.look;
+      return {
+        id: p.id, name: p.name, x: p.x, y: p.y, face: p.face, hp: p.save.hp, max: p.maxHp, cb: combatLevel(p.save.xp),
+        anim: p.anim, animAt: p.animAt, w: p.save.eq.weapon, a: p.save.eq.body, h: p.save.eq.head, l: p.save.eq.legs, o: p.save.eq.off,
+        swing: p.swing, shot: p.shotAt, fight: p.action?.type === 'fight', cleave: p.cleave,
+        look: [l.skin, l.suit, l.accent, l.head, l.body], ag: p.save.agility ? p.lvl('agility') : 0, hop: p.hop ? p.hop.obj.id : -1,
+      };
+    });
     const enemies: EnemyView[] = this.enemies.filter(e => !e.dead).map(e => ({ id: e.id, kind: e.kind, x: e.x, y: e.y, hp: e.hp, face: e.face, fight: e.target !== null, swing: e.swing }));
     const dep = [...this.depleted.keys()];
+    const tele: TeleView[] = this.teles.map(t => ({ id: t.id, tiles: [...t.tiles], from: t.from, at: t.at }));
     for (const p of this.players.values()) {
       const ground: GroundView[] = this.ground.map(g => ({ id: g.id, x: g.x, y: g.y, item: g.item, q: g.q, mine: g.owner === null || g.owner === p.id || this.tk >= g.publicAt }));
-      this.send(p, { t: 'tick', tk: this.tk, players, enemies, dep, ground, splats: this.splats });
+      this.send(p, { t: 'tick', tk: this.tk, players, enemies, dep, ground, splats: this.splats, tele });
       if (p.dirty) { p.dirty = false; this.send(p, { t: 'self', save: p.save }); if (p.trade) this.sendTrade(p.trade); }
     }
   }
@@ -724,9 +1132,15 @@ export class Game {
 
 /** "Scrap drone" -> "The scrap drone", "The Hollow Queen" stays as it is. */
 function the(n: string) { return n.startsWith('The ') ? n : 'The ' + n.toLowerCase(); }
+const lcFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 function hitChance(att: number, def: number) { return att > def ? 1 - (def + 2) / (2 * (att + 1)) : att / (2 * (def + 1)); }
 function pick(loot: [ItemId, number][]): ItemId { let r = Math.random(); for (const [id, w] of loot) { if ((r -= w) <= 0) return id; } return loot[loot.length - 1][0]; }
 function unlockText(s: SkillId, L: number) {
+  if (s === 'agility') {
+    const c = Object.values(COURSES).find(c => c.lvl === L); if (c) return `You can now run the ${c.name}.`;
+    const g = SHRINE_LVL.indexOf(L); if (g >= 0) return `A new glyph shrine is within your reach.`;
+    return `You move a little faster now.`;
+  }
   for (const o of Object.values(OBJ)) if (o.skill === s && o.lvl === L) return `You can now ${o.act.toLowerCase()} ${o.name.toLowerCase()}s.`;
   for (const [st, list] of Object.entries(CRAFT) as [Station, (typeof CRAFT)[Station]][]) {
     if (STATION_SKILL[st] !== s) continue;
@@ -737,31 +1151,114 @@ function unlockText(s: SkillId, L: number) {
   return 'Keep going.';
 }
 
-/** All three worlds on one server. Players live in exactly one world at a time; chat and friends span them all. */
+// =============================================================================================== the universe
+interface Group { leader: string; members: string[] }
+/** All three worlds and every boss arena on one server. Chat, friends and groups span them all. */
 export class Universe implements Hub {
   games: Record<WorldId, Game>;
+  arenas = new Set<Game>();
+  private groups: Group[] = [];
   constructor() {
     this.games = { kessra: new Game('kessra', this), vesper: new Game('vesper', this), zenith: new Game('zenith', this) };
   }
-  *all() { for (const g of Object.values(this.games)) yield* g.players.values(); }
-  gameOf(p: Player) { return this.games[p.save.world] ?? this.games.kessra; }
+  *allGames() { yield* Object.values(this.games); yield* this.arenas; }
+  *all() { for (const g of this.allGames()) yield* g.players.values(); }
+  byName(name: string) { const n = name.toLowerCase(); for (const p of this.all()) if (p.name.toLowerCase() === n) return p; return undefined; }
   broadcastAll(m: S2C) { const s = JSON.stringify(m); for (const p of this.all()) if (p.ws.readyState === WebSocket.OPEN) p.ws.send(s); }
   sendOnline() { this.broadcastAll({ t: 'online', names: [...this.all()].map(p => p.name) }); }
   join(ws: WebSocket, name: string, save: PlayerSave, token = '') {
-    for (const g of Object.values(this.games)) for (const p of g.players.values()) if (p.name.toLowerCase() === name.toLowerCase()) {
-      g.send(p, { t: 'kicked', reason: 'You logged in from another window or device.' });
-      g.leave(p); p.ws.close();
-    }
+    const old = this.byName(name);
+    if (old) { old.game.send(old, { t: 'kicked', reason: 'You logged in from another window or device.' }); this.leave(old); old.ws.close(); }
     const world = WORLD_ORDER.includes(save.world) ? save.world : 'kessra';
     return this.games[world].join(ws, name, save, token);
   }
-  leave(p: Player) { this.gameOf(p).leave(p); }
-  handle(p: Player, m: C2S) { this.gameOf(p).handle(p, m); }
-  transfer(p: Player, to: WorldId) {
-    const from = this.gameOf(p); from.release(p);
-    this.games[to].receive(p);
+  leave(p: Player) {
+    this.removeFromGroup(p, true);
+    const g = p.game; g.leave(p);
+    if (g.arena && !g.players.size) this.arenas.delete(g);
+    this.sendOnline();
   }
-  tick() { for (const g of Object.values(this.games)) g.tick(); }
-  persistAll() { for (const g of Object.values(this.games)) g.persistAll(); }
+  handle(p: Player, m: C2S) { p.game.handle(p, m); }
+  transfer(p: Player, to: WorldId) {
+    p.game.release(p);
+    const g = this.games[to];
+    g.receive(p, g.world.gate ? g.world.spotNear(g.world.gate) : g.respawnPoint(), `The wormhole spits you out on ${WORLDS[to].name}.`);
+  }
+  startArena(leader: Player, boss: EnemyKind, from: Game, exit: [number, number]) {
+    const crew = [leader, ...this.groupMates(leader).filter(q => q.game === from && !q.trade)];
+    const arena = new Game(`arena_${boss}`, this, { boss, origin: from, exit, won: 0 });
+    this.arenas.add(arena);
+    const [cx, cy] = ARENA_CENTER;
+    crew.forEach((q, i) => {
+      from.release(q);
+      arena.receive(q, [cx - 2 + (i % 5), cy + 8], q === leader ? `You enter the arena. ${ENEMY[boss].name} wakes!` : `${leader.name} leads your group into the arena. ${ENEMY[boss].name} wakes!`);
+    });
+  }
+  leaveArena(p: Player, knockedOut: boolean) {
+    const arena = p.game; if (!arena.arena) return;
+    const back = arena.arena.origin;
+    arena.release(p);
+    if (!arena.players.size) this.arenas.delete(arena);
+    back.receive(p, knockedOut ? back.respawnPoint() : arena.arena.exit, knockedOut ? 'You were knocked out in the arena. Your suit beacon pulls you back to base.' : 'You leave the arena.');
+  }
+  // ---------- groups ----------
+  private groupOf(p: Player) { const n = p.name.toLowerCase(); return this.groups.find(g => g.members.some(m => m.toLowerCase() === n)); }
+  groupMates(p: Player) { const g = this.groupOf(p); if (!g) return []; return g.members.filter(m => m.toLowerCase() !== p.name.toLowerCase()).map(m => this.byName(m)).filter((q): q is Player => !!q); }
+  isLeader(p: Player) { const g = this.groupOf(p); return !g || g.leader.toLowerCase() === p.name.toLowerCase(); }
+  private removeFromGroup(p: Player, quiet = false) {
+    const g = this.groupOf(p); if (!g) return;
+    g.members = g.members.filter(m => m.toLowerCase() !== p.name.toLowerCase());
+    if (g.leader.toLowerCase() === p.name.toLowerCase()) g.leader = g.members[0] ?? '';
+    for (const q of this.members(g)) q.game.msg(q, `${p.name} left the group.${g.members.length > 1 && g.leader ? ` ${g.leader} leads now.` : ''}`);
+    if (g.members.length < 2) { for (const q of this.members(g)) q.game.send(q, { t: 'group', members: null }); this.groups = this.groups.filter(x => x !== g); }
+    if (!quiet) p.game.send(p, { t: 'group', members: null });
+  }
+  private members(g: Group) { return g.members.map(m => this.byName(m)).filter((q): q is Player => !!q); }
+  groupOp(p: Player, op: string, name: string) {
+    const say = (q: Player, t: string, c?: 'g' | 'w') => q.game.msg(q, t, c);
+    if (op === 'leave') { if (this.groupOf(p)) { this.removeFromGroup(p); say(p, 'You left the group.'); } return; }
+    if (op === 'decline') { if (p.groupInvite) { const from = this.byName(p.groupInvite.from); if (from) say(from, `${p.name} declined your group invite.`); } p.groupInvite = null; return; }
+    if (op === 'accept') {
+      const inv = p.groupInvite; p.groupInvite = null;
+      if (!inv || p.game.tk - inv.at > 200) return say(p, 'That invite has expired.');
+      const from = this.byName(inv.from); if (!from) return say(p, `${inv.from} is no longer online.`);
+      if (this.groupOf(p)) this.removeFromGroup(p, true);
+      let g = this.groupOf(from);
+      if (!g) { g = { leader: from.name, members: [from.name] }; this.groups.push(g); }
+      if (g.members.length >= 5) return say(p, 'That group is full.', 'w');
+      g.members.push(p.name);
+      for (const q of this.members(g)) say(q, `${p.name} joined the group.`, 'g');
+      return;
+    }
+    const q = this.byName(name.trim());
+    if (op === 'kick') {
+      const g = this.groupOf(p); if (!g || !q || this.groupOf(q) !== g) return;
+      if (g.leader.toLowerCase() !== p.name.toLowerCase()) return say(p, 'Only the group leader can remove people.', 'w');
+      this.removeFromGroup(q); say(q, `${p.name} removed you from the group.`); return;
+    }
+    if (op !== 'invite') return;
+    if (!q) return say(p, `${name.trim().slice(0, 12)} is not online.`, 'w');
+    if (q === p) return;
+    const g = this.groupOf(p);
+    if (g && g.leader.toLowerCase() !== p.name.toLowerCase()) return say(p, 'Only the group leader can invite people.', 'w');
+    if (g && g.members.length >= 5) return say(p, 'Your group is full (five pilots).', 'w');
+    if (this.groupOf(q)) return say(p, `${q.name} is already in a group.`);
+    q.groupInvite = { from: p.name, at: q.game.tk };
+    q.game.send(q, { t: 'groupInvite', from: p.name });
+    say(p, `You invited ${q.name} to your group.`, 'g');
+  }
+  private sendGroups() {
+    for (const g of this.groups) {
+      const ps = this.members(g);
+      const members = ps.map(q => ({ name: q.name, hp: q.save.hp, max: q.maxHp, world: q.game.mapId, leader: q.name === g.leader }));
+      for (const q of ps) q.game.send(q, { t: 'group', members });
+    }
+  }
+  tick() {
+    for (const g of [...this.allGames()]) g.tick();
+    for (const a of [...this.arenas]) if (!a.players.size) this.arenas.delete(a);
+    if (this.games.kessra.tk % 2 === 0) this.sendGroups();
+  }
+  persistAll() { for (const g of this.allGames()) g.persistAll(); }
   get tk() { return this.games.kessra.tk; }
 }

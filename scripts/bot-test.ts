@@ -1,4 +1,4 @@
-// End-to-end test: a bot logs in and plays through the starter quest against a running server.
+// End-to-end test: a bot creates a pilot and starts the tutorial against a running server: walking, auto mining, the locker.
 // Usage: npm start (in one terminal), then: npx tsx scripts/bot-test.ts
 import WebSocket from 'ws';
 import { World } from '../src/shared/world.ts';
@@ -31,36 +31,24 @@ ws.on('open', async () => {
     send({ t: 'auth', mode: 'register', name, pass: 'testpass1' });
     await until(() => myId >= 0, 3000, 'login');
     console.log('Logged in as', name);
-    send({ t: 'obj', id: objOf('vale')[0].id }); await until(() => ui === 'quest', 15000, 'reach Vale');
-    send({ t: 'quest', op: 'accept', q: 'lanes' }); await until(() => save.quests.lanes?.stage === 1, 3000, 'accept quest');
-    console.log('Quest accepted');
-    while (count('ferrite') < 5) {
-      const rock = near('ferrite').find(o => !tick!.dep.includes(o.id))!;
-      send({ t: 'obj', id: rock.id });
-      const before = count('ferrite');
-      await until(() => count('ferrite') > before || tick!.dep.includes(rock.id), 30000, 'mine');
-    }
-    console.log('Mined 5 ferrite. Mining xp', save.xp.mining);
-    // kill drones
-    while ((save.quests.lanes.kills.drone || 0) < 3) {
-      const d = tick!.enemies.filter(e => e.kind === 'drone').sort((a, b) => Math.hypot(a.x - me.x, a.y - me.y) - Math.hypot(b.x - me.x, b.y - me.y))[0];
-      if (!d) { await sleep(600); continue; }
-      send({ t: 'attack', id: d.id });
-      const k = save.quests.lanes.kills.drone || 0;
-      await until(() => (save.quests.lanes.kills.drone || 0) > k || !tick!.enemies.some(e => e.id === d.id), 90000, 'kill drone', );
-      if (save.hp < 5) { const r = save.inv.findIndex(x => x === 'ration'); if (r >= 0) send({ t: 'item', slot: r, op: 'eat' }); }
-    }
-    console.log('Killed 3 drones. Attack xp', save.xp.attack, 'hp', save.hp);
-    // pick up any credits on the ground near us
-    const g = tick!.ground.find(g => g.mine && g.item === 'credits');
-    if (g) { const c = save.credits; send({ t: 'take', id: g.id }); await until(() => save.credits > c, 15000, 'take credits'); console.log('Picked up credits:', save.credits); }
-    send({ t: 'obj', id: objOf('vale')[0].id }); await until(() => ui === 'quest', 40000, 'return to Vale');
-    send({ t: 'quest', op: 'turnin', q: 'lanes' }); await until(() => save.quests.lanes.stage === 2, 3000, 'turn in');
-    console.log('Quest complete. Credits', save.credits, 'has cutter', save.inv.includes('plasma_cutter'));
+    send({ t: 'look', look: { skin: 2, suit: 5, accent: 3, head: 1, body: 2, made: true } }); await until(() => save.look.made && save.look.suit === 5, 3000, 'save look');
+    console.log('Character created');
+    send({ t: 'obj', id: objOf('pip')[0].id }); await until(() => ui === 'quest', 15000, 'reach Pip');
+    send({ t: 'quest', op: 'accept', q: 'first_steps' }); await until(() => save.quests.first_steps?.step === 0, 3000, 'accept the tutorial');
+    console.log('Tutorial accepted');
+    send({ t: 'walk', x: 23, y: 30 }); await until(() => save.quests.first_steps.step === 1, 20000, 'walk to the door');
+    console.log('Walked to the door');
+    send({ t: 'auto', on: true });
+    send({ t: 'obj', id: near('ferrite').find(o => !tick!.dep.includes(o.id))!.id });
+    await until(() => save.quests.first_steps.step === 2, 120000, 'mine three ferrite on auto');
+    send({ t: 'auto', on: false });
+    console.log('Mined 3 ferrite on auto mode. Mining xp', save.xp.mining);
+    send({ t: 'item', slot: save.inv.indexOf('ration'), op: 'drop' }); await sleep(800);
+    const g = tick!.ground.find(g => g.mine && g.item === 'ration');
+    if (g) { const c = count('ration'); send({ t: 'take', id: g.id }); await until(() => count('ration') > c, 15000, 'pick up'); console.log('Dropped and picked up a ration'); }
     send({ t: 'obj', id: objOf('locker')[0].id }); await until(() => ui === 'bank', 15000, 'reach locker');
     send({ t: 'depositAll' }); await until(() => save.inv.every(x => !x), 3000, 'deposit');
-    send({ t: 'withdraw', item: 'plasma_cutter', n: 1 }); await until(() => save.inv.includes('plasma_cutter'), 3000, 'withdraw');
-    send({ t: 'item', slot: save.inv.indexOf('plasma_cutter'), op: 'equip' }); await until(() => save.eq.weapon === 'plasma_cutter', 3000, 'equip');
+    send({ t: 'withdraw', item: 'ferrite', n: 2 }); await until(() => count('ferrite') === 2, 3000, 'withdraw');
     console.log('Bank and equip OK. Bank:', JSON.stringify(save.bank));
     console.log('PASS');
     process.exit(0);

@@ -12,6 +12,20 @@ export const WORLDS: Record<WorldId, { name: string; blurb: string; levels: stri
   zenith: { name: 'Zenith', blurb: 'A shattered crystal world at the edge of known space.', levels: 'levels 80–99' },
 };
 export const WORLD_ORDER: WorldId[] = ['kessra', 'vesper', 'zenith'];
+/** Boss fights happen in their own small maps, one per group: 'arena_queen', 'arena_sovereign' and so on. */
+export type ArenaId = `arena_${EnemyKind}`;
+export type MapId = WorldId | ArenaId;
+export const isArena = (id: string): id is ArenaId => id.startsWith('arena_');
+export const ARENA_CENTER: [number, number] = [75, 55], ARENA_R = 11;
+/** Agility courses: a row of platforms joined by obstacles. A lap is every obstacle, in order. */
+export const COURSES: Record<string, { name: string; world: WorldId; lvl: number; xp: number; lap: number; near: string }> = {
+  k_run: { name: 'Lantern Run', world: 'kessra', lvl: 1, xp: 25, lap: 120, near: 'Lantern Hollow' },
+  k_rift: { name: 'Rift Run', world: 'kessra', lvl: 30, xp: 80, lap: 500, near: 'the Frost Rift camp' },
+  v_canopy: { name: 'Canopy Run', world: 'vesper', lvl: 50, xp: 160, lap: 1000, near: 'Verdant Landing' },
+  z_prism: { name: 'Prism Run', world: 'zenith', lvl: 75, xp: 300, lap: 2000, near: 'Zenith Spire' },
+};
+/** Agility level needed for each glyph's shrine, by glyph number. */
+export const SHRINE_LVL = [1, 5, 10, 15, 20, 25, 30, 35, 40, 45, 48, 51, 54, 57, 60, 63, 66, 70, 72, 76, 80, 84, 88, 91, 94, 97];
 
 export function hash(x: number, y: number) {
   let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263)) | 0;
@@ -32,7 +46,13 @@ export type DecorKind = typeof DECOR[number];
 const SOLID = new Set<DecorKind>(['boulder', 'beacon', 'bigshroom', 'basalt', 'spire', 'tree', 'shard']);
 const DK = (k: DecorKind) => DECOR.indexOf(k);
 
-export interface WorldObj { id: number; type: ObjType; x: number; y: number }
+export interface WorldObj {
+  id: number; type: ObjType; x: number; y: number;
+  boss?: EnemyKind;                                  // lairs
+  glyph?: number; plates?: [number, number][];       // glyph shrines
+  course?: string; idx?: number; to?: [number, number]; from?: [number, number]; // agility obstacles
+  debris?: number;                                   // space debris
+}
 export interface EnemySpawn { id: number; kind: EnemyKind; x: number; y: number }
 export type PadId = 'outpost' | 'bazaar' | 'ember' | 'frost' | 'landing' | 'grove' | 'spire' | 'rim';
 export const PAD_NAMES: Record<PadId, string> = {
@@ -54,13 +74,31 @@ export class World {
   pads: { id: PadId; obj: WorldObj }[] = [];
   /** Where pilots arriving by stargate appear: next to this world's gate. */
   gate: WorldObj | null = null;
+  /** Pressure plates around glyph shrines: the shrine's object id, or -1. */
+  plateAt = new Int16Array(W * H).fill(-1);
+  /** Each course's obstacles, in order. */
+  courses: Record<string, WorldObj[]> = {};
+  /** Places that were built on top of something else (checked by the tests). */
+  clashes: string[] = [];
   private seed = 4242;
 
-  constructor(public id: WorldId = 'kessra') {
+  constructor(public id: MapId = 'kessra') {
+    if (isArena(id)) { this.arena(id.slice(6) as EnemyKind); return; }
     if (id === 'vesper') { this.seed = 9137; this.vesper(); }
     else if (id === 'zenith') { this.seed = 31337; this.zenith(); }
     else this.kessra();
     this.decorate(id === 'kessra' ? 11 : id === 'vesper' ? 23 : 37);
+  }
+  /** A boss arena: a round floor with the way out at the south edge. */
+  private arena(boss: EnemyKind) {
+    const t = boss === 'queen' ? FUNGAL : boss === 'warden' ? ICE : boss === 'hydra' || boss === 'colossus' ? MOSS : boss === 'sovereign' ? GLASS : CRATER;
+    const [cx, cy] = ARENA_CENTER;
+    for (let i = 0; i < W * H; i++) this.shade[i] = hash(i % W * 3 + 1, ((i / W) | 0) * 5 + 2);
+    this.carve(cx, cy, ARENA_R + .5, t);
+    const edge = boss === 'hydra' ? WATER : boss === 'sovereign' ? PLASMA : boss === 'warden' ? ICE : 0;
+    if (edge) for (let y = cy - 14; y <= cy + 14; y++) for (let x = cx - 14; x <= cx + 14; x++) { const d = Math.hypot(x - cx, y - cy); if (d > ARENA_R + .5 && d < ARENA_R + 3) this.map[y * W + x] = edge === ICE ? WALL : edge; }
+    this.addObj('exit', cx, cy + ARENA_R);
+    this.spawns.push({ id: 0, kind: boss, x: cx, y: cy - 3 });
   }
 
   private rnd() { this.seed = (Math.imul(this.seed, 1664525) + 1013904223) >>> 0; return this.seed / 4294967296; }
@@ -119,7 +157,7 @@ export class World {
     this.carve(15, 19, 3); this.corridor([[14, 22], [8, 12]]); this.carve(8, 12, 6, FUNGAL);
     this.corridor([[14, 38], [11, 51]]); this.carve(11, 51, 5, CRATER);
     this.cluster('glowcap', 16, 19, 4, 3); this.cluster('glowcap', 9, 13, 3, 5); this.cluster('sporepod', 6, 10, 5, 4);
-    this.spawn('stalker', 8, 12, 5, 5); this.spawn('queen', 11, 51, 1, 0);
+    this.spawn('stalker', 8, 12, 5, 5);
     // silkweed, and Titan Ridge east of the crawler craters
     this.cluster('silkweed', 18, 18, 4, 3); this.cluster('silkweed', 11, 15, 3, 3);
     this.carve(73, 32, 4); this.corridor([[66, 40], [73, 32]]);
@@ -153,7 +191,7 @@ export class World {
     this.addObj('iska', 105, 84); this.addPad('frost', 108, 88);
     this.corridor([[110, 87], [118, 90]], ICE); this.carve(125, 92, 9, ICE); this.carve(139, 100, 5, ICE); this.corridor([[130, 95], [137, 99]], ICE);
     this.cluster('cryonite', 126, 93, 7, 6); this.cluster('frostberry', 117, 90, 5, 3);
-    this.spawn('wraith', 126, 93, 6, 6); this.spawn('warden', 139, 100, 1, 0);
+    this.spawn('wraith', 126, 93, 6, 6);
     // ---- landmarks between the camps ----
     // the Crashed Freighter, a wreck field in the middle of the map
     this.corridor([[82, 50], [86, 65]]); this.corridor([[86, 79], [84, 92]]); this.carve(86, 72, 7, CRATER);
@@ -173,6 +211,21 @@ export class World {
     // odd nodes along the roads
     this.cluster('ferrite', 45, 47, 2, 3); this.cluster('silkweed', 66, 92, 2, 3); this.cluster('aurium', 36, 70, 2, 3); this.cluster('glowcap', 88, 52, 2, 3);
     this.cluster('emberroot', 112, 33, 2, 3); this.cluster('frostberry', 96, 90, 2, 3); this.cluster('wreck', 52, 30, 2, 3);
+    // ---- the Veyl, Agility and the glyphs ----
+    this.addObj('pip', 14, 28); this.addObj('board', 19, 30);
+    // Lantern Hollow: the Veyl camp, and the Lantern Run course beside it
+    this.clear(38, 60, 5, 'Lantern Hollow'); this.carve(38, 60, 5, MOSS); this.addObj('ilun', 37, 59);
+    this.course('k_run', 48, 60, ['ag_log', 'ag_gap', 'ag_wall', 'ag_rope', 'ag_pipe'], GROUND);
+    this.corridor([[42, 61], [45, 61]]);
+    this.course('k_rift', 111, 76, ['ag_gap', 'ag_log', 'ag_rope', 'ag_wall', 'ag_gap'], ICE);
+    this.corridor([[104, 76], [108, 77]], ICE);
+    for (const [g, x, y] of [[0, 56, 70], [1, 62, 26], [2, 55, 8], [3, 85, 42], [4, 120, 46], [5, 90, 100], [6, 140, 34], [7, 70, 101], [8, 8, 94]] as [number, number, number][]) this.shrine(g, x, y);
+    this.corridor([[48, 66], [56, 70]]); this.corridor([[46, 8], [55, 8]]); this.corridor([[82, 50], [85, 42]]); this.corridor([[120, 54], [120, 46]]);
+    this.corridor([[84, 92], [90, 100]]); this.corridor([[137, 30], [140, 34]]); this.corridor([[66, 92], [70, 101]]); this.corridor([[20, 88], [8, 94]]);
+    // the boss lairs replace the old open-world bosses
+    this.lair('queen', 11, 51); this.lair('warden', 139, 100);
+    // five tumbled cargo pods
+    [[46, 40], [100, 70], [128, 64], [20, 86], [110, 10]].forEach(([x, y], i) => { const o = this.placeNear('debris', x, y); o.debris = i; });
   }
 
   // ======================================================================== Vesper (mid game)
@@ -197,7 +250,7 @@ export class World {
     this.cluster('solarite', 98, 28, 7, 6); this.spawn('shade', 98, 29, 6, 6);
     // the Hydra's swamp (south-east)
     this.corridor([[64, 88], [90, 84], [108, 80]]); this.corridor([[98, 36], [104, 60], [110, 76]]);
-    this.carve(114, 80, 8); this.pools(114, 80, 8, WATER, .2, 17); this.spawn('hydra', 114, 80, 1, 0);
+    this.carve(114, 80, 8); this.pools(114, 80, 8, WATER, .2, 17); this.lair('hydra', 114, 80);
     // the Super Stargate site, far east
     this.corridor([[104, 30], [124, 40], [134, 54]]); this.corridor([[116, 74], [134, 58]]);
     this.carve(136, 55, 5, CRATER); this.addObj('supergate', 136, 55);
@@ -219,6 +272,13 @@ export class World {
     this.corridor([[90, 84], [100, 98]]); this.carve(100, 100, 5, CRATER);
     this.cluster('cruiser', 100, 100, 3, 4); this.spawn('brute', 100, 100, 2, 4);
     this.cluster('viridium', 75, 28, 2, 3); this.cluster('lumen', 70, 90, 2, 3); this.cluster('glowfruit', 40, 52, 2, 3);
+    // ---- the Veyl and the glyphs ----
+    this.addObj('sareth', 16, 52); this.addObj('board', 24, 55);
+    this.course('v_canopy', 38, 74, ['ag_rope', 'ag_log', 'ag_gap', 'ag_rope', 'ag_wall', 'ag_log'], MOSS, WATER);
+    this.corridor([[20, 66], [32, 76]], MOSS);
+    for (const [g, x, y] of [[9, 40, 30], [10, 70, 10], [11, 110, 10], [12, 140, 30], [13, 130, 100], [14, 60, 102], [15, 8, 80], [16, 86, 40], [17, 140, 80]] as [number, number, number][]) this.shrine(g, x, y, MOSS);
+    this.corridor([[34, 28], [40, 30]], MOSS); this.corridor([[78, 26], [70, 10]], MOSS); this.corridor([[104, 28], [110, 10]], MOSS); this.corridor([[132, 50], [140, 30]], MOSS);
+    this.corridor([[108, 80], [130, 100]], MOSS); this.corridor([[64, 88], [60, 102]], MOSS); this.corridor([[20, 70], [8, 80]], MOSS); this.corridor([[96, 36], [86, 40]], MOSS); this.corridor([[134, 58], [140, 80]], MOSS);
   }
 
   // ======================================================================== Zenith (late game)
@@ -241,7 +301,7 @@ export class World {
     this.cluster('starcore', 105, 71, 7, 6); this.spawn('devourer', 105, 72, 7, 7); this.cluster('starbloom', 94, 74, 3, 3);
     // the Sovereign's throne, ringed with plasma
     this.corridor([[110, 76], [124, 88], [130, 94]]); this.carve(132, 96, 7, GLASS); this.pools(132, 96, 7, PLASMA, .12, 41);
-    this.spawn('sovereign', 132, 96, 1, 0);
+    this.lair('sovereign', 132, 96);
     // ---- landmarks ----
     // the Fallen Ark, a crashed colony ship south of the gate
     this.corridor([[19, 38], [30, 56], [40, 70]]); this.carve(40, 70, 7, CRATER);
@@ -256,8 +316,64 @@ export class World {
     this.corridor([[110, 24], [138, 40]]); this.carve(138, 40, 5);
     this.cluster('starcore', 138, 40, 2, 4); this.cluster('starbloom', 137, 41, 2, 4); this.spawn('devourer', 138, 40, 2, 4);
     this.cluster('starbloom', 36, 46, 2, 3); this.cluster('voidsteel', 80, 50, 2, 3);
+    // ---- the Veyl and the glyphs ----
+    this.addObj('oma', 16, 16); this.addObj('board', 24, 19);
+    this.course('z_prism', 42, 7, ['ag_gap', 'ag_rope', 'ag_gap', 'ag_wall', 'ag_rope', 'ag_gap'], GLASS);
+    this.corridor([[30, 19], [38, 12]], GLASS);
+    for (const [g, x, y] of [[18, 50, 56], [19, 90, 40], [20, 12, 62], [21, 140, 12], [22, 20, 100], [23, 80, 101], [24, 140, 62], [25, 60, 76]] as [number, number, number][]) this.shrine(g, x, y, GLASS);
+    this.corridor([[36, 46], [50, 56]], GLASS); this.corridor([[84, 56], [90, 40]], GLASS); this.corridor([[30, 56], [12, 62]], GLASS); this.corridor([[138, 40], [140, 12]], GLASS);
+    this.corridor([[56, 84], [20, 100]], GLASS); this.corridor([[70, 92], [80, 101]], GLASS); this.corridor([[124, 88], [140, 62]], GLASS); this.corridor([[56, 84], [60, 76]], GLASS);
   }
 
+  /** Note anything already inside a circle we are about to build on. */
+  private clear(x: number, y: number, r: number, what: string) {
+    for (const o of this.objs) if (cheb(o.x, o.y, x, y) <= r) this.clashes.push(`${what} at ${x},${y} overlaps ${o.type} at ${o.x},${o.y}`);
+    for (const s of this.spawns) if (cheb(s.x, s.y, x, y) <= r) this.clashes.push(`${what} at ${x},${y} overlaps ${s.kind} spawn at ${s.x},${s.y}`);
+  }
+  /** An agility course: platforms in a row going east, joined by obstacles over gaps. Only the first and last platforms touch the ground. */
+  private course(id: string, x0: number, y0: number, kinds: ObjType[], floor: number, gapT = VOID) {
+    const n = kinds.length, x1 = x0 + n * 5;
+    for (const o of this.objs) if (o.x >= x0 - 5 && o.x <= x1 + 5 && o.y >= y0 - 4 && o.y <= y0 + 5) this.clashes.push(`course ${id} overlaps ${o.type} at ${o.x},${o.y}`);
+    for (const sp of this.spawns) if (sp.x >= x0 - 5 && sp.x <= x1 + 5 && sp.y >= y0 - 4 && sp.y <= y0 + 5) this.clashes.push(`course ${id} overlaps ${sp.kind} spawn at ${sp.x},${sp.y}`);
+    for (let y = y0 - 3; y <= y0 + 3; y++) for (let x = x0 - 2; x <= x1 + 2; x++) this.setT(x, y, Math.abs(y - y0) === 2 ? gapT : Math.abs(y - y0) === 3 ? floor : VOID);
+    for (let y = y0 + 3; y <= y0 + 4; y++) for (let x = x0 - 4; x <= x1 + 4; x++) this.setT(x, y, floor); // the walk back
+    for (let y = y0 - 1; y <= y0 + 1; y++) { for (let x = x0 - 4; x <= x0 - 2; x++) this.setT(x, y, floor); for (let x = x1 + 2; x <= x1 + 4; x++) this.setT(x, y, floor); }
+    for (let x = x0 - 4; x <= x0 - 2; x++) for (let y = y0 - 1; y <= y0 + 4; y++) this.setT(x, y, floor);
+    for (let x = x1 + 2; x <= x1 + 4; x++) for (let y = y0 - 1; y <= y0 + 4; y++) this.setT(x, y, floor);
+    const list: WorldObj[] = [];
+    for (let i = 0; i <= n; i++) for (let y = y0 - 1; y <= y0 + 1; y++) for (let x = x0 + i * 5 - 1; x <= x0 + i * 5 + 1; x++) this.setT(x, y, floor);
+    for (let i = 0; i < n; i++) {
+      const px = x0 + i * 5, solid = kinds[i] === 'ag_wall' || kinds[i] === 'ag_pipe';
+      for (let y = y0 - 1; y <= y0 + 1; y++) for (let x = px + 2; x <= px + 3; x++) { this.setT(x, y, solid ? WALL : gapT); if (solid) this.ruinWall[y * W + x] = 1; }
+      this.addObj(kinds[i], px + 2, y0);
+      const o = this.objs[this.objs.length - 1]; o.course = id; o.idx = i; o.from = [px + 1, y0]; o.to = [px + 4, y0];
+      // the obstacle's own tile must not count as a wall for drawing or sight lines
+      this.map[y0 * W + px + 2] = gapT; this.ruinWall[y0 * W + px + 2] = 0;
+      list.push(o);
+    }
+    this.courses[id] = list;
+  }
+  /** A glyph shrine on a small clearing, ringed by pressure plates. */
+  private shrine(glyph: number, x: number, y: number, floor = GROUND) {
+    this.clear(x, y, 6, 'shrine ' + glyph);
+    this.carve(x, y, 6.2, floor);
+    this.addObj('shrine', x, y); const o = this.objs[this.objs.length - 1]; o.glyph = glyph; o.plates = [];
+    const n = 6;
+    for (let k = 0; k < n; k++) {
+      const a = k / n * Math.PI * 2 + glyph, px = Math.round(x + Math.cos(a) * 4.4), py = Math.round(y + Math.sin(a) * 4.4);
+      o.plates.push([px, py]); this.plateAt[py * W + px] = o.id;
+    }
+  }
+  /** A boss's lair: step inside and the fight happens in its own arena. */
+  private lair(boss: EnemyKind, x: number, y: number) { this.addObj('lair', x, y); this.objs[this.objs.length - 1].boss = boss; }
+  /** Put an object on the nearest free tile to (x, y). */
+  private placeNear(type: ObjType, x: number, y: number) {
+    for (let r = 0; r <= 6; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+      if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+      if (this.passable(x + dx, y + dy) && this.openAround(x + dx, y + dy) >= 7) { this.addObj(type, x + dx, y + dy); return this.objs[this.objs.length - 1]; }
+    }
+    this.carve(x, y, 2); this.addObj(type, x, y); return this.objs[this.objs.length - 1];
+  }
   /** Old broken walls: a rectangle with gaps, always open in the middle of each side. */
   private ruin(x0: number, y0: number, x1: number, y1: number) {
     const mx = (x0 + x1) >> 1, my = (y0 + y1) >> 1;
@@ -282,7 +398,7 @@ export class World {
     };
     for (let y = 3; y < H - 3; y++) for (let x = 3; x < W - 3; x++) {
       const i = y * W + x, t = this.map[i];
-      if (!this.groundAt(x, y) || t === DECK || near[i] === 2) continue;
+      if (!this.groundAt(x, y) || t === DECK || near[i] === 2 || this.plateAt[i] >= 0) continue;
       const h = hash(x * 31 + salt, y * 17 + salt * 3);
       let flat: DecorKind | '' = '', solid: DecorKind | '' = '';
       if (t === GROUND || t === CRATER) {
@@ -297,7 +413,7 @@ export class World {
       if (solid) {
         const ok = !near[i] && !spawnNear(x, y)
           && !within(x, y, 1, tt => !(tt === GROUND || tt === CRATER || tt === FUNGAL || tt === ICE || tt === MOSS || tt === GLASS))
-          && !within(x, y, 2, (tt, j) => tt === WALL || tt === DECK || this.block[j] === 1);
+          && !within(x, y, 2, (tt, j) => tt === WALL || tt === DECK || this.block[j] === 1 || this.plateAt[j] >= 0);
         if (ok) { this.decor[i] = DK(solid); this.block[i] = 1; continue; }
         flat = t === MOSS ? 'fern' : t === FUNGAL ? 'shrooms' : t === ICE ? 'drift' : t === GLASS ? 'prism' : 'pebbles';
       }
@@ -318,6 +434,8 @@ export class World {
   /** The tile itself can be walked on, ignoring scenery. */
   private groundAt(x: number, y: number) { const t = this.tile(x, y); return t === GROUND || t === DECK || t === CRATER || t === FUNGAL || t === ICE || t === MOSS || t === GLASS; }
   walkable(x: number, y: number) { return this.groundAt(x, y) && !this.block[y * W + x]; }
+  /** Courses join platforms with obstacles: these are the extra edges for reachability checks. */
+  obstacles() { return Object.values(this.courses).flat(); }
   passable(x: number, y: number) { return this.walkable(x, y) && this.objAt[y * W + x] < 0; }
   private openAround(x: number, y: number) { let n = 0; for (const [dx, dy] of DIRS) if (this.passable(x + dx, y + dy)) n++; return n; }
   private cluster(type: ObjType, cx: number, cy: number, n: number, r: number) {
