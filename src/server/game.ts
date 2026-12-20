@@ -733,7 +733,7 @@ export class Game {
     const spot = () => { for (let k = 0; k < 40; k++) { const a = Math.random() * Math.PI * 2, r = 3 + Math.random() * 3, x = Math.round(p.x + Math.cos(a) * r), y = Math.round(p.y + Math.sin(a) * r); if (this.world.passable(x, y) && !this.occupied(x, y)) return [x, y] as [number, number]; } return null; };
     const at = spot(); if (!at) return;
     const r = Math.random(), cb = combatLevel(p.save.xp);
-    const kind = force ?? (r < .3 ? 'bunny' : r < .6 ? 'meteor' : r < .8 ? 'rift' : 'drone');
+    const kind = force ?? (r < .45 ? 'meteor' : r < .65 ? 'bunny' : r < .82 ? 'drone' : 'rift')  /* meteors are the most common event, since they are the only source of meteorite */;
     if (kind === 'drone') {
       // a golden drone only you can see: it flees, and it is stuffed with loot
       const hp = ENEMY.goldbot.hp;

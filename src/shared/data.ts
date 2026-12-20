@@ -538,13 +538,13 @@ export const SHOPS: Partial<Record<ObjType, ShopDef>> = {
   quill: { title: 'Archivist Quill', greeting: 'The archives trade in knowledge. And, regrettably, credits.', stock: [['voidsteel_ingot', 2600], ['lumen_thread', 540], ['reactor_cell', 1200], ['starbloom_tea', 520], ['brute_roast', 340]] },
   vexa: { title: 'Collector Vexa', greeting: 'Forged, socketed, ready to fight. Quality costs, darling.', stock: specialty([
     variantId('cobalt_blade', 3, ['gem_fury_2']), variantId('iridium_smg', 3, ['gem_focus_2']), variantId('titan_maul', 2, ['gem_fury_2', null]), variantId('titan_longrifle', 2, ['gem_focus_2', null]),
-    'alloyweave_body', 'alloyweave_targe', 'gem_luck_2', 'gem_fury_2', 'meteorite']) },
+    'alloyweave_body', 'alloyweave_targe', 'gem_luck_2', 'gem_fury_2']) },
   vexa_v: { title: 'Collector Vexa', greeting: 'Jungle-tested. Every piece. The price is also jungle-tested.', stock: specialty([
     variantId('cryonite_greatsword', 4, ['gem_fury_3', null]), variantId('viridium_rifle', 4, ['gem_focus_3', null]), variantId('solarite_flamethrower', 3, ['gem_fury_3']), variantId('viridium_dagger', 3, ['gem_fury_2']),
-    'verdweave_body', 'verdweave_targe', 'solarite_shield', 'gem_luck_3', 'gem_insight_3', 'meteorite']) },
+    'verdweave_body', 'verdweave_targe', 'solarite_shield', 'gem_luck_3', 'gem_insight_3']) },
   vexa_z: { title: 'Collector Vexa', greeting: 'My finest. You will not see the like again. Not at these prices, anyway.', stock: specialty([
     variantId('voidsteel_maul', 5, ['gem_fury_4', 'gem_focus_3']), variantId('voidsteel_greatsword', 5, ['gem_fury_4', null]), variantId('starcore_longrifle', 4, ['gem_focus_4', null]), variantId('voidsteel_railgun', 5, ['gem_focus_3', 'gem_fury_3']),
-    'starweave_body', 'starcore_shield', 'starcore_body', 'gem_luck_4', 'gem_guard_4', 'meteorite']) },
+    'starweave_body', 'starcore_shield', 'starcore_body', 'gem_luck_4', 'gem_guard_4']) },
   iska: { title: 'Ranger Iska', greeting: 'Out here, food is armour. Buy plenty.', stock: [['frostberry_tart', 170], ['roast_emberroot', 85], ['medgel', 55], ['spore_pie', 110]] },
 };
 
