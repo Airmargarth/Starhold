@@ -3,7 +3,7 @@ import { createHash, randomBytes, scrypt as scryptCb, timingSafeEqual } from 'no
 import { promisify } from 'node:util';
 import { copyFileSync, statSync, mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { cleanLook, freshSave, INV_SIZE, isItem, isNote, PETS, START, STORY_VERSION, type PlayerSave } from '../shared/data.ts';
+import { CROPS, ENEMY, cleanLook, freshSave, INV_SIZE, isItem, isNote, PETS, START, STORY_VERSION, type ItemId, type PlayerSave } from '../shared/data.ts';
 
 const scrypt = promisify(scryptCb) as (pass: string, salt: Buffer, len: number) => Promise<Buffer>;
 // Saves go to DATA_DIR, or to a /data volume when one is mounted (Railway), or ./data when running locally.
@@ -14,6 +14,16 @@ interface Account { name: string; salt: string; hash: string; save: PlayerSave; 
 let accounts: Record<string, Account> = {};
 let dirty = false;
 
+// ---- Shared world state: the market board and the world boss timer ----
+export interface Listing { id: number; seller: string; item: ItemId; qty: number; price: number; at: number }
+export interface Meta { market: Listing[]; nextId: number; nextBoss: number; bossTurn: number; mail: Record<string, string[]> }
+const META = join(DIR, 'world.json');
+export const meta: Meta = { market: [], nextId: 1, nextBoss: 0, bossTurn: 0, mail: {} };
+export function touchMeta() { dirty = true; }
+/** A message for a pilot who is offline, shown when they next log in. */
+export function mail(name: string, text: string) { const k = name.toLowerCase(); (meta.mail[k] ??= []).push(text); if (meta.mail[k].length > 30) meta.mail[k].shift(); dirty = true; }
+export function takeMail(name: string) { const k = name.toLowerCase(), m = meta.mail[k] ?? []; if (m.length) { delete meta.mail[k]; dirty = true; } return m; }
+
 const BACKUPS = join(DIR, 'backups');
 export function loadStore() {
   mkdirSync(DIR, { recursive: true }); mkdirSync(BACKUPS, { recursive: true });
@@ -23,11 +33,12 @@ export function loadStore() {
       // a damaged save file: fall back to the newest backup that reads cleanly, and keep the damaged file for a look later
       console.error('accounts.json is damaged:', err);
       copyFileSync(FILE, join(DIR, `accounts-damaged-${Date.now()}.json`));
-      const files = readdirSync(BACKUPS).filter(f => f.endsWith('.json')).map(f => join(BACKUPS, f)).sort((a, b) => statTime(b) - statTime(a));
+      const files = readdirSync(BACKUPS).filter(f => f.endsWith('.json') && !f.startsWith('world-')).map(f => join(BACKUPS, f)).sort((a, b) => statTime(b) - statTime(a));
       for (const f of files) { try { accounts = JSON.parse(readFileSync(f, 'utf8')); console.error('Restored from backup', f); break; } catch { /* try the next one */ } }
     }
   }
   console.log(`Loaded ${Object.keys(accounts).length} account(s) from ${FILE}`);
+  if (existsSync(META)) { try { Object.assign(meta, JSON.parse(readFileSync(META, 'utf8'))); meta.market = meta.market.filter(l => isItem(l.item) && l.qty > 0); } catch (err) { console.error('world.json is damaged; starting the market empty', err); } }
 }
 function statTime(f: string) { try { return statSync(f).mtimeMs; } catch { return 0; } }
 /**
@@ -39,6 +50,7 @@ export function backupStore() {
   const now = new Date(), day = now.toISOString().slice(0, 10), hour = String(now.getUTCHours()).padStart(2, '0');
   try {
     copyFileSync(FILE, join(BACKUPS, `hourly-${hour}.json`));
+    if (existsSync(META)) copyFileSync(META, join(BACKUPS, `world-hourly-${hour}.json`));
     const daily = join(BACKUPS, `daily-${day}.json`); if (!existsSync(daily)) copyFileSync(FILE, daily);
     const days = readdirSync(BACKUPS).filter(f => /^daily-\d{4}-\d{2}-\d{2}\.json$/.test(f)).sort();
     for (const f of days.slice(0, Math.max(0, days.length - 14))) unlinkSync(join(BACKUPS, f));
@@ -51,6 +63,7 @@ export function flushStore() {
   const tmp = FILE + '.tmp';
   writeFileSync(tmp, JSON.stringify(accounts));
   renameSync(tmp, FILE);
+  writeFileSync(META + '.tmp', JSON.stringify(meta)); renameSync(META + '.tmp', META);
   dirty = false;
 }
 
@@ -140,6 +153,9 @@ export function repair(s: Partial<PlayerSave> & { quest?: unknown }): PlayerSave
   for (const k of ['clog', 'kc', 'stats'] as const) if (!out[k] || typeof out[k] !== 'object' || Array.isArray(out[k])) out[k] = {};
   if (!Array.isArray(out.ach)) out.ach = [];
   if (out.pet && !PETS[out.pet]) out.pet = null;
+  if (!out.bounty || !ENEMY[out.bounty.kind] || !(out.bounty.left > 0)) out.bounty = null;
+  out.bpts = Math.max(0, Math.floor(Number(out.bpts) || 0)); out.bstreak = Math.max(0, Math.floor(Number(out.bstreak) || 0));
+  out.plots = Array.from({ length: 6 }, (_, i) => { const pl = Array.isArray(s.plots) ? s.plots[i] : null; return pl && CROPS.some(c => c.seed === pl.seed) && Number.isFinite(pl.at) ? { seed: pl.seed, at: pl.at } : null; });
   // The story was rewritten around the Veyl and the glyphs: everyone starts it again from the tutorial.
   // Skills, items and credits are kept. Pilots off on Vesper or Zenith come home to Haven Outpost.
   if (storyV < STORY_VERSION) {

@@ -2,11 +2,12 @@
 // Add new items, objects, enemies and recipes here; both sides read the same tables.
 
 // 'hull' is the Health skill: the id stays 'hull' so older saves keep working.
-export type SkillId = 'attack' | 'strength' | 'defence' | 'ranged' | 'hull' | 'mining' | 'salvage' | 'forage' | 'agility' | 'refine' | 'fab' | 'tailor' | 'cook';
+export type SkillId = 'attack' | 'strength' | 'defence' | 'ranged' | 'hull' | 'mining' | 'salvage' | 'forage' | 'agility' | 'refine' | 'fab' | 'tailor' | 'cook' | 'bounty' | 'hydro';
 export const SKILLS: [SkillId, string][] = [
   ['attack', 'Attack'], ['strength', 'Strength'], ['defence', 'Defence'], ['ranged', 'Ranged'], ['hull', 'Health'],
   ['mining', 'Mining'], ['salvage', 'Salvage'], ['forage', 'Foraging'], ['agility', 'Agility'],
   ['refine', 'Refining'], ['fab', 'Fabrication'], ['tailor', 'Tailoring'], ['cook', 'Cooking'],
+  ['bounty', 'Bounty'], ['hydro', 'Hydroponics'],
 ];
 export const SKILL_NAME = Object.fromEntries(SKILLS) as Record<SkillId, string>;
 
@@ -19,7 +20,7 @@ export const SLOT_NAME: Record<EquipSlot, string> = { weapon: 'Weapon', head: 'H
 
 export type IconShape = 'gun' | 'ore' | 'crystal' | 'scrap' | 'chip' | 'ration' | 'gel' | 'blade' | 'lance' | 'cutter' | 'maul' | 'plate' | 'helmet' | 'legs' | 'gloves' | 'boots'
   | 'coin' | 'mushroom' | 'pod' | 'meat' | 'bowl' | 'pie' | 'burnt' | 'ingot' | 'spool' | 'fabric' | 'chitin' | 'cell' | 'weed'
-  | 'gem' | 'relic' | 'amulet' | 'core' | 'flower' | 'shield' | 'targe' | 'scope' | 'greatsword' | 'fibre' | 'dagger' | 'rifle' | 'flamer' | 'meteor' | 'carrot' | 'pet';
+  | 'gem' | 'relic' | 'amulet' | 'core' | 'flower' | 'shield' | 'targe' | 'scope' | 'greatsword' | 'fibre' | 'dagger' | 'rifle' | 'flamer' | 'meteor' | 'carrot' | 'pet' | 'seed' | 'sigil';
 export interface ItemDef {
   name: string;
   value: number;
@@ -371,6 +372,43 @@ export const PETS: Record<string, { name: string; color: string; kind: 'bug' | '
   pet_glider: { name: 'Glider', color: '#8ad8ff', kind: 'wisp', from: 'Agility laps (1 in 250)', examine: 'A Veyl glider-moth. It never touches the ground.' },
 };
 for (const [id, pt] of Object.entries(PETS)) BASE_ITEMS[id] = { name: pt.name, value: 0, pet: id, icon: ['pet', pt.color], examine: `${pt.examine} (A pet: summon it to follow you.)` };
+// ---- Hydroponics: plant seeds in your planters at any hydroponics bay; they grow in real time ----
+export interface Crop { seed: ItemId; crop: ItemId; name: string; lvl: number; mins: number; xpPlant: number; xpEach: number; yield: [number, number]; color: string; from: ObjType | null }
+export const CROPS: Crop[] = [
+  { seed: 'seed_glowcap', crop: 'glowcap', name: 'Glowcap', lvl: 1, mins: 15, xpPlant: 10, xpEach: 8, yield: [6, 10], color: '#5fd4c4', from: 'glowcap' },
+  { seed: 'seed_silkweed', crop: 'silkweed', name: 'Silkweed', lvl: 10, mins: 25, xpPlant: 18, xpEach: 14, yield: [6, 10], color: '#e8dcb0', from: 'silkweed' },
+  { seed: 'seed_sporepod', crop: 'spore_pod', name: 'Spore pod', lvl: 20, mins: 35, xpPlant: 30, xpEach: 24, yield: [5, 9], color: '#b07ae0', from: 'sporepod' },
+  { seed: 'seed_emberroot', crop: 'emberroot', name: 'Emberroot', lvl: 30, mins: 45, xpPlant: 45, xpEach: 38, yield: [5, 9], color: '#ff8f3a', from: 'emberroot' },
+  { seed: 'seed_frostberry', crop: 'frostberry', name: 'Frostberry', lvl: 42, mins: 60, xpPlant: 65, xpEach: 52, yield: [5, 9], color: '#9ee8ff', from: 'frostberry' },
+  { seed: 'seed_glowfruit', crop: 'glowfruit', name: 'Glowfruit', lvl: 58, mins: 90, xpPlant: 110, xpEach: 90, yield: [4, 8], color: '#7dffb0', from: 'glowfruit' },
+  { seed: 'seed_starbloom', crop: 'starbloom', name: 'Starbloom', lvl: 75, mins: 180, xpPlant: 200, xpEach: 160, yield: [4, 7], color: '#ff9ad8', from: 'starbloom' },
+  { seed: 'seed_moonpetal', crop: 'moonpetal', name: 'Moonpetal', lvl: 90, mins: 480, xpPlant: 1500, xpEach: 3000, yield: [1, 2], color: '#e8e0ff', from: null },
+];
+for (const c of CROPS) BASE_ITEMS[c.seed] = { name: `${c.name} seed`, value: Math.max(5, Math.round(BASE_ITEMS[c.crop].value * (c.crop === 'moonpetal' ? .5 : 1.5))), icon: ['seed', c.color], examine: `Plant it at a hydroponics bay (Hydroponics ${c.lvl}). Grows in ${c.mins >= 60 ? `${c.mins / 60} hour${c.mins > 60 ? 's' : ''}` : `${c.mins} minutes`}, even while you are offline.` };
+/** Planters: four to start, a fifth at Hydroponics 30 and a sixth at 60. */
+export const plotCount = (lvl: number) => 4 + (lvl >= 30 ? 1 : 0) + (lvl >= 60 ? 1 : 0);
+
+// ---- Bounty: assignments from Bounty Master Kol, paid in bounty points ----
+BASE_ITEMS.hunter_sigil = { name: "Hunter's sigil", value: 8000, slot: 'neck', acc: 12, pow: 10, req: ['bounty', 50], icon: ['sigil', '#ff6b4a'], examine: 'Bought with bounty points. Accuracy +12, power +10.' };
+BASE_ITEMS.tracker_sigil = { name: "Tracker's sigil", value: 30000, slot: 'neck', acc: 22, pow: 18, def: 6, req: ['bounty', 85], icon: ['sigil', '#ffd25a'], examine: 'Bought with bounty points. Accuracy +22, power +18, armour +6.' };
+export const BOUNTY_SHOP: { id: string; name: string; cost: number; desc: string; item?: ItemId; n?: number }[] = [
+  { id: 'skip', name: 'Skip this assignment', cost: 30, desc: 'Drop your current bounty without losing your streak.' },
+  { id: 'cells', name: '5 reactor cells', cost: 50, desc: 'Sent to your cargo, or your locker if it is full.', item: 'reactor_cell', n: 5 },
+  { id: 'gem', name: 'Gem cache', cost: 80, desc: 'A random Clear gem.' },
+  { id: 'seeds', name: 'Seed pouch', cost: 60, desc: 'A handful of seeds for your Hydroponics level.' },
+  { id: 'hunter', name: "Hunter's sigil", cost: 400, desc: 'Amulet: accuracy +12, power +10. Needs Bounty 50.', item: 'hunter_sigil' },
+  { id: 'tracker', name: "Tracker's sigil", cost: 1200, desc: 'Amulet: accuracy +22, power +18, armour +6. Needs Bounty 85.', item: 'tracker_sigil' },
+];
+
+// ---- World bosses: huge enemies that land on a world every few hours, for everyone ----
+BASE_ITEMS.behemoth_plate = { name: 'Behemoth plate', value: 60000, slot: 'body', def: 78, weight: 'heavy', req: ['defence', 60], icon: ['plate', '#c06a3e'], examine: 'Cut from the Starborn Behemoth. Armour +78.' };
+BASE_ITEMS.leviathan_fang = { name: 'Leviathan fang', value: 150000, slot: 'off', dagger: true, acc: 80, pow: 52, spd: 4, req: ['attack', 90], icon: ['dagger', '#6ab8ff'], examine: 'A tooth from the Void Leviathan. Offhand: accuracy +80, power +52.' };
+BASE_ITEMS.starwyrm_cannon = { name: 'Starwyrm cannon', value: 400000, slot: 'weapon', twoHand: true, acc: 150, pow: 105, spd: 5, range: 9, req: ['ranged', 120], icon: ['rifle', '#ff9ad8'], examine: 'Grown from a Starwyrm spine. Two-handed. Range 9, accuracy +150, power +105.' };
+export const WORLD_BOSS: Record<'kessra' | 'vesper' | 'zenith', { kind: EnemyKind; unique: ItemId; credits: number; gem: number; mat: ItemId; mats: [number, number] }> = {
+  kessra: { kind: 'behemoth', unique: 'behemoth_plate', credits: 3000, gem: 2, mat: 'titan_ingot', mats: [10, 20] },
+  vesper: { kind: 'leviathan', unique: 'leviathan_fang', credits: 8000, gem: 3, mat: 'viridium_ingot', mats: [8, 16] },
+  zenith: { kind: 'starwyrm', unique: 'starwyrm_cannon', credits: 20000, gem: 4, mat: 'voidsteel_ingot', mats: [6, 12] },
+};
 export const gemOf = (id: ItemId) => { const m = /^gem_(luck|fury|focus|guard|insight)_([1-5])$/.exec(id); return m ? { type: m[1] as GemType, tier: Number(m[2]), val: GEMS[m[1] as GemType].vals[Number(m[2]) - 1] } : null; };
 
 // ---- Upgraded and socketed weapons ----
@@ -440,8 +478,8 @@ export type ObjType = 'ferrite' | 'cobalt' | 'xenite' | 'titanium' | 'aurium' | 
   | 'glowcap' | 'sporepod' | 'silkweed' | 'emberroot' | 'frostberry' | 'lumen' | 'glowfruit' | 'starbloom'
   | 'locker' | 'fab' | 'refinery' | 'loom' | 'mesh' | 'med' | 'galley' | 'pad' | 'stargate' | 'supergate'
   | 'trader' | 'vale' | 'marrow' | 'kade' | 'rho' | 'fen' | 'tal' | 'iska' | 'oro' | 'lyss' | 'quill' | 'nyx'
-  | 'vexa' | 'vexa_v' | 'vexa_z' | 'pip' | 'ilun' | 'sareth' | 'oma' | 'board' | 'debris' | 'lair' | 'exit' | 'shrine' | 'ag_log' | 'ag_gap' | 'ag_rope' | 'ag_wall' | 'ag_pipe';
-export type UiKind = 'bank' | 'med' | 'shop' | 'quest' | 'trade' | 'pads' | 'gate' | 'jobs' | Station;
+  | 'vexa' | 'vexa_v' | 'vexa_z' | 'market' | 'hydro' | 'kol' | 'kol_v' | 'kol_z' | 'pip' | 'ilun' | 'sareth' | 'oma' | 'board' | 'debris' | 'lair' | 'exit' | 'shrine' | 'ag_log' | 'ag_gap' | 'ag_rope' | 'ag_wall' | 'ag_pipe';
+export type UiKind = 'market' | 'hydro' | 'bounty' | 'bank' | 'med' | 'shop' | 'quest' | 'trade' | 'pads' | 'gate' | 'jobs' | Station;
 export interface ObjDef {
   name: string; act: string; examine: string;
   skill?: SkillId; lvl?: number; xp?: number; loot?: [ItemId, number][]; dep?: number; resp?: number;
@@ -491,6 +529,11 @@ export const OBJ: Record<ObjType, ObjDef> = {
   rho: { name: 'Gunsmith Rho', act: 'Talk-to', ui: 'quest', alt: { act: 'Trade', ui: 'shop' }, npc: '#ff6b4a', examine: 'Sells guns, circuits and power cells.', where: 'in the Scrapyard Bazaar' },
   fen: { name: 'Botanist Fen', act: 'Talk-to', ui: 'quest', alt: { act: 'Trade', ui: 'shop' }, npc: '#7dd87a', examine: 'Sells seeds, fibre and food. Talks to plants.', where: 'in the Scrapyard Bazaar' },
   tal: { name: 'Forgemaster Tal', act: 'Talk-to', ui: 'quest', alt: { act: 'Trade', ui: 'shop' }, npc: '#ff8f3a', examine: 'Runs the Ember Flats camp. Eyebrows long gone.', where: 'at the Ember Flats camp' },
+  market: { name: 'Market board', act: 'Browse', ui: 'market', examine: 'Buy from and sell to other pilots, even while they are offline.' },
+  hydro: { name: 'Hydroponics bay', act: 'Tend', ui: 'hydro', examine: 'Your planters. Seeds grow here in real time, even while you are away.' },
+  kol: { name: 'Bounty Master Kol', act: 'Talk-to', ui: 'bounty', npc: '#ff6b4a', examine: 'Hands out bounties and pays in points. Has a lot of scars.', where: 'in Haven Outpost' },
+  kol_v: { name: 'Bounty Master Kol', act: 'Talk-to', ui: 'bounty', npc: '#ff6b4a', examine: 'Kol travels wherever the bounties are.', where: 'at Verdant Landing on Vesper' },
+  kol_z: { name: 'Bounty Master Kol', act: 'Talk-to', ui: 'bounty', npc: '#ff6b4a', examine: 'Even Kol looks nervous up here.', where: 'at Zenith Spire' },
   vexa: { name: 'Collector Vexa', act: 'Trade', ui: 'shop', npc: '#d8b04a', examine: 'A travelling dealer in fine gear. Her prices are criminal.', where: 'in Haven Outpost' },
   vexa_v: { name: 'Collector Vexa', act: 'Trade', ui: 'shop', npc: '#d8b04a', examine: 'Vexa again. She gets everywhere, and so do her prices.', where: 'at Verdant Landing on Vesper' },
   vexa_z: { name: 'Collector Vexa', act: 'Trade', ui: 'shop', npc: '#d8b04a', examine: 'Vexa, with her finest stock. Bring a lot of credits.', where: 'at Zenith Spire' },
@@ -517,11 +560,13 @@ export const OBJ: Record<ObjType, ObjDef> = {
 
 // ---- Enemies ----
 export type EnemyKind = 'drone' | 'rat' | 'crawler' | 'sentinel' | 'stalker' | 'golem' | 'hound' | 'wraith' | 'queen' | 'warden'
-  | 'stinger' | 'brute' | 'shade' | 'hydra' | 'seraph' | 'devourer' | 'sovereign' | 'guardian' | 'colossus' | 'goldbot';
+  | 'stinger' | 'brute' | 'shade' | 'hydra' | 'seraph' | 'devourer' | 'sovereign' | 'guardian' | 'colossus' | 'goldbot' | 'behemoth' | 'leviathan' | 'starwyrm';
 /** circle: around every player. nova: around the boss. ring: everywhere except close to the boss. cross: lines through the boss. */
 export type TelePattern = 'circle' | 'nova' | 'ring' | 'cross';
 export interface EnemyDef {
   boss?: boolean; leash?: number;
+  /** World bosses: everyone who helps gets their own loot. */
+  world?: boolean;
   /** Bosses: telegraphed area attacks. Red tiles show where they land; get off them before they do. */
   tele?: { every: number; warn: number; r: number; dmg: [number, number]; pats: TelePattern[]; msg: string };
   /** Bosses that only appear in the story (the stargate guardians) have no lair. */
@@ -544,6 +589,9 @@ export const ENEMY: Record<EnemyKind, EnemyDef> = {
   sovereign: { name: 'The Zenith Sovereign', boss: true, leash: 30, tele: { every: 7, warn: 3, r: 9, dmg: [42, 60], pats: ['circle', 'nova', 'ring', 'circle', 'cross'], msg: 'The Sovereign raises its blade. Starfire is falling!' }, lvl: 110, hp: 8000, att: 102, def: 100, max: 34, spd: 5, aggro: 30, resp: 999999, drops: [['credits', 20000, 40000, 1], ['starcore', 6, 10, 1], ['reactor_cell', 3, 5, 1], ['starbloom_tea', 3, 5, 1], ['sovereign_crown', 1, 1, .3], ['sovereign_blade', 1, 1, .3]], examine: 'The last ruler of a shattered empire.' },
   guardian: { name: 'The Ring Guardian', boss: true, story: true, leash: 30, tele: { every: 7, warn: 3, r: 4, dmg: [20, 30], pats: ['circle', 'cross', 'nova', 'circle'], msg: 'Glyphs blaze on the Guardian. Get clear!' }, lvl: 66, hp: 2000, att: 60, def: 58, max: 19, spd: 5, aggro: 30, resp: 999999, drops: [['credits', 4000, 6000, 1], ['reactor_cell', 2, 3, 1], ['titan_ingot', 3, 5, 1]], examine: 'A Builder machine left to guard the ring. It has waited a very long time.' },
   colossus: { name: 'The Gate Colossus', boss: true, story: true, leash: 30, tele: { every: 7, warn: 3, r: 8, dmg: [34, 48], pats: ['circle', 'ring', 'nova', 'circle', 'cross'], msg: 'The Colossus channels the gate. Move!' }, lvl: 96, hp: 5200, att: 90, def: 88, max: 29, spd: 5, aggro: 30, resp: 999999, drops: [['credits', 12000, 18000, 1], ['reactor_cell', 3, 5, 1], ['viridium_ingot', 4, 6, 1]], examine: 'The Super Stargate\'s last guardian, built from the gate itself.' },
+  behemoth: { name: 'The Starborn Behemoth', boss: true, world: true, leash: 40, tele: { every: 7, warn: 3, r: 4, dmg: [20, 32], pats: ['circle', 'ring', 'cross', 'circle'], msg: 'The Behemoth stamps. The ground cracks red!' }, lvl: 75, hp: 7000, att: 66, def: 62, max: 22, spd: 5, aggro: 6, resp: 999999, drops: [], examine: 'It fell out of the sky, and it is not happy about it.' },
+  leviathan: { name: 'The Void Leviathan', boss: true, world: true, leash: 40, tele: { every: 7, warn: 3, r: 6, dmg: [30, 44], pats: ['circle', 'nova', 'ring', 'cross'], msg: 'The Leviathan coils. Void rain is coming!' }, lvl: 105, hp: 16000, att: 96, def: 92, max: 32, spd: 5, aggro: 6, resp: 999999, drops: [], examine: 'A serpent of the deep dark, coiled around a broken moon.' },
+  starwyrm: { name: 'The Starwyrm', boss: true, world: true, leash: 40, tele: { every: 6, warn: 3, r: 8, dmg: [40, 58], pats: ['nova', 'circle', 'ring', 'cross', 'circle'], msg: 'The Starwyrm draws breath. Starfire incoming!' }, lvl: 135, hp: 30000, att: 125, def: 120, max: 42, spd: 5, aggro: 6, resp: 999999, drops: [], examine: 'An old god of the void, burning with stolen stars.' },
   goldbot: { name: 'Treasure drone', lvl: 1, hp: 60, att: 1, def: 5, max: 1, spd: 6, aggro: 0, resp: 999999, drops: [], examine: 'A golden drone stuffed with loot. It really does not want to be caught.' },
   rat: { name: 'Scrap rat', lvl: 4, hp: 9, att: 4, def: 3, max: 2, spd: 4, aggro: 0, resp: 15, drops: [['credits', 8, 20, 1], ['scrap', 1, 1, .4], ['aurium', 1, 1, .25]], examine: 'Chews cables for fun.' },
   hound: { name: 'Magma hound', lvl: 38, hp: 80, att: 34, def: 30, max: 10, spd: 4, aggro: 4, resp: 35, drops: [['credits', 90, 180, 1], ['emberite', 1, 1, .45], ['emberroot', 1, 2, .35], ['chitin', 1, 2, .4], ['reactor_cell', 1, 1, .05]], examine: 'Its breath is literally on fire.' },
@@ -559,7 +607,7 @@ export const SHOPS: Partial<Record<ObjType, ShopDef>> = {
   trader: { title: 'Quartermaster Ibo', greeting: 'Credits up front. I buy anything you haul in, at fair-ish prices.', stock: [['ration', 10], ['medgel', 60], ['plasma_cutter', 150], ['fiber_spool', 30], ['ferrite_ingot', 25]] },
   kade: { title: 'Armourer Kade', greeting: 'Ingots and liners. Make your own armour; I just sell the good bits.', stock: [['ferrite_ingot', 22], ['aurium_ingot', 60], ['cobalt_ingot', 110], ['iridium_ingot', 230], ['mesh_liner', 140], ['fiber_spool', 28]] },
   rho: { title: 'Gunsmith Rho', greeting: 'Point the shiny end away from me.', stock: [['ferrite_pistol', 110], ['aurium_revolver', 260], ['cobalt_carbine', 850], ['circuit', 65], ['reactor_cell', 1400]] },
-  fen: { title: 'Botanist Fen', greeting: 'Everything here was grown with love. And fertiliser.', stock: [['glowcap', 12], ['silkweed', 16], ['spore_pod', 45], ['glowcap_stew', 28], ['crawler_steak', 65], ['spore_pie', 120]] },
+  fen: { title: 'Botanist Fen', greeting: 'Everything here was grown with love. And fertiliser.', stock: [['seed_glowcap', 30], ['seed_silkweed', 45], ['seed_sporepod', 120], ['glowcap', 12], ['silkweed', 16], ['spore_pod', 45], ['glowcap_stew', 28], ['crawler_steak', 65], ['spore_pie', 120]] },
   tal: { title: 'Forgemaster Tal', greeting: 'If it melts, I sell it. If it does not, I sell it for more.', stock: [['titan_ingot', 560], ['mesh_liner', 150], ['medgel', 55], ['roast_emberroot', 90], ['reactor_cell', 1300]] },
   oro: { title: 'Quartermaster Oro', greeting: 'Welcome to Vesper. Everything here wants to eat you, so buy food.', stock: [['viridium_ingot', 1100], ['lumen_thread', 520], ['mesh_liner', 160], ['reactor_cell', 1250], ['glowfruit_salad', 280], ['frostberry_tart', 170]] },
   quill: { title: 'Archivist Quill', greeting: 'The archives trade in knowledge. And, regrettably, credits.', stock: [['voidsteel_ingot', 2600], ['lumen_thread', 540], ['reactor_cell', 1200], ['starbloom_tea', 520], ['brute_roast', 340]] },
@@ -720,17 +768,21 @@ export interface PlayerSave {
   ach: string[];                 // achievements earned
   stats: Record<string, number>; // event counters and bests
   pet: ItemId | null;            // the pet following you
+  bounty: { kind: EnemyKind; left: number; total: number } | null;
+  bpts: number; bstreak: number;
+  plots: ({ seed: ItemId; at: number } | null)[]; // hydroponics planters: what is growing, and when it was planted (ms)
 }
 export const STORY_VERSION = 2;
 export const INV_SIZE = 28;
 export const START: [number, number] = [14, 30];
 export function freshSave(): PlayerSave {
   return {
-    xp: { attack: 0, strength: 0, defence: 0, ranged: 0, hull: xpFor(10), mining: 0, salvage: 0, forage: 0, agility: 0, refine: 0, fab: 0, tailor: 0, cook: 0 },
+    xp: { attack: 0, strength: 0, defence: 0, ranged: 0, hull: xpFor(10), mining: 0, salvage: 0, forage: 0, agility: 0, refine: 0, fab: 0, tailor: 0, cook: 0, bounty: 0, hydro: 0 },
     inv: ['ration', 'ration', 'ration', ...Array(INV_SIZE - 3).fill(null)], bank: {},
     eq: { weapon: null, head: null, body: null, legs: null, hands: null, feet: null, neck: null, off: null },
     credits: 25, quests: {}, friends: [], friendReqs: [], pads: ['outpost'], world: 'kessra', gates: [], raised: [], addresses: [], glyphs: [], agility: false, debris: [],
     jobs: { day: '', daily: [], week: '', weekly: [] }, look: defaultLook(), style: 'attack', pos: [...START], hp: 10, storyV: STORY_VERSION,
     invQ: Array(INV_SIZE).fill(0), loadouts: [null, null, null, null], clog: {}, kc: {}, ach: [], stats: {}, pet: null,
+    bounty: null, bpts: 0, bstreak: 0, plots: [null, null, null, null, null, null],
   };
 }

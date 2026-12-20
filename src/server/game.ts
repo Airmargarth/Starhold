@@ -2,14 +2,14 @@
 // Browsers only send intentions ("walk there", "mine that"); the server decides what actually happens.
 import { WebSocket } from 'ws';
 import {
-  CRAFT, ENEMY, EQUIP_SLOTS, GEMS, PETS, isNote, unnote, SKILLS, INV_SIZE, ITEMS, MAX_SOCKETS, MAX_UPGRADE, gemOf, isOffWeapon, mergeCost, parseItem, socketCost, upgradeCost, variantId, OBJ, SHOPS, SKILL_NAME, STATION_SKILL, START, burnChance, cleanLook, combatLevel, combatStats, enemyXpMul, isItem, levelOf, maxLevel, moveSpeed, rollRare,
+  BOUNTY_SHOP, CROPS, WORLD_BOSS, plotCount, CRAFT, ENEMY, EQUIP_SLOTS, GEMS, PETS, isNote, unnote, SKILLS, INV_SIZE, ITEMS, MAX_SOCKETS, MAX_UPGRADE, gemOf, isOffWeapon, mergeCost, parseItem, socketCost, upgradeCost, variantId, OBJ, SHOPS, SKILL_NAME, STATION_SKILL, START, burnChance, cleanLook, combatLevel, combatStats, enemyXpMul, isItem, levelOf, maxLevel, moveSpeed, rollRare,
   type EnemyKind, type EquipSlot, type ItemId, type Job, type ObjType, type PlayerSave, type QuestState, type SkillId, type Station, type UiKind,
 } from '../shared/data.ts';
-import { ARENA_CENTER, COURSES, DIRS, PAD_NAMES, SHRINE_LVL, W, WORLDS, WORLD_ORDER, World, cheb, isArena, los, type MapId, type PadId, type WorldId, type WorldObj } from '../shared/world.ts';
+import { H, TICK_MS, ARENA_CENTER, COURSES, DIRS, PAD_NAMES, SHRINE_LVL, W, WORLDS, WORLD_ORDER, World, cheb, isArena, los, type MapId, type PadId, type WorldId, type WorldObj } from '../shared/world.ts';
 import { QUESTS, dayKey, jobText, lastDoneFor, makeJobs, questFor, stepNeed, stepText, weekKey, type Step } from '../shared/quests.ts';
 import { ADDRESS, GLYPH_NAMES, GLYPH_WORLD, sameAddress } from '../shared/glyphs.ts';
 import type { C2S, EventView, EnemyView, GroundView, PlayerView, S2C, Splat, TeleView, TradeView } from '../shared/protocol.ts';
-import { accountName, allSaves, store, updateOffline } from './store.ts';
+import { accountName, allSaves, mail, meta, store, takeMail, touchMeta, updateOffline, type Listing } from './store.ts';
 import { ACHIEVEMENTS, COLLECTABLE, totalLevel } from '../shared/extras.ts';
 
 interface Enemy { owner?: number; until?: number; id: number; kind: EnemyKind; x: number; y: number; hx: number; hy: number; hp: number; cd: number; dead: boolean; resp: number; target: number | null; face: number; swing: boolean; dmg: Map<number, number>; teleAt: number; pat: number }
@@ -68,7 +68,13 @@ export interface Hub {
   groupMates(p: Player): Player[];
   isLeader(p: Player): boolean;
   groupOp(p: Player, op: string, name: string): void;
+  byName(name: string): Player | undefined;
+  bountyKinds(p: Player): EnemyKind[];
+  sendMarket(): void;
+  wbossView(): Extract<S2C, { t: 'wboss' }>['b'];
 }
+const MARKET_TAX = .02, MARKET_MAX = 10, MARKET_DAYS = 7;
+const int = (v: unknown, lo: number, hi: number) => Number.isInteger(v) && (v as number) >= lo && (v as number) <= hi;
 let nextPlayer = 1; // ids are unique across all worlds
 let nextConfirm = 1;
 let nextDynEnemy = 100000;
@@ -93,6 +99,8 @@ export class Game {
     this.hub = hub ?? {
       all: () => this.players.values(), broadcastAll: m => this.broadcast(m), sendOnline: () => this.broadcast({ t: 'online', names: [...this.players.values()].map(p => p.name) }),
       transfer: () => {}, startArena: () => {}, leaveArena: () => {}, groupMates: () => [], isLeader: () => true, groupOp: () => {},
+      byName: n => [...this.players.values()].find(p => p.name.toLowerCase() === n.toLowerCase()), bountyKinds: () => [...new Set(this.world.spawns.map(s => s.kind))],
+      sendMarket: () => { for (const p of this.players.values()) if (p.ui === 'market') this.marketView(p); }, wbossView: () => null,
     };
     this.enemies = this.world.spawns.map(s => ({ id: s.id, kind: s.kind, x: s.x, y: s.y, hx: s.x, hy: s.y, hp: ENEMY[s.kind].hp, cd: 0, dead: false, resp: 0, target: null, face: 1, swing: false, dmg: new Map(), teleAt: 0, pat: 0 }));
   }
@@ -110,6 +118,8 @@ export class Game {
     this.send(p, { t: 'welcome', id: p.id, name, save: p.save, token, version: VERSION, map: this.mapId });
     this.hub.broadcastAll({ t: 'msg', text: `${name} has landed on ${WORLDS[this.home].name}.`, c: 'g' });
     this.hub.sendOnline();
+    for (const t of takeMail(name)) this.msg(p, t, 'y');
+    this.send(p, { t: 'wboss', b: this.hub.wbossView() });
     return p;
   }
   /** Where pilots appear after being knocked out, or if their saved spot is no longer walkable. */
@@ -158,7 +168,6 @@ export class Game {
 
   // ---------- input ----------
   handle(p: Player, m: C2S) {
-    const int = (v: unknown, lo: number, hi: number) => Number.isInteger(v) && (v as number) >= lo && (v as number) <= hi;
     switch (m.t) {
       case 'walk': if (int(m.x, 0, 999) && int(m.y, 0, 999)) { p.autoKind = null; p.evAct = false; this.walk(p, m.x, m.y); } break;
       case 'obj': if (int(m.id, 0, this.world.objs.length - 1)) this.useObj(p, this.world.objs[m.id], !!m.alt); break;
@@ -171,6 +180,9 @@ export class Game {
       case 'withdraw': if (p.ui === 'bank' && isItem(m.item) && int(m.n, 1, 1e9)) this.withdraw(p, m.item, m.n, !!m.noted); break;
       case 'loadout': if (int(m.k, 0, 3) && p.ui !== 'trade') this.loadout(p, m.op, m.k); break;
       case 'hiscores': this.send(p, { t: 'hiscores', rows: hiscores() }); break;
+      case 'market': if (p.ui === 'market') this.marketOp(p, m); break;
+      case 'bounty': if (p.ui === 'bounty') this.bountyOp(p, m.op, m.id); break;
+      case 'hydro': if (p.ui === 'hydro' && int(m.plot, 0, 5)) this.hydroOp(p, m.op, m.plot, m.slot); break;
       case 'pet': if (p.save.pet) { if (this.free(p) < 0) return this.cargoFull(p); this.addItem(p, p.save.pet, 1, false); p.save.pet = null; p.dirty = true; } break;
       case 'depositAll': if (p.ui === 'bank') { let any = false; p.save.inv.forEach((id, i) => { if (id) { const b = unnote(id); p.save.bank[b] = (p.save.bank[b] || 0) + this.qty(p, i); any = true; } }); p.save.inv.fill(null); p.save.invQ.fill(0); p.dirty = true; if (any) this.questEvent(p, { k: 'bank' }); } break;
       case 'sellCargo': if (p.ui === 'shop') this.sellCargo(p); break;
@@ -185,6 +197,7 @@ export class Game {
         // local testing only: "/event bunny" etc. when the server runs with DEV_EVENTS=1
         const dv = process.env.DEV_EVENTS === '1' && typeof m.text === 'string' ? /^\/event (bunny|meteor|rift|drone)$/.exec(m.text) : null;
         if (dv) { p.ev = null; this.startEvent(p, dv[1] as 'bunny'); break; }
+        if (process.env.DEV_EVENTS === '1' && m.text === '/wboss') { const e = (this.hub as unknown as { spawnWorldBoss?: (w: WorldId) => Enemy | null }).spawnWorldBoss?.(this.home); if (e) { e.x = p.x + 4; e.y = p.y; e.hx = e.x; e.hy = e.y; } break; }
         this.chat(p, m.text); break;
       }
       case 'pm': this.pm(p, m.to, m.text); break;
@@ -718,6 +731,155 @@ export class Game {
     if (Math.random() < .4) { const g = this.gemFor(avg); this.giveOrBank(p, g); this.msg(p, `Tucked in the pod's lining: a ${ITEMS[g].name.toLowerCase()}!`, 'r'); }
   }
 
+  // ---------- the market board: sell to other pilots, even while they are offline ----------
+  marketView(p: Player) {
+    const now = Date.now();
+    this.send(p, { t: 'market', listings: meta.market.slice(-400).reverse(), tax: MARKET_TAX, now });
+  }
+  private marketOp(p: Player, m: Extract<C2S, { t: 'market' }>) {
+    if (m.op === 'view') return this.marketView(p);
+    if (m.op === 'list') {
+      if (!int(m.slot, 0, INV_SIZE - 1) || !int(m.qty, 1, 1e9) || !int(m.price, 1, 2e9)) return;
+      const id = p.save.inv[m.slot]; if (!id) return;
+      const base = unnote(id), have = this.count(p, id), qty = Math.min(m.qty, have);
+      if (ITEMS[base].pet) return this.msg(p, 'Pets are not for sale.');
+      if (meta.market.filter(l => l.seller === p.name).length >= MARKET_MAX) return this.msg(p, `You can have ${MARKET_MAX} listings at once. Cancel one first.`, 'w');
+      this.removeItem(p, id, qty);
+      meta.market.push({ id: meta.nextId++, seller: p.name, item: base, qty, price: m.price, at: Date.now() }); touchMeta();
+      this.msg(p, `You list ${qty.toLocaleString()} × ${ITEMS[base].name.toLowerCase()} at ${m.price.toLocaleString()} credits each.`, 'g');
+      return this.hub.sendMarket();
+    }
+    const l = meta.market.find(x => x.id === m.id); if (!l) { this.msg(p, 'That listing is gone.'); return this.marketView(p); }
+    if (m.op === 'cancel') {
+      if (l.seller !== p.name) return;
+      meta.market.splice(meta.market.indexOf(l), 1); touchMeta();
+      this.giveStack(p, l.item, l.qty, false);
+      this.msg(p, `You take back ${l.qty.toLocaleString()} × ${ITEMS[l.item].name.toLowerCase()}.`);
+      return this.hub.sendMarket();
+    }
+    if (m.op === 'buy') {
+      if (!int(m.qty, 1, 1e9)) return;
+      if (l.seller === p.name) return this.msg(p, 'That is your own listing.');
+      const qty = Math.min(m.qty, l.qty), cost = qty * l.price;
+      if (p.save.credits < cost) return this.msg(p, `That costs ${cost.toLocaleString()} credits.`, 'w');
+      p.save.credits -= cost; l.qty -= qty; if (l.qty <= 0) meta.market.splice(meta.market.indexOf(l), 1); touchMeta();
+      this.giveStack(p, l.item, qty, false);
+      const paid = Math.floor(cost * (1 - MARKET_TAX));
+      this.msg(p, `You buy ${qty.toLocaleString()} × ${ITEMS[l.item].name.toLowerCase()} for ${cost.toLocaleString()} credits.`, 'g');
+      const text = `Market: ${p.name} bought ${qty.toLocaleString()} × ${ITEMS[l.item].name.toLowerCase()} from you for ${paid.toLocaleString()} credits (after the ${MARKET_TAX * 100}% fee).`;
+      const seller = this.hub.byName(l.seller);
+      if (seller) { seller.save.credits += paid; seller.save.stats.sold = (seller.save.stats.sold || 0) + 1; seller.dirty = true; seller.game.msg(seller, text, 'g'); }
+      else { updateOffline(l.seller, sv => { sv.credits += paid; sv.stats.sold = (sv.stats.sold || 0) + 1; }); mail(l.seller, text); }
+      console.log(`Market: ${p.name} bought ${qty}x ${l.item} from ${l.seller} for ${cost}`);
+      return this.hub.sendMarket();
+    }
+  }
+  /** Items that may be a big stack: one goes in as an item, more go in as a note (or to the locker if there is no room). */
+  giveStack(p: Player, item: ItemId, qty: number, log = true) {
+    if (qty === 1 || !isItem(`n:${item}`)) { for (let k = 0; k < qty; k++) if (!this.addItem(p, item, 1, log)) { p.save.bank[item] = (p.save.bank[item] || 0) + (qty - k); p.dirty = true; this.msg(p, 'Your cargo is full, so the rest went to your locker.'); break; } return; }
+    if (!this.addItem(p, `n:${item}`, qty, log)) { p.save.bank[item] = (p.save.bank[item] || 0) + qty; p.dirty = true; this.msg(p, 'Your cargo is full, so they went to your locker.'); }
+  }
+
+  // ---------- bounties ----------
+  private bountyOp(p: Player, op: string, id?: string) {
+    const sv = p.save, L = p.lvl('bounty');
+    if (op === 'new') {
+      if (sv.bounty) return this.msg(p, `Finish your bounty first: ${sv.bounty.left} ${ENEMY[sv.bounty.kind].name.toLowerCase()} left. (Or skip it for 30 points.)`);
+      const cb = combatLevel(sv.xp);
+      let kinds = this.hub.bountyKinds(p).filter(k => { const E = ENEMY[k]; return !E.boss && !E.world && k !== 'goldbot' && E.lvl <= cb + 5 && E.lvl <= L * 1.2 + 15 && E.lvl >= Math.min(cb * .35, 60); });
+      if (!kinds.length) kinds = this.hub.bountyKinds(p).filter(k => !ENEMY[k].boss && k !== 'goldbot' && ENEMY[k].lvl <= cb + 5);
+      // at Bounty 60, Kol sometimes asks for a boss you have beaten before
+      const bosses = Object.keys(sv.kc).filter(k => ENEMY[k as EnemyKind]?.boss && !ENEMY[k as EnemyKind].world && !ENEMY[k as EnemyKind].story) as EnemyKind[];
+      let kind: EnemyKind, total: number;
+      if (L >= 60 && bosses.length && Math.random() < .15) { kind = bosses[Math.floor(Math.random() * bosses.length)]; total = 3 + Math.floor(Math.random() * 3); }
+      else { if (!kinds.length) return this.msg(p, 'Kol has nothing for you yet.'); kind = kinds[Math.floor(Math.random() * kinds.length)]; total = 15 + Math.floor(Math.random() * 26) + Math.floor(L / 5); }
+      sv.bounty = { kind, left: total, total }; p.dirty = true;
+      this.msg(p, `Kol: "Bring down ${total} × ${ENEMY[kind].name.replace(/^The /, '')}. Come back when it's done."`, 'y');
+      return this.send(p, { t: 'ui', kind: 'bounty' });
+    }
+    if (op === 'buy') {
+      const it = BOUNTY_SHOP.find(x => x.id === id); if (!it) return;
+      if (sv.bpts < it.cost) return this.msg(p, `That costs ${it.cost} bounty points. You have ${sv.bpts}.`, 'w');
+      if (it.id === 'skip') { if (!sv.bounty) return this.msg(p, 'You have no bounty to skip.'); sv.bounty = null; }
+      else if (it.id === 'gem') { const types = Object.keys(GEMS); this.giveOrBank(p, `gem_${types[Math.floor(Math.random() * types.length)]}_3`); }
+      else if (it.id === 'seeds') { const ok = CROPS.filter(c => c.lvl <= p.lvl('hydro') && c.crop !== 'moonpetal'); for (let k = 0; k < 5; k++) this.giveOrBank(p, ok[Math.floor(Math.random() * ok.length)].seed); }
+      else if (it.item) this.giveOrBank(p, it.item, it.n ?? 1);
+      sv.bpts -= it.cost; p.dirty = true;
+      this.msg(p, `You spend ${it.cost} bounty points: ${it.name}.`, 'g');
+      return this.send(p, { t: 'ui', kind: 'bounty' });
+    }
+  }
+  private bountyKill(p: Player, kind: EnemyKind) {
+    const b = p.save.bounty; if (!b || b.kind !== kind) return;
+    b.left--; this.gainXp(p, 'bounty', Math.round(ENEMY[kind].hp * (ENEMY[kind].boss ? .6 : 1.2))); p.dirty = true;
+    if (b.left > 0) { if (b.left % 10 === 0) this.msg(p, `Bounty: ${b.left} left.`); return; }
+    p.save.bstreak++; const L = p.lvl('bounty'), bonus = p.save.bstreak % 10 === 0 ? 5 : 1;
+    const pts = (10 + Math.floor(L / 10) * 2) * bonus, cr = b.total * ENEMY[kind].lvl * 3;
+    p.save.bpts += pts; p.save.credits += cr; p.save.bounty = null; p.save.stats.bounties = (p.save.stats.bounties || 0) + 1;
+    this.msg(p, `Bounty complete! +${pts} bounty points${bonus > 1 ? ` (×5 for a ${p.save.bstreak}-bounty streak)` : ''} and ${cr.toLocaleString()} credits. Visit Kol for another.`, 'y');
+  }
+
+  // ---------- hydroponics ----------
+  private hydroOp(p: Player, op: string, plot: number, slot?: number) {
+    const L = p.lvl('hydro'), plots = p.save.plots;
+    if (plot >= plotCount(L)) return this.msg(p, `That planter unlocks at Hydroponics ${plot === 4 ? 30 : 60}.`);
+    if (op === 'plant') {
+      if (plots[plot]) return this.msg(p, 'Something is already growing there.');
+      if (!int(slot, 0, INV_SIZE - 1)) return;
+      const id = p.save.inv[slot!]; const c = id ? CROPS.find(x => x.seed === unnote(id)) : null; if (!id || !c) return;
+      if (L < c.lvl) return this.msg(p, `You need Hydroponics level ${c.lvl} to plant that.`, 'w');
+      this.removeItem(p, id, 1); plots[plot] = { seed: c.seed, at: Date.now() }; p.dirty = true;
+      this.gainXp(p, 'hydro', c.xpPlant);
+      this.msg(p, `You plant the ${c.name.toLowerCase()} seed. It will be ready in ${c.mins >= 60 ? `${c.mins / 60} hour${c.mins > 60 ? 's' : ''}` : `${c.mins} minutes`}.`);
+    } else if (op === 'harvest') {
+      const pl = plots[plot]; if (!pl) return;
+      const c = CROPS.find(x => x.seed === pl.seed)!;
+      if (Date.now() < pl.at + c.mins * 60000) return this.msg(p, 'It is not ready yet.');
+      const n = c.yield[0] + Math.floor(Math.random() * (c.yield[1] - c.yield[0] + 1)) + Math.floor(Math.max(0, L - c.lvl) / 15);
+      plots[plot] = null; this.giveStack(p, c.crop, n); this.gainXp(p, 'hydro', c.xpEach * n);
+      p.save.stats.harvests = (p.save.stats.harvests || 0) + n;
+      this.msg(p, `You harvest ${n} × ${ITEMS[c.crop].name.toLowerCase()}.`, 'g');
+      if (c.crop === 'starbloom' && Math.random() < 1 / 15 * (1 + p.stats().luck / 100)) { this.giveOrBank(p, 'seed_moonpetal'); this.msg(p, 'A moonpetal seed was hiding in the starbloom!', 'r'); }
+    }
+    this.send(p, { t: 'ui', kind: 'hydro' });
+  }
+
+  // ---------- world bosses ----------
+  private bossSpots: [number, number][] | null = null;
+  spawnWorldBoss(kind: EnemyKind, mins: number) {
+    if (!this.bossSpots) {
+      // open ground, away from camps, objects and enemy spawns
+      this.bossSpots = [];
+      for (let y = 8; y < H - 8; y += 3) for (let x = 8; x < W - 8; x += 3) {
+        let ok = true;
+        for (let dy = -4; dy <= 4 && ok; dy++) for (let dx = -4; dx <= 4 && ok; dx++) if (!this.world.walkable(x + dx, y + dy)) ok = false;
+        if (!ok || this.world.objs.some(o => cheb(o.x, o.y, x, y) <= 5) || this.world.objs.some(o => (o.type === 'locker' || o.type === 'pad') && cheb(o.x, o.y, x, y) < 22)) continue;
+        this.bossSpots.push([x, y]);
+      }
+    }
+    if (!this.bossSpots.length) return null;
+    const [x, y] = this.bossSpots[Math.floor(Math.random() * this.bossSpots.length)];
+    const e: Enemy = { until: this.tk + Math.round(mins * 60000 / TICK_MS), id: nextDynEnemy++, kind, x, y, hx: x, hy: y, hp: ENEMY[kind].hp, cd: 0, dead: false, resp: 0, target: null, face: 1, swing: false, dmg: new Map(), teleAt: 0, pat: 0 };
+    this.enemies.push(e); return e;
+  }
+  /** Everyone who helped gets their own loot, by how much they did. */
+  private worldBossLoot(e: Enemy, crew: Set<Player>) {
+    const wb = WORLD_BOSS[this.home], E = ENEMY[e.kind];
+    for (const p of crew) {
+      const d = e.dmg.get(p.id) ?? 0; if (d < E.hp * .005) { if (crew.size) this.msg(p, 'You did not do enough damage to earn a share of the loot.'); continue; }
+      const share = Math.min(1, Math.max(.3, d / E.hp * 4)), luck = 1 + p.stats().luck / 100;
+      const cr = Math.round(wb.credits * share); p.save.credits += cr;
+      const types = Object.keys(GEMS), gem = `gem_${types[Math.floor(Math.random() * types.length)]}_${Math.min(5, wb.gem + (Math.random() < .3 ? 1 : 0))}`; this.giveOrBank(p, gem);
+      const n = wb.mats[0] + Math.floor(Math.random() * (wb.mats[1] - wb.mats[0] + 1)); this.giveStack(p, wb.mat, n);
+      p.dirty = true;
+      this.msg(p, `Your share of the loot: ${cr.toLocaleString()} credits, a ${ITEMS[gem].name.toLowerCase()} and ${n} × ${ITEMS[wb.mat].name.toLowerCase()}.`, 'y');
+      if (Math.random() < share / 20 * luck) {
+        this.giveOrBank(p, wb.unique); this.send(p, { t: 'rare', item: wb.unique });
+        this.hub.broadcastAll({ t: 'msg', text: `★ ${p.name} received ${ITEMS[wb.unique].name} from ${E.name}!`, c: 'r' });
+      }
+    }
+  }
+
   // ---------- the forge: upgrades, sockets and gems (at the fabricator) ----------
   private forge(p: Player, op: string, slot: number, gemSlot?: number, idx?: number) {
     const id = p.save.inv[slot]; if (!id) return;
@@ -1020,7 +1182,11 @@ export class Game {
     this.enemyTick();
     this.teleTick();
     // treasure drones vanish when their time runs out, or when their pilot leaves
-    this.enemies = this.enemies.filter(e => !e.owner || (!e.dead && this.tk < e.until! && this.players.has(e.owner)));
+    this.enemies = this.enemies.filter(e => {
+      if (e.owner) return !e.dead && this.tk < e.until! && this.players.has(e.owner);
+      if (ENEMY[e.kind].world) { if (e.dead) return false; if (this.tk >= e.until!) { this.hub.broadcastAll({ t: 'msg', text: `${ENEMY[e.kind].name} roars and leaps back into the sky. It got away this time.`, c: 'w' }); this.teles = []; return false; } }
+      return true;
+    });
     if (this.arena && this.arena.won && this.tk - this.arena.won > 300) for (const p of [...this.players.values()]) this.hub.leaveArena(p, false);
     this.broadcastState();
   }
@@ -1111,6 +1277,7 @@ export class Game {
         this.jobEvent(p, 'gather', o.type);
         const lk = 1 + p.stats().luck / 100, rare = rollRare(d.skill, d.lvl!, p.lvl(d.skill), Math.random() / lk, Math.random() / lk);
         if (rare) this.rareFind(p, rare, d.skill);
+        const seedC = d.skill === 'forage' ? CROPS.find(c => c.from === o.type) : null; if (seedC && Math.random() < 1 / 12) { this.giveOrBank(p, seedC.seed); this.msg(p, `You find a ${ITEMS[seedC.seed].name.toLowerCase()}.`); }
         const sp = d.skill === 'mining' ? 'pet_golem' : d.skill === 'forage' ? 'pet_sprout' : d.skill === 'salvage' ? 'pet_scrapper' : null; if (sp) this.rollPet(p, sp, 4000);
         if (Math.random() < d.dep!) {
           this.depleted.set(o.id, this.tk + d.resp!);
@@ -1245,11 +1412,16 @@ export class Game {
       if (e.dmg.has(p.id)) this.msg(p, `${the(E.name)} is destroyed.`, 'y');
       this.questEvent(p, { k: E.boss ? 'boss' : 'kill', enemy: e.kind });
       if (E.boss && (e.dmg.has(p.id) || this.arena)) { p.save.kc[e.kind] = (p.save.kc[e.kind] || 0) + 1; p.dirty = true; const pet = `pet_${e.kind}`; if (PETS[pet]) this.rollPet(p, pet, 40); }
+      if (e.dmg.has(p.id) || this.arena) this.bountyKill(p, e.kind);
       if (e.kind === 'goldbot' && p.id === e.owner) { p.save.stats.drones = (p.save.stats.drones || 0) + 1; this.rollPet(p, 'pet_goldbot', 12); }
       this.jobEvent(p, E.boss ? 'boss' : 'kill', e.kind);
       if (p.auto && p.id === top) p.autoLoot = drops.slice();
     }
-    if (E.boss) {
+    if (E.world) {
+      this.worldBossLoot(e, crew);
+      this.hub.broadcastAll({ t: 'msg', text: `★ ${E.name} has fallen on ${WORLDS[this.home].name}! ${crew.size} pilot${crew.size === 1 ? '' : 's'} shared the loot.`, c: 'y' });
+      this.teles = [];
+    } else if (E.boss) {
       this.hub.broadcastAll({ t: 'msg', text: `${[...crew].map(p => p.name).join(', ')} destroyed ${E.name}! The loot goes to ${this.players.get(top)?.name ?? killer.name}.`, c: 'y' });
       this.teles = [];
       if (this.arena) { this.arena.won = this.tk; this.broadcast({ t: 'msg', text: 'The arena falls quiet. Pick up the loot, then take the way out at the south edge.', c: 'g' }); }
@@ -1539,7 +1711,44 @@ export class Universe implements Hub {
     for (const g of [...this.allGames()]) g.tick();
     for (const a of [...this.arenas]) if (!a.players.size) this.arenas.delete(a);
     if (this.games.kessra.tk % 2 === 0) this.sendGroups();
+    this.worldBossTick();
   }
+  // ---------- world bosses: one lands every two to three hours, taking turns between the worlds ----------
+  wboss: { world: WorldId; id: number } | null = null;
+  private wbossEnemy() { if (!this.wboss) return null; return this.games[this.wboss.world].enemies.find(e => e.id === this.wboss!.id && !e.dead) ?? null; }
+  wbossView() {
+    const e = this.wbossEnemy(); if (!e || !this.wboss) return null;
+    const g = this.games[this.wboss.world];
+    return { world: this.wboss.world, kind: e.kind, x: e.x, y: e.y, hp: e.hp, max: ENEMY[e.kind].hp, until: Date.now() + (e.until! - g.tk) * TICK_MS };
+  }
+  private worldBossTick() {
+    const now = Date.now();
+    if (this.wboss) {
+      if (this.wbossEnemy()) { if (this.tk % 5 === 0) this.broadcastAll({ t: 'wboss', b: this.wbossView() }); return; }
+      this.wboss = null; meta.nextBoss = now + (120 + Math.random() * 60) * 60000; touchMeta();
+      this.broadcastAll({ t: 'wboss', b: null }); return;
+    }
+    if (!meta.nextBoss) { meta.nextBoss = now + 20 * 60000; touchMeta(); }
+    if (now < meta.nextBoss || process.env.NO_WORLD_BOSS) return;
+    this.spawnWorldBoss();
+  }
+  /** Land a world boss now (the scheduler calls this; tests can too). */
+  spawnWorldBoss(world?: WorldId) {
+    const w = world ?? WORLD_ORDER[meta.bossTurn++ % WORLD_ORDER.length]; touchMeta();
+    const kind = WORLD_BOSS[w as keyof typeof WORLD_BOSS].kind, e = this.games[w].spawnWorldBoss(kind, 40);
+    if (!e) { meta.nextBoss = Date.now() + 10 * 60000; return null; }
+    this.wboss = { world: w, id: e.id };
+    this.broadcastAll({ t: 'msg', text: `★ WORLD BOSS: ${ENEMY[kind].name} has crash-landed on ${WORLDS[w].name}! Everyone who helps bring it down gets their own loot. It leaves in 40 minutes. (Open the map with M to find it.)`, c: 'r' });
+    this.broadcastAll({ t: 'wboss', b: this.wbossView() });
+    return e;
+  }
+  /** Enemy kinds a pilot can be sent after: those living on worlds they can reach. */
+  bountyKinds(p: Player) {
+    const out = new Set<EnemyKind>();
+    for (const w of WORLD_ORDER) if (w === 'kessra' || p.save.gates.includes(w)) for (const s of this.games[w].world.spawns) out.add(s.kind);
+    return [...out];
+  }
+  sendMarket() { for (const p of this.all()) if (p.ui === 'market') p.game.marketView(p); }
   persistAll() { for (const g of this.allGames()) g.persistAll(); }
   get tk() { return this.games.kessra.tk; }
 }

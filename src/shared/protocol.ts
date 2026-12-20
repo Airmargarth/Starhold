@@ -20,6 +20,9 @@ export type C2S =
   | { t: 'loadout'; op: 'save' | 'wear' | 'clear'; k: number }
   | { t: 'hiscores' }
   | { t: 'pet' }
+  | { t: 'market'; op: 'view' } | { t: 'market'; op: 'list'; slot: number; qty: number; price: number } | { t: 'market'; op: 'buy'; id: number; qty: number } | { t: 'market'; op: 'cancel'; id: number }
+  | { t: 'bounty'; op: 'new' | 'buy'; id?: string }
+  | { t: 'hydro'; op: 'plant' | 'harvest'; plot: number; slot?: number }
   | { t: 'depositAll' }
   | { t: 'sellCargo' }
   | { t: 'buy'; item: ItemId }
@@ -60,6 +63,7 @@ export interface Splat { on: 'p' | 'e'; id: number; d: number; dodge?: boolean }
 /** A telegraphed boss attack: these tiles will be hit at tick `at`. */
 export interface TeleView { id: number; tiles: number[]; from: number; at: number }
 export interface TradeOffer { items: ItemId[]; qs?: number[]; credits: number }
+export interface MarketListing { id: number; seller: string; item: ItemId; qty: number; price: number; at: number }
 export interface HiscoreRow { name: string; total: number; cb: number; xp: number; lv: Record<string, number> }
 export interface TradeView { with: string; stage: 1 | 2; mine: TradeOffer; theirs: TradeOffer; mySlots: number[]; meOk: boolean; themOk: boolean; theirFree: number }
 /** Your own random event: only you can see it. */
@@ -95,6 +99,8 @@ export type S2C =
   | { t: 'forged'; text: string }
   | { t: 'xp'; skill: SkillId; amt: number }
   | { t: 'hiscores'; rows: HiscoreRow[] }
+  | { t: 'market'; listings: MarketListing[]; tax: number; now: number }
+  | { t: 'wboss'; b: { world: string; kind: EnemyKind; x: number; y: number; hp: number; max: number; until: number } | null }
   | { t: 'lvl'; skill: SkillId; level: number; note: string }
   | { t: 'online'; names: string[] }
   | { t: 'kicked'; reason: string }

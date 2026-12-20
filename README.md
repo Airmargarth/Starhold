@@ -43,6 +43,13 @@ Every successful gather has a small chance of a rare find: about 1 in 800, a lit
 
 Amulets go in the new Amulet slot and add accuracy, power and armour. Sell all leaves rare finds in your cargo.
 
+## Shared world
+
+- **World bosses.** Every two to three hours a world boss crash-lands on one of the worlds, taking turns: the Starborn Behemoth (Kessra), the Void Leviathan (Vesper) and the Starwyrm (Zenith). Everyone online is told, a banner shows its health and time left, and the map (M) marks it. It leaves after 40 minutes. Everyone who did at least 0.5% of its health gets their own credits, a gem, a stack of noted metal, and a small chance at a unique (Behemoth plate, Leviathan fang, Starwyrm cannon). The timer is saved, so deploys don't reset it.
+- **Market board** in every outpost. List items from your cargo (notes included) at your own price; other pilots buy them even while you are offline, and you get paid at once (or a message at your next login). A 2% fee goes to the station. Up to 10 listings each.
+- **Bounty** skill. Bounty Master Kol (in every outpost) hands out kill assignments matched to your levels; kills on your bounty train Bounty, and each finished bounty pays points and credits (5× points every 10th in a row). From Bounty 60 Kol also asks for bosses you have beaten. Spend points on skips, reactor cells, gem caches, seeds and two strong amulets.
+- **Hydroponics** skill. Plant seeds at any hydroponics bay: 4 planters, a 5th at level 30 and a 6th at 60, shared between bays. Crops grow in real time, offline too (15 minutes for glowcaps up to 8 hours for moonpetals). Seeds drop while foraging (1 in 12), and Botanist Fen and Kol sell some.
+
 ## Pilot tools
 
 - **Locker notes.** Toggle *Withdraw: notes* at a storage locker to take items out as notes: one cargo slot holds any amount, so you can sell, trade or drop big stacks at once. Deposit a note to turn it back into items.
@@ -123,6 +130,7 @@ npx tsx scripts/social-test.ts # with the server running: two bots test friends,
 npx tsx scripts/craft-test.ts  # with the server running: refining, fabricating, equipping, old-save migration
 npx tsx scripts/boss-sim.ts    # offline: crews fight every boss arena, dodging red tiles, with and without Agility
 npx tsx scripts/story-sim.ts   # offline: tutorial, Veyl, Agility, shrines, arena, dialling, groups, friends, gear
+npx tsx scripts/world-sim.ts   # offline: market board, bounties, hydroponics, world bosses
 npx tsx scripts/qol-sim.ts     # offline: notes, loadouts, pets, collection log, achievements, hiscores, backups
 npx tsx scripts/forge-sim.ts   # offline: new guns, upgrades, sockets, gems, merging, luck, random events
 npx tsx scripts/ranged-sim.ts  # offline: Strength, guns, line of sight, save migration

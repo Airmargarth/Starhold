@@ -1,7 +1,7 @@
 // Starhold browser client: logs in, sends what the player clicks, and draws what the server says is happening.
 import './style.css';
 import {
-  ACCENT, BODIES, CRAFT, GEMS, PETS, isNote, GEM_TIERS, MAX_SOCKETS, MAX_UPGRADE, gemOf, mergeCost, parseItem, socketCost, upgradeCost, isOffWeapon, ENEMY, EQUIP_SLOTS, HEADS, INV_SIZE, ITEMS, SKIN, SUIT, isRanged, reqText, type Style, OBJ, SHOPS, SKILLS, SKILL_NAME, SLOT_NAME, STATION_SKILL, burnChance, combatLevel, combatStats, levelOf, maxLevel, moveSpeed, xpFor,
+  ACCENT, BODIES, CRAFT, GEMS, PETS, isNote, unnote, BOUNTY_SHOP, CROPS, plotCount, GEM_TIERS, MAX_SOCKETS, MAX_UPGRADE, gemOf, mergeCost, parseItem, socketCost, upgradeCost, isOffWeapon, ENEMY, EQUIP_SLOTS, HEADS, INV_SIZE, ITEMS, SKIN, SUIT, isRanged, reqText, type Style, OBJ, SHOPS, SKILLS, SKILL_NAME, SLOT_NAME, STATION_SKILL, burnChance, combatLevel, combatStats, levelOf, maxLevel, moveSpeed, xpFor,
   type EquipSlot, type ItemId, type Job, type Look, type ObjType, type PlayerSave, type SkillId, type Station, type UiKind,
 } from '../shared/data.ts';
 import { COURSES, SHRINE_LVL, TICK_MS, W, WORLDS, WORLD_ORDER, World, isArena, los, type MapId, type WorldId } from '../shared/world.ts';
@@ -11,7 +11,7 @@ import { glyphImg } from './glyph.ts';
 import type { C2S, GroundView, GroupMember, ItemOp, S2C, TradeView } from '../shared/protocol.ts';
 import { ICON } from './icons.ts';
 import { ACHIEVEMENTS, BANK_TABS, COLLECTION, bankTab, collected, totalLevel, type BankTab } from '../shared/extras.ts';
-import type { HiscoreRow } from '../shared/protocol.ts';
+import type { HiscoreRow, MarketListing } from '../shared/protocol.ts';
 import { fx, updateParticles, nightness, timeLabel } from './fx.ts';
 import { audioSettings, initAudio, setMood, setMusic, setSfx, sfx } from './audio.ts';
 import { CRATER, DECOR, FUNGAL, H, PAD_NAMES, PAD_WORLD, type PadId } from '../shared/world.ts';
@@ -62,6 +62,8 @@ let party: GroupMember[] | null = null, groupInvite: string | null = null;
 let autoOn = false, lastTk = 0, tickAt = 0;
 let local: { kind: 'unlocks'; skill: SkillId } | { kind: 'inspect'; data: Extract<S2C, { t: 'inspect' }> } | { kind: 'log'; tab: 'col' | 'ach' } | { kind: 'hiscores'; rows: HiscoreRow[] | null; skill: string } | null = null;
 let bankQ = '', bankT: BankTab = 'all', bankNoted = false;
+let market: MarketListing[] = [], marketTax = .02, marketQ = '', marketTab: 'buy' | 'mine' = 'buy';
+let wboss: Extract<S2C, { t: 'wboss' }>['b'] = null;
 let dialSel: number[] = [];
 // Client-side prediction: your own pilot starts walking the moment you click, along the same path the
 // server will compute, and is pulled back into line with the server's positions as each tick arrives.
@@ -143,7 +145,7 @@ function onMessage(m: S2C) {
       d.append(b); addLog(d); break;
     }
     case 'trade': trade = m.view; ui = 'trade'; drawWin(); renderInv(); break;
-    case 'ui': if (m.kind && m.kind !== ui) sfx.open(); ui = m.kind; uiQuest = m.q ?? null; uiNpc = (m.npc as ObjType) ?? null; if (ui !== 'trade') trade = null; if (ui === 'gate') dialSel = []; if (ui) local = null; drawWin(); renderInv(); break;
+    case 'ui': if (m.kind && m.kind !== ui) sfx.open(); ui = m.kind; uiQuest = m.q ?? null; uiNpc = (m.npc as ObjType) ?? null; if (ui !== 'trade') trade = null; if (ui === 'gate') dialSel = []; if (ui === 'market' && m.kind === 'market') send({ t: 'market', op: 'view' }); if (ui) local = null; drawWin(); renderInv(); break;
     case 'xp': { const n = document.createElement('div'); n.className = 'xp'; n.textContent = `+${m.amt} ${SKILL_NAME[m.skill]}`; $('drops').append(n); setTimeout(() => n.remove(), 1700); break; }
     case 'lvl': { sfx.level(); const mm = me(); if (mm) fx.ring(mm.px, mm.py, '#ffd25a'); const e = $('lvl'); e.classList.remove('rare'); e.textContent = `${SKILL_NAME[m.skill]} level ${m.level}`; const s = document.createElement('small'); s.textContent = m.note; e.append(s); e.classList.add('on'); clearTimeout(lvlTimer); lvlTimer = window.setTimeout(() => e.classList.remove('on'), 2600); break; }
     case 'rare': {
@@ -172,6 +174,8 @@ function onMessage(m: S2C) {
     }
     case 'friendReq': msg(`${m.from} wants to be friends. Open the Friends tab to accept.`, 'y'); sfx.open(); break;
     case 'inspect': local = { kind: 'inspect', data: m }; if (!ui) drawWin(); break;
+    case 'market': market = m.listings; marketTax = m.tax; if (ui === 'market') drawWin(); break;
+    case 'wboss': { const was = wboss; wboss = m.b; renderBoss(); if (m.b && !was) sfx.rare(); break; }
     case 'hiscores': if (local?.kind === 'hiscores') { local.rows = m.rows; if (!ui) drawWin(); } break;
     case 'meteor': meteorFall = { x: m.x, y: m.y, t0: performance.now() }; sfx.rare(); setTimeout(() => { fx.burst(m.x, m.y, '#ff9a5a', 40); fx.ring(m.x, m.y, '#ffd25a'); fx.dust(m.x, m.y); sfx.death(); flash = performance.now() - 250; meteorFall = null; }, 900); break;
     case 'minigame': startMinigame(m.dur); break;
@@ -472,13 +476,14 @@ function drawMap() {
     else if (o.type === 'stargate' || o.type === 'supergate') { txt = d.name; col = '#8ad8ff'; }
     else if (o.type === 'lair') { txt = o.boss ? ENEMY[o.boss].name.replace(/^The /, '') : 'Lair'; col = '#ff6b8a'; }
     else if (o.type === 'pad') { txt = 'Transit pad'; col = '#5fd4c4'; }
-    else if (o.type === 'locker' || o.type === 'fab' || o.type === 'refinery' || o.type === 'loom' || o.type === 'mesh' || o.type === 'galley' || o.type === 'med' || o.type === 'board') { const k = `${o.type}${Math.round(o.x / 12)},${Math.round(o.y / 12)}`; if (seen.has(k)) continue; seen.add(k); txt = d.name; col = '#e8dcb0'; }
+    else if (o.type === 'locker' || o.type === 'fab' || o.type === 'refinery' || o.type === 'loom' || o.type === 'mesh' || o.type === 'galley' || o.type === 'med' || o.type === 'board' || o.type === 'market' || o.type === 'hydro') { const k = `${o.type}${Math.round(o.x / 12)},${Math.round(o.y / 12)}`; if (seen.has(k)) continue; seen.add(k); txt = d.name; col = '#e8dcb0'; }
     else if (o.type === 'shrine' && o.glyph !== undefined) { txt = save.glyphs.includes(o.glyph) ? '' : `Shrine (Agility ${SHRINE_LVL[o.glyph]})`; col = '#8ad8ff'; if (!txt) continue; }
     // debris pods are left off the map on purpose: finding them is the fun
     else continue;
     label(o.x, o.y, txt, col, 3);
   }
   const goal = questGoal(); if (goal) label(goal.x, goal.y, 'Quest', '#ffd25a', 6);
+  if (wboss && wboss.world === world.id) label(wboss.x, wboss.y, `WORLD BOSS: ${ENEMY[wboss.kind].name.replace(/^The /, '')}`, '#ff4a4a', 8);
   for (const p of players.values()) if (!p.me) label(Math.round(p.px), Math.round(p.py), p.name, p.mate ? '#7dffb0' : '#ffffff', 3);
   const mm = me(); if (mm) label(Math.round(mm.px), Math.round(mm.py), 'You', '#ffffff', 6);
   el.querySelector('h2')!.textContent = `${WORLDS[world.id as WorldId]?.name ?? 'Arena'} · world map`;
@@ -518,6 +523,8 @@ function invOptions(i: number): Opt[] {
   const op = (v: string, n: string, op: ItemOp): Opt => ({ v, n, f: () => send({ t: 'item', slot: i, op }) });
   if (ui === 'trade') { if (!trade?.mySlots.includes(i)) o.push(op('Offer', it.name, 'offer')); o.push({ v: 'Examine', n: it.name, f: () => msg(it.examine) }); return o; }
   if (ui === 'bank') o.push(op('Deposit', it.name, 'deposit'));
+  if (ui === 'market' && !ITEMS[id].pet) o.push({ v: 'List for sale', n: it.name, f: () => listForSale(i) });
+  if (ui === 'hydro' && CROPS.some(c => c.seed === unnote(id))) o.push({ v: 'Plant', n: it.name, f: () => { const k = save!.plots.findIndex((pl, j) => !pl && j < plotCount(lvl('hydro'))); if (k < 0) msg('All your planters are in use.'); else send({ t: 'hydro', op: 'plant', plot: k, slot: i }); } });
   const n = count(id);
   if (ui === 'shop') { o.push(op(isNote(id) ? 'Sell 1' : 'Sell', `${it.name} (${it.value} cr)`, 'sell')); if (n > 1) o.push(op('Sell all', `${n} × ${it.name} (${(it.value * n).toLocaleString()} cr)`, 'sellAll')); }
   if (ITEMS[id].pet) o.push(op('Summon', it.name, 'summon'));
@@ -565,6 +572,8 @@ function unlocksFor(s: SkillId): { lvl: number; text: string; icon?: string }[] 
     out.push({ lvl: 1, text: 'Every level: walk a little faster (5× at 99) and dodge a little more often' });
   }
   if (s === 'hull') out.push({ lvl: 1, text: 'Every level: one more point of health' });
+  if (s === 'hydro') { for (const c of CROPS) out.push({ lvl: c.lvl, text: `Grow ${c.name.toLowerCase()} (${c.mins >= 60 ? `${c.mins / 60} h` : `${c.mins} min`})`, icon: ICON[c.seed].u }); out.push({ lvl: 30, text: 'A fifth planter' }, { lvl: 60, text: 'A sixth planter' }); }
+  if (s === 'bounty') { out.push({ lvl: 1, text: 'Bounties from Kol, matched to your combat level' }, { lvl: 60, text: 'Boss bounties (bosses you have beaten before)' }); out.push({ lvl: 1, text: 'Every 10 levels: more points per bounty' }); }
   if (s === 'attack' || s === 'ranged') out.push({ lvl: 1, text: 'Every level: hit more often' });
   if (s === 'strength') out.push({ lvl: 1, text: 'Every level: hit harder in melee' });
   return out.sort((a, b) => a.lvl - b.lvl);
@@ -758,6 +767,52 @@ function startMinigame(dur: number) {
   };
   requestAnimationFrame(frame);
 }
+function listForSale(i: number) {
+  const id = save!.inv[i]; if (!id) return; const have = count(id), base = unnote(id);
+  const q = have > 1 ? Math.floor(Number(prompt(`How many ${name(base).toLowerCase()} to sell? (You have ${have.toLocaleString()}.)`, String(have)))) : 1;
+  if (!(q > 0)) return;
+  const pr = Math.floor(Number(prompt(`Price for each ${name(base).toLowerCase()}, in credits? (Shops pay ${ITEMS[base].value.toLocaleString()}.)`, String(Math.max(1, Math.round(ITEMS[base].value * 1.2))))));
+  if (!(pr > 0)) return;
+  send({ t: 'market', op: 'list', slot: i, qty: Math.min(q, have), price: pr });
+}
+const ago = (ms: number) => { const m = Math.floor((Date.now() - ms) / 60000); return m < 60 ? `${m}m ago` : m < 1440 ? `${Math.floor(m / 60)}h ago` : `${Math.floor(m / 1440)}d ago`; };
+const left = (ms: number) => { const s = Math.max(0, Math.ceil(ms / 1000)); return s >= 3600 ? `${Math.floor(s / 3600)}h ${Math.floor(s % 3600 / 60)}m` : s >= 60 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${s}s`; };
+function marketHtml() {
+  const mine = market.filter(l => l.seller === myName), q = marketQ.toLowerCase();
+  const rows = (marketTab === 'mine' ? mine : market.filter(l => l.seller !== myName && (!q || name(l.item).toLowerCase().includes(q) || l.seller.toLowerCase().includes(q)))).slice(0, 150);
+  return `<h2>Market board</h2><p>Buy from other pilots, or click an item in your cargo to list it. You get paid even while you're offline (a ${marketTax * 100}% fee goes to the station). Bigger amounts arrive as notes.</p>
+  <div class="tabs2"><button data-mt="buy" class="${marketTab === 'buy' ? 'on' : ''}">Browse (${market.length - mine.length})</button><button data-mt="mine" class="${marketTab === 'mine' ? 'on' : ''}">My listings (${mine.length}/10)</button></div>
+  ${marketTab === 'buy' ? `<div class="banktop"><input id="mq" type="search" placeholder="Search items or sellers" value="${esc(marketQ)}" aria-label="Search the market"></div>` : ''}
+  ${rows.map(l => `<div class="row"><img src="${ICON[l.item].u}" alt=""><div class="t">${esc(name(l.item))} × ${l.qty.toLocaleString()}<small><b class="have">${l.price.toLocaleString()} cr</b> each · ${esc(l.seller)} · ${ago(l.at)}${ITEMS[l.item].value ? ` · shops pay ${ITEMS[l.item].value.toLocaleString()}` : ''}</small></div>${marketTab === 'mine' ? `<button class="btn alt" data-mc="${l.id}">Cancel</button>` : `<button class="btn ${save!.credits >= l.price ? '' : 'off'}" data-mb="${l.id}" data-n="1">Buy 1</button>${l.qty > 1 ? `<button class="btn alt" data-mb="${l.id}" data-n="x">Buy X</button>` : ''}`}</div>`).join('') || `<p class="cap">${marketTab === 'mine' ? 'You have nothing listed. Click an item in your cargo to sell it.' : 'Nothing for sale right now.'}</p>`}`;
+}
+function bountyHtml() {
+  const b = save!.bounty, L = lvl('bounty');
+  return `<h2>Bounty Master Kol</h2><p class="say">"${b ? `Still ${b.left} to go. Don't come back empty-handed.` : 'Looking for work? I have targets that need hunting.'}"</p>
+  <div class="row"><div class="t">${b ? `Hunt ${b.total} × ${esc(ENEMY[b.kind].name.replace(/^The /, ''))}` : 'No bounty'}<small>${b ? `${b.total - b.left}/${b.total} done${ENEMY[b.kind].boss ? ' (a boss bounty)' : ''}` : 'Ask Kol for one. Bounties suit your combat and Bounty levels.'}</small></div>${b ? '' : '<button class="btn" id="bnew">New bounty</button>'}</div>
+  ${b ? `<div class="jb"><i style="width:${(b.total - b.left) / b.total * 100}%"></i></div>` : ''}
+  <p>Bounty level <b>${L}</b> · <b>${save!.bpts}</b> points · streak <b>${save!.bstreak}</b>. Every kill on your bounty trains Bounty; every bounty pays points and credits, and every 10th in a row pays 5× the points.</p>
+  <h3>Spend points</h3>${BOUNTY_SHOP.map(it => `<div class="row">${it.item ? `<img src="${ICON[it.item].u}" alt="">` : ''}<div class="t">${esc(it.name)}<small>${esc(it.desc)}</small></div><button class="btn ${save!.bpts >= it.cost ? '' : 'off'}" data-bb="${it.id}">${it.cost} pts</button></div>`).join('')}`;
+}
+function hydroHtml() {
+  const L = lvl('hydro'), n = plotCount(L), now = Date.now();
+  const seeds = save!.inv.map((id, i) => [id, i] as const).filter(([id]) => id && CROPS.some(c => c.seed === unnote(id)));
+  return `<h2>Hydroponics bay</h2><p>Hydroponics level <b>${L}</b>. Your planters are the same at every bay, and crops keep growing while you're offline. Click a seed in your cargo to plant it. Seeds come from foraging, Botanist Fen and Kol.</p>
+  <div class="plots">${Array.from({ length: 6 }, (_, k) => {
+    if (k >= n) return `<div class="plot locked"><b>Planter ${k + 1}</b><small>Unlocks at Hydroponics ${k === 4 ? 30 : 60}</small></div>`;
+    const pl = save!.plots[k]; if (!pl) return `<div class="plot"><b>Planter ${k + 1}</b><small>Empty</small></div>`;
+    const c = CROPS.find(x => x.seed === pl.seed)!, end = pl.at + c.mins * 60000, f = Math.min(1, (now - pl.at) / (c.mins * 60000)), ready = now >= end;
+    return `<div class="plot ${ready ? 'ready' : ''}"><img src="${ICON[c.crop].u}" alt=""><b>${esc(c.name)}</b><div class="jb"><i style="width:${f * 100}%;background:${c.color}"></i></div><small>${ready ? 'Ready!' : left(end - now)}</small>${ready ? `<button class="btn" data-hv="${k}">Harvest</button>` : ''}</div>`;
+  }).join('')}</div>
+  ${seeds.length ? `<h3>Your seeds</h3><div class="bank">${seeds.map(([id, i]) => `<button data-pl="${i}" title="${esc(name(id!))}"><img src="${ICON[id!].u}" alt="${esc(name(id!))}">${isNote(id) ? `<b>${qtyAt(i)}</b>` : ''}</button>`).join('')}</div>` : ''}
+  <h3>Crops</h3><table class="gt"><tr><th>Seed</th><th>Level</th><th>Grows</th><th>Yield</th></tr>${CROPS.map(c => `<tr class="${L >= c.lvl ? '' : 'dim'}"><td>${esc(c.name)}</td><td>${c.lvl}</td><td>${c.mins >= 60 ? `${c.mins / 60}h` : `${c.mins}m`}</td><td>${c.yield[0]}–${c.yield[1]}+</td></tr>`).join('')}</table>`;
+}
+// world boss banner
+function renderBoss() {
+  const el = $('wbanner'); if (!wboss) { el.style.display = 'none'; return; }
+  el.style.display = 'block';
+  el.innerHTML = `<b>World boss:</b> ${esc(ENEMY[wboss.kind].name)} on ${esc(WORLDS[wboss.world as WorldId].name)} · ${Math.round(wboss.hp / wboss.max * 100)}% · leaves in ${left(wboss.until - Date.now())}`;
+}
+setInterval(() => { renderBoss(); if (ui === 'hydro') drawWin(); }, 1000);
 function offerList(o: { items: ItemId[]; qs?: number[]; credits: number }, mine: boolean) {
   const items = o.items.map((id, i) => { const q = o.qs?.[i] ?? 1; return `<button ${mine && trade!.stage === 1 ? `data-un="${i}"` : 'disabled'} title="${esc(name(id))}${q > 1 ? ` × ${q.toLocaleString()}` : ''}"><img src="${ICON[id].u}" alt="${esc(name(id))}">${q > 1 ? `<b>${q.toLocaleString()}</b>` : ''}</button>`; }).join('');
   return `<div class="bank">${items || '<p>Nothing yet.</p>'}</div><p>${o.credits ? `+ ${o.credits.toLocaleString()} credits` : 'No credits'}</p>`;
@@ -795,6 +850,9 @@ function drawWin() {
     const all = (Object.keys(PAD_NAMES) as PadId[]).filter(id => PAD_WORLD[id] === world.id), here = uiQuest as PadId;
     h = `<h2>Transit pad</h2><p>${esc(PAD_NAMES[here] ?? '')}. Each jump costs 15 credits. Use a pad once to link it.</p>${all.filter(id => id !== here).map(id => { const ok = save!.pads.includes(id); return `<div class="row ${ok ? '' : 'locked'}"><div class="t">${esc(PAD_NAMES[id])}<small>${ok ? 'Linked' : 'Not linked yet: visit this pad first'}</small></div><button class="btn ${ok && save!.credits >= 15 ? '' : 'off'}" data-go="${id}" ${ok ? '' : 'disabled'}>Travel</button></div>`; }).join('')}`;
   }
+  if (ui === 'market') h = marketHtml();
+  if (ui === 'bounty') h = bountyHtml();
+  if (ui === 'hydro') h = hydroHtml();
   if (ui && ui in CRAFT) {
     const st = ui as Station;
     const tabs = st === 'fab' ? `<div class="tabs2">${(['make', 'forge', 'gems'] as const).map(t => `<button class="${fabTab === t ? 'on' : ''}" data-ft="${t}">${{ make: 'Make', forge: 'Upgrade & sockets', gems: 'Gems' }[t]}</button>`).join('')}</div>` : '';
@@ -845,6 +903,18 @@ function drawWin() {
   win.querySelector('#dialgo')?.addEventListener('click', () => { if (dialSel.length === 7) { send({ t: 'dial', glyphs: dialSel }); dialSel = []; } });
   win.querySelectorAll<HTMLButtonElement>('[data-go]').forEach(b => b.onclick = () => { send({ t: 'travel', to: b.dataset.go! }); sfx.level(); });
   win.querySelectorAll<HTMLButtonElement>('[data-m]').forEach(b => b.onclick = () => send({ t: 'craft', station: ui as Station, idx: Number(b.dataset.m), n: Number(b.dataset.n) }));
+  win.querySelectorAll<HTMLButtonElement>('[data-mt]').forEach(b => b.onclick = () => { marketTab = b.dataset.mt as 'buy' | 'mine'; drawWin(); });
+  win.querySelector<HTMLInputElement>('#mq')?.addEventListener('input', ev => { marketQ = (ev.target as HTMLInputElement).value; const pos = (ev.target as HTMLInputElement).selectionStart; drawWin(); const q = $<HTMLInputElement>('mq'); q.focus(); q.setSelectionRange(pos, pos); });
+  win.querySelectorAll<HTMLButtonElement>('[data-mc]').forEach(b => b.onclick = () => send({ t: 'market', op: 'cancel', id: Number(b.dataset.mc) }));
+  win.querySelectorAll<HTMLButtonElement>('[data-mb]').forEach(b => b.onclick = () => {
+    const l = market.find(x => x.id === Number(b.dataset.mb)); if (!l) return;
+    let n = 1; if (b.dataset.n === 'x') { n = Math.floor(Number(prompt(`How many ${name(l.item).toLowerCase()}? (${l.qty.toLocaleString()} for sale at ${l.price.toLocaleString()} cr each.)`, String(Math.min(l.qty, Math.floor(save!.credits / l.price)))))); if (!(n > 0)) return; }
+    send({ t: 'market', op: 'buy', id: l.id, qty: n });
+  });
+  win.querySelector('#bnew')?.addEventListener('click', () => send({ t: 'bounty', op: 'new' }));
+  win.querySelectorAll<HTMLButtonElement>('[data-bb]').forEach(b => b.onclick = () => send({ t: 'bounty', op: 'buy', id: b.dataset.bb! }));
+  win.querySelectorAll<HTMLButtonElement>('[data-hv]').forEach(b => b.onclick = () => send({ t: 'hydro', op: 'harvest', plot: Number(b.dataset.hv) }));
+  win.querySelectorAll<HTMLButtonElement>('[data-pl]').forEach(b => b.onclick = () => invOptions(Number(b.dataset.pl))[0]?.f());
   win.querySelectorAll<HTMLButtonElement>('[data-ft]').forEach(b => b.onclick = () => { fabTab = b.dataset.ft as typeof fabTab; drawWin(); });
   win.querySelectorAll<HTMLButtonElement>('[data-fs]').forEach(b => b.onclick = () => { forgeSel = Number(b.dataset.fs); drawWin(); });
   win.querySelectorAll<HTMLButtonElement>('[data-fo]').forEach(b => b.onclick = () => { const [op, a, c] = b.dataset.fo!.split(':'); send({ t: 'forge', op: op as 'upgrade', slot: Number(a), ...(op === 'insert' ? { gem: Number(c) } : op === 'remove' ? { idx: Number(c) } : {}) }); });

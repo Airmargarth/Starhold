@@ -11,7 +11,9 @@ export const COLLECTION: { title: string; items: ItemId[] }[] = [
   { title: 'Boss drops', items: bossDrops },
   { title: 'Gems', items: baseIds.filter(id => gemOf(id)) },
   { title: 'Pets', items: Object.keys(PETS) },
+  { title: 'World bosses', items: ['behemoth_plate', 'leviathan_fang', 'starwyrm_cannon'] },
   { title: 'Events', items: ['space_carrot', 'meteorite'] },
+  { title: 'Hydroponics', items: ['seed_moonpetal'] },
 ];
 export const COLLECTABLE = new Set(COLLECTION.flatMap(c => c.items));
 export const collected = (s: PlayerSave) => [...COLLECTABLE].filter(id => (s.clog[id] ?? 0) > 0).length;
@@ -50,6 +52,13 @@ export const ACHIEVEMENTS: Achievement[] = [
   A('log30', 'Curator', 'Fill 30 collection log slots.', 25000, s => [Math.min(30, collected(s)), 30]),
   A('pet', 'Best friend', 'Get a pet.', 10000, s => [Object.keys(PETS).some(p => (s.clog[p] ?? 0) > 0) ? 1 : 0, 1]),
   A('rich', 'Tycoon', 'Hold 1,000,000 credits at once.', 0, s => [Math.min(1e6, s.credits), 1e6]),
+  A('wboss', 'Giant slayer', 'Help defeat a world boss.', 10000, s => [(s.kc.behemoth ?? 0) + (s.kc.leviathan ?? 0) + (s.kc.starwyrm ?? 0) > 0 ? 1 : 0, 1]),
+  A('wboss3', 'Titan hunter', 'Help defeat all three world bosses.', 60000, s => [['behemoth', 'leviathan', 'starwyrm'].filter(b => (s.kc[b] ?? 0) > 0).length, 3]),
+  A('bounty1', 'Bounty hunter', 'Complete a bounty for Kol.', 1000, s => [Math.min(1, s.stats.bounties ?? 0), 1]),
+  A('bounty50', 'Most wanted', 'Complete 50 bounties.', 30000, s => [Math.min(50, s.stats.bounties ?? 0), 50]),
+  A('harvest100', 'Green thumb', 'Harvest 100 crops.', 3000, s => [Math.min(100, s.stats.harvests ?? 0), 100]),
+  A('harvest1000', 'Space farmer', 'Harvest 1,000 crops.', 25000, s => [Math.min(1000, s.stats.harvests ?? 0), 1000]),
+  A('market', 'Merchant', 'Sell something on the market board.', 500, s => [Math.min(1, s.stats.sold ?? 0), 1]),
   A('debris', 'Scavenger', 'Find all five space debris pods.', 5000, s => [s.debris.length, 5]),
 ];
 
