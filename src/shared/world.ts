@@ -183,30 +183,33 @@ export class World {
   private kessra() {
     const m = this.map;
     this.base(.32, .68, VOID, GROUND, CRATER);
-    for (let y = 21; y <= 39; y++) for (let x = 3; x <= 25; x++) this.setT(x, y, GROUND);
-    this.corridor([[23, 30], [32, 28], [50, 20], [68, 10]]);
+    for (let y = 17; y <= 43; y++) for (let x = 2; x <= 34; x++) this.setT(x, y, GROUND);
+    this.corridor([[30, 30], [40, 28], [50, 20], [68, 10]]);
     this.corridor([[14, 38], [30, 48], [60, 46], [50, 20]]);
     this.corridor([[14, 22], [24, 12], [50, 20]]);
-    this.carve(32, 28, 5); this.carve(50, 20, 5); this.carve(68, 10, 5); this.carve(30, 48, 6); this.carve(60, 46, 6, CRATER); this.carve(24, 12, 4);
-    // Haven Outpost
-    for (let y = 24; y <= 36; y++) for (let x = 6; x <= 22; x++) m[y * W + x] = (x === 6 || x === 22 || y === 24 || y === 36) ? WALL : DECK;
-    for (const [x, y] of [[22, 29], [22, 30], [22, 31], [13, 36], [14, 36], [14, 24]]) m[y * W + x] = DECK;
-    for (const [t, x, y] of [['locker', 8, 26], ['locker', 8, 28], ['fab', 8, 31], ['med', 8, 34], ['galley', 11, 34], ['marrow', 13, 33], ['refinery', 11, 26], ['loom', 16, 26], ['mesh', 14, 26], ['trader', 19, 26], ['vexa', 17, 29], ['market', 11, 29], ['kol', 14, 31], ['hydro', 10, 32], ['vale', 19, 34]] as [ObjType, number, number][]) this.addObj(t, x, y);
-    this.cluster('ferrite', 32, 28, 9, 5); this.cluster('cobalt', 50, 20, 7, 5); this.cluster('xenite', 68, 10, 5, 4);
+    this.carve(40, 28, 5); this.carve(50, 20, 5); this.carve(68, 10, 5); this.carve(30, 48, 6); this.carve(60, 46, 6, CRATER); this.carve(24, 12, 4);
+    // Haven Outpost: workshops down the west wall, the locker and the traders along the north,
+    // the plaza (with the transit pad) in the middle, and the med bay and Bounty office in the east
+    for (let y = 20; y <= 40; y++) for (let x = 4; x <= 30; x++) m[y * W + x] = (x === 4 || x === 30 || y === 20 || y === 40) ? WALL : DECK;
+    for (const [x, y] of [[30, 29], [30, 30], [30, 31], [13, 40], [14, 40], [15, 40], [14, 20], [15, 20]]) m[y * W + x] = DECK;
+    for (const [t, x, y] of [['refinery', 6, 23], ['fab', 6, 26], ['mesh', 6, 29], ['loom', 6, 32], ['galley', 6, 35], ['hydro', 6, 38], ['marrow', 9, 36],
+      ['locker', 11, 22], ['locker', 13, 22], ['market', 18, 22], ['trader', 22, 22], ['vexa', 26, 22],
+      ['kol', 27, 27], ['med', 27, 35], ['vale', 22, 36]] as [ObjType, number, number][]) this.addObj(t, x, y);
+    this.cluster('ferrite', 40, 28, 9, 5); this.cluster('cobalt', 50, 20, 7, 5); this.cluster('xenite', 68, 10, 5, 4);
     this.cluster('wreck', 30, 48, 7, 6); this.cluster('hulk', 60, 46, 4, 5); this.cluster('ferrite', 24, 12, 3, 3);
     this.spawn('drone', 30, 48, 7, 6); this.spawn('crawler', 60, 46, 6, 6); this.spawn('sentinel', 68, 10, 3, 5);
     // the glowcap meadow, the Fungal Caverns (north-west) and the Hollow Queen's lair (south-west)
-    this.carve(15, 19, 3); this.corridor([[14, 22], [8, 12]]); this.carve(8, 12, 6, FUNGAL);
+    this.carve(15, 15, 3); this.corridor([[14, 19], [8, 12]]); this.carve(8, 12, 6, FUNGAL);
     this.corridor([[14, 38], [11, 51]]); this.carve(11, 51, 5, CRATER);
-    this.cluster('glowcap', 16, 19, 4, 3); this.cluster('glowcap', 9, 13, 3, 5); this.cluster('sporepod', 6, 10, 5, 4);
+    this.cluster('glowcap', 17, 15, 4, 3); this.cluster('glowcap', 9, 13, 3, 5); this.cluster('sporepod', 6, 10, 5, 4);
     this.spawn('stalker', 8, 12, 5, 5);
     // silkweed, and Titan Ridge east of the crawler craters
-    this.cluster('silkweed', 18, 18, 4, 3); this.cluster('silkweed', 11, 15, 3, 3);
+    this.cluster('silkweed', 22, 15, 4, 3); this.cluster('silkweed', 11, 15, 3, 3);
     this.carve(73, 32, 4); this.corridor([[66, 40], [73, 32]]);
     this.cluster('titanium', 73, 32, 5, 4); this.spawn('golem', 73, 33, 4, 4);
-    this.addPad('outpost', 16, 32);
+    this.addPad('outpost', 18, 34);
     // the Stargate stands on a plateau just south-east of the outpost
-    this.corridor([[22, 31], [30, 37]]); this.carve(33, 39, 3.5, CRATER); this.addGate('stargate', 33, 39);
+    this.corridor([[31, 31], [34, 37]]); this.carve(35, 40, 3.5, CRATER); this.addGate('stargate', 35, 40);
     // ---- Scrapyard Bazaar, far to the south ----
     this.corridor([[30, 50], [36, 66], [44, 82]]); this.corridor([[14, 40], [20, 62], [36, 84]]);
     for (let y = 81; y <= 95; y++) for (let x = 35; x <= 53; x++) this.setT(x, y, GROUND);
@@ -254,8 +257,8 @@ export class World {
     this.cluster('ferrite', 45, 47, 2, 3); this.cluster('silkweed', 66, 92, 2, 3); this.cluster('aurium', 36, 70, 2, 3); this.cluster('glowcap', 88, 52, 2, 3);
     this.cluster('emberroot', 112, 33, 2, 3); this.cluster('frostberry', 96, 90, 2, 3); this.cluster('wreck', 52, 30, 2, 3);
     // ---- the Veyl, Agility and the glyphs ----
-    this.addObj('pip', 14, 28); this.addObj('board', 19, 30);
-    this.placeNear('derelict', 27, 34).tier = 'normal';
+    this.addObj('pip', 14, 28); this.addObj('board', 21, 28);
+    this.placeNear('derelict', 36, 24).tier = 'normal';
     // Lantern Hollow: the Veyl camp, and the Lantern Run course beside it
     this.clear(38, 60, 5, 'Lantern Hollow'); this.carve(38, 60, 5, MOSS); this.addObj('ilun', 37, 59);
     this.course('k_run', 48, 60, ['ag_log', 'ag_gap', 'ag_wall', 'ag_rope', 'ag_pipe'], GROUND);
@@ -275,13 +278,15 @@ export class World {
   private vesper() {
     this.base(.3, .7, WATER, MOSS, FUNGAL, 500);
     // Verdant Landing: a walled hub with the stargate just north of it
-    for (let y = 40; y <= 70; y++) for (let x = 4; x <= 34; x++) this.setT(x, y, MOSS);
-    this.building(8, 46, 30, 64, [[30, 54], [30, 55], [30, 56], [19, 64], [20, 64], [19, 46], [20, 46]]);
-    for (const [t, x, y] of [['locker', 10, 48], ['locker', 10, 50], ['fab', 10, 54], ['refinery', 10, 58], ['loom', 10, 62], ['mesh', 10, 65], ['galley', 28, 62], ['med', 28, 48], ['oro', 24, 50], ['vexa_v', 26, 52], ['market', 16, 50], ['hydro', 16, 56], ['kol_v', 20, 53], ['lyss', 24, 60]] as [ObjType, number, number][]) this.addObj(t, x, y);
-    this.addPad('landing', 19, 58);
+    // laid out like Haven Outpost: workshops on the west wall, locker and traders on the north, the plaza in the middle
+    for (let y = 38; y <= 72; y++) for (let x = 2; x <= 36; x++) this.setT(x, y, MOSS);
+    this.building(4, 42, 34, 68, [[34, 54], [34, 55], [34, 56], [19, 68], [20, 68], [21, 68], [22, 68], [23, 68], [19, 42], [20, 42]]);
+    for (const [t, x, y] of [['refinery', 6, 45], ['fab', 6, 48], ['mesh', 6, 51], ['loom', 6, 54], ['galley', 6, 57], ['hydro', 6, 60],
+      ['locker', 11, 44], ['locker', 13, 44], ['market', 18, 44], ['oro', 24, 44], ['vexa_v', 28, 44], ['kol_v', 31, 49], ['med', 31, 64], ['lyss', 25, 64]] as [ObjType, number, number][]) this.addObj(t, x, y);
+    this.addPad('landing', 19, 60);
     this.carve(19, 38, 3.5, CRATER); this.addGate('stargate', 19, 37);
     // Viridium jungle (east of the landing)
-    this.corridor([[30, 55], [44, 48], [56, 40]]); this.carve(58, 40, 8);
+    this.corridor([[34, 55], [44, 48], [56, 40]]); this.carve(58, 40, 8);
     this.cluster('viridium', 58, 40, 8, 6); this.cluster('glowfruit', 62, 48, 5, 4); this.spawn('stinger', 58, 41, 7, 7);
     // Lumen Grove (south) with a small camp
     this.corridor([[20, 64], [30, 80], [46, 86]]); this.carve(56, 86, 8, FUNGAL);
@@ -316,7 +321,7 @@ export class World {
     this.cluster('cruiser', 100, 100, 3, 4); this.spawn('brute', 100, 100, 2, 4);
     this.cluster('viridium', 75, 28, 2, 3); this.cluster('lumen', 70, 90, 2, 3); this.cluster('glowfruit', 40, 52, 2, 3);
     // ---- the Veyl and the glyphs ----
-    this.addObj('sareth', 16, 52); this.addObj('board', 24, 55);
+    this.addObj('sareth', 16, 52); this.addObj('board', 22, 52);
     this.placeNear('derelict', 36, 58).tier = 'hard';
     this.course('v_canopy', 38, 74, ['ag_rope', 'ag_log', 'ag_gap', 'ag_rope', 'ag_wall', 'ag_log'], MOSS, WATER);
     this.corridor([[20, 66], [32, 76]], MOSS);
@@ -329,13 +334,14 @@ export class World {
   private zenith() {
     this.base(.34, .74, VOID, GLASS, CRATER, 900);
     // Zenith Spire: the hub, with the gate below it
-    for (let y = 8; y <= 40; y++) for (let x = 4; x <= 36; x++) this.setT(x, y, GLASS);
-    this.building(8, 10, 30, 28, [[30, 18], [30, 19], [30, 20], [19, 28], [20, 28]]);
-    for (const [t, x, y] of [['locker', 10, 12], ['locker', 10, 14], ['fab', 10, 18], ['refinery', 10, 22], ['loom', 10, 26], ['mesh', 10, 29], ['galley', 28, 26], ['med', 28, 12], ['quill', 24, 14], ['vexa_z', 26, 16], ['market', 16, 13], ['hydro', 16, 20], ['kol_z', 20, 17], ['nyx', 24, 24]] as [ObjType, number, number][]) this.addObj(t, x, y);
-    this.addPad('spire', 19, 22);
-    this.carve(19, 34, 3.5, CRATER); this.addGate('stargate', 19, 35);
+    for (let y = 4; y <= 42; y++) for (let x = 2; x <= 38; x++) this.setT(x, y, GLASS);
+    this.building(4, 6, 34, 32, [[34, 18], [34, 19], [34, 20], [19, 32], [20, 32], [21, 32]]);
+    for (const [t, x, y] of [['refinery', 6, 9], ['fab', 6, 12], ['mesh', 6, 15], ['loom', 6, 18], ['galley', 6, 21], ['hydro', 6, 24],
+      ['locker', 11, 8], ['locker', 13, 8], ['market', 18, 8], ['quill', 24, 8], ['vexa_z', 28, 8], ['kol_z', 31, 13], ['med', 31, 28], ['nyx', 25, 28]] as [ObjType, number, number][]) this.addObj(t, x, y);
+    this.addPad('spire', 19, 24);
+    this.carve(19, 37, 3.5, CRATER); this.addGate('stargate', 19, 38);
     // Voidsteel fields
-    this.corridor([[30, 19], [46, 26], [60, 32]]); this.carve(62, 32, 8);
+    this.corridor([[34, 19], [46, 26], [60, 32]]); this.carve(62, 32, 8);
     this.cluster('voidsteel', 62, 32, 8, 6); this.cluster('starbloom', 52, 42, 5, 3); this.spawn('seraph', 62, 33, 7, 7);
     this.corridor([[19, 38], [36, 46], [50, 44]]);
     // the Starcore Rim (south-east) with a camp
@@ -361,10 +367,10 @@ export class World {
     this.cluster('starcore', 138, 40, 2, 4); this.cluster('starbloom', 137, 41, 2, 4); this.spawn('devourer', 138, 40, 2, 4);
     this.cluster('starbloom', 36, 46, 2, 3); this.cluster('voidsteel', 80, 50, 2, 3);
     // ---- the Veyl and the glyphs ----
-    this.addObj('oma', 16, 16); this.addObj('board', 24, 19);
+    this.addObj('oma', 16, 16); this.addObj('board', 22, 16);
     this.placeNear('derelict', 36, 24).tier = 'nightmare';
     this.course('z_prism', 42, 7, ['ag_gap', 'ag_rope', 'ag_gap', 'ag_wall', 'ag_rope', 'ag_gap'], GLASS);
-    this.corridor([[30, 19], [38, 12]], GLASS);
+    this.corridor([[34, 19], [38, 12]], GLASS);
     for (const [g, x, y] of [[18, 50, 56], [19, 90, 40], [20, 12, 62], [21, 140, 12], [22, 20, 100], [23, 80, 101], [24, 140, 62], [25, 60, 76]] as [number, number, number][]) this.shrine(g, x, y, GLASS);
     this.corridor([[36, 46], [50, 56]], GLASS); this.corridor([[84, 56], [90, 40]], GLASS); this.corridor([[30, 56], [12, 62]], GLASS); this.corridor([[138, 40], [140, 12]], GLASS);
     this.corridor([[56, 84], [20, 100]], GLASS); this.corridor([[70, 92], [80, 101]], GLASS); this.corridor([[124, 88], [140, 62]], GLASS); this.corridor([[56, 84], [60, 76]], GLASS);
@@ -376,14 +382,15 @@ export class World {
   private umbra() {
     this.base(.33, .7, VOID, CRATER, FUNGAL, 1300);
     // Last Light: the only lamp left on this world
-    for (let y = 40; y <= 70; y++) for (let x = 4; x <= 34; x++) this.setT(x, y, CRATER);
-    this.building(8, 46, 30, 64, [[30, 54], [30, 55], [30, 56], [19, 64], [20, 64], [19, 46], [20, 46]]);
-    for (const [t, x, y] of [['locker', 10, 48], ['locker', 10, 50], ['fab', 10, 54], ['refinery', 10, 58], ['loom', 10, 62], ['galley', 28, 62], ['med', 28, 48], ['brin', 24, 50], ['market', 16, 50], ['hydro', 16, 57], ['kol_u', 21, 53], ['sol', 16, 53], ['board', 25, 56]] as [ObjType, number, number][]) this.addObj(t, x, y);
-    this.addPad('lastlight', 21, 60);
+    for (let y = 38; y <= 72; y++) for (let x = 2; x <= 36; x++) this.setT(x, y, CRATER);
+    this.building(4, 42, 34, 68, [[34, 54], [34, 55], [34, 56], [19, 68], [20, 68], [21, 68], [22, 68], [23, 68], [19, 42], [20, 42]]);
+    for (const [t, x, y] of [['refinery', 6, 45], ['fab', 6, 48], ['loom', 6, 51], ['galley', 6, 54], ['hydro', 6, 57],
+      ['locker', 11, 44], ['locker', 13, 44], ['market', 18, 44], ['brin', 24, 44], ['kol_u', 31, 49], ['med', 31, 64], ['sol', 16, 52], ['board', 22, 52]] as [ObjType, number, number][]) this.addObj(t, x, y);
+    this.addPad('lastlight', 19, 60);
     this.carve(19, 38, 3.5, CRATER); this.addGate('stargate', 19, 37);
     this.placeNear('derelict', 36, 60).tier = 'nightmare';
     // the Voidling Hollows (east of Last Light)
-    this.corridor([[30, 55], [44, 48], [56, 40]]); this.carve(58, 40, 8, FUNGAL);
+    this.corridor([[34, 55], [44, 48], [56, 40]]); this.carve(58, 40, 8, FUNGAL);
     this.cluster('aetherium', 58, 40, 7, 6); this.cluster('voidbloom', 62, 48, 4, 4); this.spawn('voidling', 58, 41, 7, 7);
     // the Gloomwood (south)
     this.corridor([[20, 64], [30, 80], [46, 86]]); this.carve(56, 86, 8, FUNGAL);

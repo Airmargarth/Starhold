@@ -30,7 +30,7 @@ const nova = u.join(fake('Nova'), 'Nova', freshSave());
 talk(nova, 'pip');
 check(nova.ui === 'quest' && nova.uiQuest === 'first_steps', 'Ensign Pip offers the tutorial, First Steps');
 u.handle(nova, { t: 'quest', op: 'accept', q: 'first_steps' });
-u.handle(nova, { t: 'walk', x: 23, y: 30 }); run(20, () => qs(nova, 'first_steps').step > 0);
+u.handle(nova, { t: 'walk', x: 30, y: 30 }); run(20, () => qs(nova, 'first_steps').step > 0);
 check(qs(nova, 'first_steps').step === 1, 'walking to the door completes the point-and-click step');
 near(nova, 'ferrite'); u.handle(nova, { t: 'auto', on: true }); u.handle(nova, { t: 'obj', id: near(nova, 'ferrite').id });
 run(400, () => qs(nova, 'first_steps').step > 1);

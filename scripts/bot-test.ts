@@ -36,7 +36,7 @@ ws.on('open', async () => {
     send({ t: 'obj', id: objOf('pip')[0].id }); await until(() => ui === 'quest', 15000, 'reach Pip');
     send({ t: 'quest', op: 'accept', q: 'first_steps' }); await until(() => save.quests.first_steps?.step === 0, 3000, 'accept the tutorial');
     console.log('Tutorial accepted');
-    send({ t: 'walk', x: 23, y: 30 }); await until(() => save.quests.first_steps.step === 1, 20000, 'walk to the door');
+    send({ t: 'walk', x: 30, y: 30 }); await until(() => save.quests.first_steps.step === 1, 20000, 'walk to the door');
     console.log('Walked to the door');
     send({ t: 'auto', on: true });
     send({ t: 'obj', id: near('ferrite').find(o => !tick!.dep.includes(o.id))!.id });

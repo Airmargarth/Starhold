@@ -34,7 +34,7 @@ export const QUESTS: Record<string, QuestDef> = {
     outro: "You're a natural. Commander Vale wants to see you. Something about a signal.",
     summary: 'You learned to survive on Kessra.',
     steps: [
-      { k: 'visit', world: 'kessra', x: 23, y: 30, r: 1, place: 'Walk to the east door of the outpost (click the ground there)' },
+      { k: 'visit', world: 'kessra', x: 30, y: 30, r: 1, place: 'Walk to the east door of the outpost (click the ground there)' },
       { k: 'gather', item: 'ferrite', n: 3, hint: 'Click a rust-red ferrite asteroid east of the outpost to mine it.' },
       { k: 'make', item: 'ferrite_ingot', n: 2, hint: 'Click the refinery in the outpost and refine your ore.' },
       { k: 'make', item: 'ferrite_blade', n: 1, hint: 'Use the fabricator to turn two ingots into a ferrite blade.' },
