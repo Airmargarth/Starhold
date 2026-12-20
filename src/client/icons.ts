@@ -1,8 +1,10 @@
 // Item icons, drawn once in code and reused in the cargo grid, windows and on the ground.
-import { ITEMS, type ItemId } from '../shared/data.ts';
+import { GEMS, ITEMS, gemOf, type ItemId } from '../shared/data.ts';
 
 export interface Icon { c: HTMLCanvasElement; u: string }
-export const ICON: Record<ItemId, Icon> = {};
+const made: Record<ItemId, Icon> = {};
+/** Icons are made the first time they are needed, so upgraded and socketed weapons get theirs too. */
+export const ICON: Record<ItemId, Icon> = new Proxy(made, { get(t, k) { if (typeof k !== 'string') return undefined; return t[k] ??= makeIcon(ITEMS[k] ? k : 'scrap'); } });
 
 function makeIcon(id: ItemId): Icon {
   const c = document.createElement('canvas'); c.width = c.height = 64;
@@ -16,6 +18,10 @@ function makeIcon(id: ItemId): Icon {
   else if (sh === 'chip') { g.fillStyle = '#d8b04a'; for (let k = -8; k <= 8; k += 4) { g.fillRect(k - 1, -12, 2, 4); g.fillRect(k - 1, 8, 2, 4); } g.fillStyle = col; g.fillRect(-11, -9, 22, 18); g.fillStyle = '#1d3a24'; g.fillRect(-5, -4, 10, 8); }
   else if (sh === 'ration') { g.fillStyle = col; g.beginPath(); g.roundRect(-11, -8, 22, 16, 3); g.fill(); g.fillStyle = '#fff6'; g.fillRect(-11, -2, 22, 4); }
   else if (sh === 'gel') { g.fillStyle = '#ccd'; g.fillRect(-4, -12, 8, 4); g.fillStyle = '#ffffff55'; g.beginPath(); g.roundRect(-6, -8, 12, 20, 3); g.fill(); g.fillStyle = col; g.beginPath(); g.roundRect(-5, -2, 10, 13, 3); g.fill(); }
+  else if (sh === 'rifle') { g.save(); g.rotate(-.5); g.fillStyle = '#2a2833'; g.fillRect(-14, -2, 28, 4); g.fillStyle = col; g.fillRect(-14, -3, 18, 5); g.fillRect(-15, 1, 6, 6); g.fillStyle = '#5a5e6b'; g.fillRect(-2, -6, 8, 3); g.fillStyle = '#fff6'; g.fillRect(-12, -3, 14, 1); g.restore(); }
+  else if (sh === 'flamer') { g.save(); g.rotate(-.4); g.fillStyle = '#3a3640'; g.beginPath(); g.roundRect(-13, -4, 9, 10, 3); g.fill(); g.fillStyle = col; g.fillRect(-5, -3, 15, 5); g.fillStyle = '#2a2833'; g.fillRect(10, -4, 3, 7); g.shadowColor = '#ff7a3a'; g.shadowBlur = 8; g.fillStyle = '#ffb35a'; g.beginPath(); g.moveTo(13, -3); g.quadraticCurveTo(19, -1, 15, 2); g.quadraticCurveTo(17, 0, 13, -3); g.fill(); g.restore(); }
+  else if (sh === 'meteor') { g.shadowColor = col; g.shadowBlur = 10; g.fillStyle = '#5a4a48'; g.beginPath(); g.moveTo(-10, 2); g.lineTo(-6, -9); g.lineTo(5, -10); g.lineTo(11, -2); g.lineTo(7, 9); g.lineTo(-6, 9); g.closePath(); g.fill(); g.shadowBlur = 0; g.fillStyle = col; for (const [x, y] of [[-3, -3], [3, 2], [-1, 5], [5, -5]]) { g.beginPath(); g.arc(x, y, 2, 0, 7); g.fill(); } }
+  else if (sh === 'carrot') { g.fillStyle = col; g.beginPath(); g.moveTo(-3, -6); g.lineTo(4, -6); g.lineTo(0, 13); g.closePath(); g.fill(); g.fillStyle = '#7dd87a'; for (const a of [-.5, 0, .5]) { g.save(); g.translate(0, -7); g.rotate(a); g.fillRect(-1, -8, 2, 8); g.restore(); } }
   else if (sh === 'dagger') { g.save(); g.rotate(-.78); g.fillStyle = '#3a3344'; g.fillRect(-1.5, 3, 3, 7); g.fillRect(-5, 2, 10, 2.5); poly([[-2.5, 2], [-2, -8], [0, -11], [2, -8], [2.5, 2]], col); g.fillStyle = '#fff7'; g.fillRect(-.5, -8, 1, 9); g.restore(); }
   else if (sh === 'blade') { g.save(); g.rotate(-.78); g.fillStyle = '#3a3344'; g.fillRect(-2, 6, 4, 8); g.fillRect(-6, 5, 12, 3); poly([[-3, 5], [-3, -12], [0, -15], [3, -12], [3, 5]], col); g.fillStyle = '#fff7'; g.fillRect(-1, -11, 1.5, 15); g.restore(); }
   else if (sh === 'lance') { g.save(); g.rotate(-.78); g.fillStyle = '#4a4458'; g.fillRect(-1.5, -6, 3, 20); g.shadowColor = col; g.shadowBlur = 6; poly([[-4, -6], [0, -16], [4, -6]], col); g.restore(); }
@@ -45,7 +51,11 @@ function makeIcon(id: ItemId): Icon {
   else if (sh === 'relic') { g.shadowColor = col; g.shadowBlur = 12; g.fillStyle = '#8a6a2a'; g.beginPath(); g.arc(0, 0, 11, 0, 7); g.fill(); g.fillStyle = col; g.beginPath(); g.arc(0, 0, 9, 0, 7); g.fill(); g.shadowBlur = 0; g.strokeStyle = '#8a6a2a'; g.lineWidth = 1.5; g.beginPath(); for (let k = 0; k < 3; k++) { const a = k / 3 * Math.PI * 2 - Math.PI / 2; g.moveTo(0, 0); g.lineTo(Math.cos(a) * 8, Math.sin(a) * 8); } g.stroke(); g.beginPath(); g.arc(0, 0, 4, 0, 7); g.stroke(); }
   else if (sh === 'amulet') { g.strokeStyle = '#d8b04a'; g.lineWidth = 1.5; g.beginPath(); g.arc(0, -4, 10, Math.PI * .15, Math.PI * .85, true); g.stroke(); g.fillStyle = '#d8b04a'; g.beginPath(); g.arc(0, 6, 7, 0, 7); g.fill(); g.shadowColor = col; g.shadowBlur = 8; poly([[-4, 6], [0, 1], [4, 6], [0, 11]], col); g.shadowBlur = 0; poly([[-2, 5], [0, 2], [1, 5]], '#fff8'); }
   else if (sh === 'flower') { g.strokeStyle = '#5a8a6a'; g.lineWidth = 2; g.beginPath(); g.moveTo(0, 12); g.lineTo(0, 0); g.stroke(); g.shadowColor = col; g.shadowBlur = 8; g.fillStyle = col; for (let k = 0; k < 5; k++) { const a = k / 5 * Math.PI * 2; g.beginPath(); g.ellipse(Math.cos(a) * 5, -3 + Math.sin(a) * 5, 4, 2.5, a, 0, 7); g.fill(); } g.shadowBlur = 0; g.fillStyle = '#ffe08a'; g.beginPath(); g.arc(0, -3, 2.5, 0, 7); g.fill(); }
+  // upgrades show as +n, sockets as dots (filled with the gem's colour)
+  const it = ITEMS[id];
+  if (it.gems?.length) it.gems.forEach((gm, i) => { const o = gm ? gemOf(gm) : null; g.fillStyle = '#1a1420'; g.beginPath(); g.arc(-12 + i * 6, 12, 2.8, 0, 7); g.fill(); g.fillStyle = o ? GEMS[o.type].color : '#5a5468'; g.beginPath(); g.arc(-12 + i * 6, 12, 2, 0, 7); g.fill(); });
+  if (it.upg) { g.font = '700 9px "Chakra Petch",sans-serif'; g.textAlign = 'right'; g.fillStyle = '#000'; g.fillText(`+${it.upg}`, 16, -8); g.fillStyle = '#ffd25a'; g.fillText(`+${it.upg}`, 15, -9); }
   if (ITEMS[id].rare) { g.fillStyle = '#ffe08a'; g.shadowColor = '#ffd25a'; g.shadowBlur = 6; poly([[11, -14], [12.5, -11], [15.5, -10], [12.5, -9], [11, -6], [9.5, -9], [6.5, -10], [9.5, -11]], '#ffe08a'); g.shadowBlur = 0; }
   return { c, u: c.toDataURL() };
 }
-for (const id of Object.keys(ITEMS)) ICON[id] = makeIcon(id);
+

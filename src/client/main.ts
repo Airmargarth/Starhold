@@ -1,7 +1,7 @@
 // Starhold browser client: logs in, sends what the player clicks, and draws what the server says is happening.
 import './style.css';
 import {
-  ACCENT, BODIES, CRAFT, isOffWeapon, ENEMY, EQUIP_SLOTS, HEADS, INV_SIZE, ITEMS, SKIN, SUIT, isRanged, reqText, type Style, OBJ, SHOPS, SKILLS, SKILL_NAME, SLOT_NAME, STATION_SKILL, burnChance, combatLevel, combatStats, levelOf, maxLevel, moveSpeed, xpFor,
+  ACCENT, BODIES, CRAFT, GEMS, GEM_TIERS, MAX_SOCKETS, MAX_UPGRADE, gemOf, mergeCost, parseItem, socketCost, upgradeCost, isOffWeapon, ENEMY, EQUIP_SLOTS, HEADS, INV_SIZE, ITEMS, SKIN, SUIT, isRanged, reqText, type Style, OBJ, SHOPS, SKILLS, SKILL_NAME, SLOT_NAME, STATION_SKILL, burnChance, combatLevel, combatStats, levelOf, maxLevel, moveSpeed, xpFor,
   type EquipSlot, type ItemId, type Job, type Look, type ObjType, type PlayerSave, type SkillId, type Station, type UiKind,
 } from '../shared/data.ts';
 import { COURSES, SHRINE_LVL, TICK_MS, W, WORLDS, WORLD_ORDER, World, isArena, los, type MapId, type WorldId } from '../shared/world.ts';
@@ -51,6 +51,9 @@ let online: string[] = [], lastPm: string | null = null;
 let marker: Scene['marker'] = null, hover: Scene['hover'] = null, flash = 0;
 let camX = 0, camY = 0;
 let teles: Scene['teles'] = [];
+/** Your own random event, interpolated, and a meteor that is falling right now. */
+let evv: Scene['ev'] = null, meteorFall: Scene['meteorFall'] = null;
+let fabTab: 'make' | 'forge' | 'gems' = 'make', forgeSel: number | null = null;
 const dials: Scene['dials'] = new Map();
 let puzzle: Scene['puzzle'] = null;
 let party: GroupMember[] | null = null, groupInvite: string | null = null;
@@ -165,6 +168,9 @@ function onMessage(m: S2C) {
     }
     case 'friendReq': msg(`${m.from} wants to be friends. Open the Friends tab to accept.`, 'y'); sfx.open(); break;
     case 'inspect': local = { kind: 'inspect', data: m }; if (!ui) drawWin(); break;
+    case 'meteor': meteorFall = { x: m.x, y: m.y, t0: performance.now() }; sfx.rare(); setTimeout(() => { fx.burst(m.x, m.y, '#ff9a5a', 40); fx.ring(m.x, m.y, '#ffd25a'); fx.dust(m.x, m.y); sfx.death(); flash = performance.now() - 250; meteorFall = null; }, 900); break;
+    case 'minigame': startMinigame(m.dur); break;
+    case 'forged': sfx.level(); if (ui === 'fab') drawWin(); break;
     case 'auto': autoOn = m.on; $('bauto').classList.toggle('on', autoOn); $('bauto').setAttribute('aria-pressed', String(autoOn)); break;
     case 'online': online = m.names; $('online').textContent = `${m.names.length} online: ${m.names.join(', ')}`; renderFriends(); break;
   }
@@ -223,8 +229,10 @@ function onTick(m: Extract<S2C, { t: 'tick' }>) {
       default: fx.sparks(o.x, o.y, '#ffd25a', 3, 18); if (mine) sfx.craft();
     }
   }
-  for (const [p, eid, c] of shots) { const e = enemies.get(eid); if (e) bolts.push({ x0: p.px, y0: p.py, x1: e.tx, y1: e.ty, t: now, c }); }
+  for (const [p, eid, c] of shots) { const e = enemies.get(eid); if (!e) continue; if (p.w && ITEMS[p.w].splash) { for (let k = 0; k < 5; k++) setTimeout(() => fx.sparks(p.tx + (e.tx - p.tx) * k / 4, p.ty + (e.ty - p.ty) * k / 4, k % 2 ? '#ffb35a' : '#ff5a2a', 4, 14), k * 40); fx.burst(e.tx, e.ty, '#ff7a3a', 10); } else bolts.push({ x0: p.px, y0: p.py, x1: e.tx, y1: e.ty, t: now, c }); }
   ground = m.ground; dep = new Set(m.dep);
+  if (m.ev) { const o = evv && evv.kind === m.ev.kind ? evv : null; evv = { kind: m.ev.kind, x: m.ev.x, y: m.ev.y, n: m.ev.n, px: o ? o.px : m.ev.x, py: o ? o.py : m.ev.y }; }
+  else if (evv) { fx.burst(evv.x, evv.y, evv.kind === 'meteor' ? '#ff9a5a' : evv.kind === 'rift' ? '#c89aff' : '#ffffff', 20); evv = null; }
   lastTk = m.tk; tickAt = now;
   teles = m.tele.map(tl => { const old = teles.find(x => (x as { id?: number }).id === tl.id); return { id: tl.id, tiles: tl.tiles, t0: old?.t0 ?? now - (m.tk - tl.from) * TICK_MS, t1: now + (tl.at - m.tk) * TICK_MS }; }) as Scene['teles'];
   const mm = players.get(myId);
@@ -299,6 +307,7 @@ function frame(now: number) {
     else if (d === 'spire' || d === 'drift') fx.motes(x, y, '#ffffff', 1);
     else if (d === 'beacon') fx.sparks(x, y, '#ff6b4a', 1, 30);
   }
+  if (evv) { const k = Math.min(1, dt * 8); evv.px += (evv.x - evv.px) * k; evv.py += (evv.y - evv.py) * k; }
   if (mp && cavern && Math.random() < dt * 8) fx.spore(mp.px + (Math.random() - .5) * 14, mp.py + (Math.random() - .5) * 14);
   if (now - lastClock > 1000) { lastClock = now; $('clock').textContent = timeLabel(); $('needle').style.transform = `rotate(${northAngle() + Math.PI / 2}rad)`; }
   const m = me(), cw = view.clientWidth / zoom, ch = view.clientHeight / zoom;
@@ -307,7 +316,7 @@ function frame(now: number) {
   render(ctx, {
     world, camX, camY, players: [...players.values()], enemies: [...enemies.values()], ground, dep, hover, marker, splats, bolts, flash, dark,
     ringUp: !!save?.raised.includes('kessra'), superUp: !!save?.raised.includes('vesper'), glyphs: new Set(save?.glyphs ?? []), debris: new Set(save?.debris ?? []),
-    teles, dials, puzzle, goal: questGoal(),
+    teles, dials, puzzle, goal: questGoal(), ev: evv, meteorFall,
   }, cw, ch, now / 1000);
   if (puzzle && now - lastPuzzleDraw > 100) renderPuzzle();
   ctx.restore();
@@ -321,6 +330,7 @@ interface Opt { v: string; n: string; f: () => void }
 function whisperTo(n: string) { chatIn.value = `/w ${n}: `; chatIn.focus(); }
 function optionsAt(x: number, y: number): Opt[] {
   const o: Opt[] = [];
+  if (evv && evv.x === x && evv.y === y) { const lab = { bunny: ['Catch', 'Space bunny'], meteor: ['Mine', `Fallen meteor (${evv.n} chunks left)`], rift: ['Step into', 'Shimmering rift'] }[evv.kind]; const ex = evv.x, ey = evv.y; o.push({ v: lab[0], n: lab[1], f: () => { send({ t: 'event' }); predict(adj(ex, ey), ex, ey); } }); }
   for (const e of enemies.values()) if (e.tx === x && e.ty === y) { const E = ENEMY[e.kind]; o.push({ v: 'Attack', n: `${E.name} (level ${E.lvl})`, f: () => { send({ t: 'attack', id: e.id }); predict(reachGoal(e.tx, e.ty), e.tx, e.ty); } }); }
   const k = x >= 0 && x < W ? world.objAt[y * W + x] ?? -1 : -1;
   if (k >= 0) {
@@ -637,6 +647,56 @@ function craftRows(st: Station) {
     return `<div class="row ${lvlOk ? '' : 'locked'}"><img src="${ICON[r.out].u}" alt=""><div class="t">${esc(it.name)}<small><span class="${lvlOk ? 'have' : 'miss'}">Level ${r.lvl}</span> · ${mats} · ${r.xp} xp${stat}${burn}</small></div><button class="btn ${ok ? '' : 'off'}" data-m="${i}" data-n="1">1</button><button class="btn alt ${ok ? '' : 'off'}" data-m="${i}" data-n="28">All</button></div>`;
   }).join('');
 }
+const costText = (credits: number, need: Record<ItemId, number>) => [`<span class="${save!.credits >= credits ? 'have' : 'miss'}">${credits.toLocaleString()} cr</span>`, ...Object.entries(need).map(([n, q]) => `<span class="${count(n) >= q ? 'have' : 'miss'}">${q} ${esc(lc(name(n)))}</span>`)].join(', ');
+const canPay = (credits: number, need: Record<ItemId, number>) => save!.credits >= credits && Object.entries(need).every(([n, q]) => count(n) >= q);
+function forgeHtml() {
+  const inv = save!.inv, weapons = inv.map((id, i) => [id, i] as const).filter(([id]) => id && parseItem(id));
+  if (forgeSel !== null && !(inv[forgeSel] && parseItem(inv[forgeSel]!))) forgeSel = null;
+  if (forgeSel === null && weapons.length) forgeSel = weapons[0][1];
+  let h = `<p>Upgrade a weapon from your cargo (up to +${MAX_UPGRADE}: each level adds 4% damage and 3% accuracy), drill up to ${MAX_SOCKETS} sockets, and set gems in them. Unequip a weapon first to work on it.</p>`;
+  if (!weapons.length) return h + '<p class="cap">No weapons in your cargo.</p>';
+  h += `<div class="bank">${weapons.map(([id, i]) => `<button data-fs="${i}" class="${forgeSel === i ? 'sel' : ''}" title="${esc(name(id!))}"><img src="${ICON[id!].u}" alt="${esc(name(id!))}"></button>`).join('')}</div>`;
+  const id = inv[forgeSel!]!, it = ITEMS[id], v = parseItem(id)!;
+  h += `<h3>${esc(it.name)}</h3><p class="cap">+${it.pow} power, +${it.acc ?? 0} accuracy${it.range ? `, range ${it.range}` : ''}${it.twoHand ? ' · two-handed' : ''}</p>`;
+  if (v.upg < MAX_UPGRADE) { const c = upgradeCost(id); h += `<div class="row"><div class="t">Upgrade to +${v.upg + 1}<small>${costText(c.credits, c.need)}</small></div><button class="btn ${canPay(c.credits, c.need) ? '' : 'off'}" data-fo="upgrade:${forgeSel}">Upgrade</button></div>`; }
+  else h += '<p class="cap">Fully upgraded.</p>';
+  if (v.gems.length < MAX_SOCKETS) { const c = socketCost(id); h += `<div class="row"><div class="t">Drill socket ${v.gems.length + 1}<small>${costText(c.credits, c.need)}</small></div><button class="btn ${canPay(c.credits, c.need) ? '' : 'off'}" data-fo="socket:${forgeSel}">Drill</button></div>`; }
+  v.gems.forEach((g, k) => { const o = g ? gemOf(g) : null;
+    h += `<div class="row">${g ? `<img src="${ICON[g].u}" alt="">` : ''}<div class="t">Socket ${k + 1}<small>${o ? `${esc(name(g!))}: +${o.val}% ${GEMS[o.type].stat}` : 'Empty'}</small></div>${g ? `<button class="btn alt ${save!.credits >= 300 ? '' : 'off'}" data-fo="remove:${forgeSel}:${k}">Remove (300 cr)</button>` : ''}</div>`; });
+  const gems = inv.map((g, i) => [g, i] as const).filter(([g]) => g && gemOf(g));
+  if (v.gems.includes(null)) h += gems.length ? `<p>Click a gem to set it in the empty socket:</p><div class="bank">${gems.map(([g, i]) => `<button data-fo="insert:${forgeSel}:${i}" title="${esc(name(g!))}"><img src="${ICON[g!].u}" alt="${esc(name(g!))}"></button>`).join('')}</div>` : '<p class="cap">No gems in your cargo. Gems drop rarely from enemies, bosses, meteors and random events.</p>';
+  return h;
+}
+function gemsHtml() {
+  const have = new Map<ItemId, number[]>(); save!.inv.forEach((g, i) => { if (g && gemOf(g)) have.set(g, [...(have.get(g) ?? []), i]); });
+  let h = `<p>Merge three identical gems into one of the next tier. Gems go in weapon sockets (Upgrade & sockets tab).</p><table class="gt"><tr><th>Gem</th>${GEM_TIERS.map(t => `<th>${t}</th>`).join('')}</tr>${Object.entries(GEMS).map(([k, g]) => `<tr><td style="color:${g.color}">${g.name}<small>${g.stat}</small></td>${g.vals.map(v => `<td>+${v}%</td>`).join('')}</tr>`).join('')}</table>`;
+  if (!have.size) return h + '<p class="cap">You have no gems in your cargo yet.</p>';
+  for (const [g, slots] of have) { const o = gemOf(g)!, ok = slots.length >= 3 && o.tier < 5 && save!.credits >= mergeCost(o.tier);
+    h += `<div class="row"><img src="${ICON[g].u}" alt=""><div class="t">${esc(name(g))} × ${slots.length}<small>+${o.val}% ${GEMS[o.type].stat}${o.tier < 5 ? ` · merge 3 for ${mergeCost(o.tier).toLocaleString()} cr → +${GEMS[o.type].vals[o.tier]}%` : ' · top tier'}</small></div>${o.tier < 5 ? `<button class="btn ${ok ? '' : 'off'}" data-fo="merge:${slots[0]}">Merge</button>` : ''}</div>`; }
+  return h;
+}
+// ---- the rift mini-game: catch falling stars for 15 seconds ----
+function startMinigame(dur: number) {
+  const box = $('stars'), c = box.querySelector('canvas')!, g = c.getContext('2d')!; box.style.display = 'flex';
+  const W2 = c.width, H2 = c.height, t0 = performance.now(); let score = 0, last = t0, spawn = 0;
+  const stars: { x: number; y: number; v: number; r: number; gold: boolean }[] = [], pops: { x: number; y: number; t: number; s: string }[] = [];
+  c.onpointerdown = e => { const r = c.getBoundingClientRect(), x = (e.clientX - r.left) * W2 / r.width, y = (e.clientY - r.top) * H2 / r.height;
+    for (let i = stars.length - 1; i >= 0; i--) { const s = stars[i]; if (Math.hypot(s.x - x, s.y - y) < s.r + 14) { const pts = s.gold ? 3 : 1; score += pts; pops.push({ x: s.x, y: s.y, t: performance.now(), s: `+${pts}` }); stars.splice(i, 1); sfx.click(); return; } } };
+  const frame = (now: number) => {
+    const el = (now - t0) / 1000, dt = Math.min(.05, (now - last) / 1000); last = now;
+    if (el >= dur) { box.style.display = 'none'; send({ t: 'minigame', score }); return; }
+    spawn -= dt; if (spawn <= 0) { spawn = .35 - el * .012; stars.push({ x: 30 + Math.random() * (W2 - 60), y: -10, v: 90 + el * 12 + Math.random() * 60, r: 10, gold: Math.random() < .12 }); }
+    g.fillStyle = '#0a0614'; g.fillRect(0, 0, W2, H2);
+    for (let k = 0; k < 40; k++) { g.fillStyle = '#ffffff33'; g.fillRect((k * 97) % W2, (k * 53 + el * 20 * (1 + k % 3)) % H2, 1.5, 1.5); }
+    for (let i = stars.length - 1; i >= 0; i--) { const s = stars[i]; s.y += s.v * dt; if (s.y > H2 + 12) { stars.splice(i, 1); continue; }
+      g.save(); g.translate(s.x, s.y); g.rotate(el * 2); g.shadowColor = s.gold ? '#ffd25a' : '#8ad8ff'; g.shadowBlur = 14; g.fillStyle = s.gold ? '#ffe08a' : '#dff6ff'; g.beginPath();
+      for (let k = 0; k < 10; k++) { const a = k * Math.PI / 5, rr = k % 2 ? s.r * .45 : s.r; g.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); } g.fill(); g.restore(); }
+    for (let i = pops.length - 1; i >= 0; i--) { const p = pops[i], k = (now - p.t) / 600; if (k > 1) { pops.splice(i, 1); continue; } g.globalAlpha = 1 - k; g.fillStyle = '#7dffb0'; g.font = '700 16px "Chakra Petch",sans-serif'; g.fillText(p.s, p.x - 8, p.y - k * 24); g.globalAlpha = 1; }
+    g.fillStyle = '#cfefff'; g.font = '700 18px "Chakra Petch",sans-serif'; g.fillText(`Stars: ${score}`, 12, 26); g.textAlign = 'right'; g.fillText(`${Math.ceil(dur - el)} s`, W2 - 12, 26); g.textAlign = 'left';
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+}
 function offerList(o: { items: ItemId[]; credits: number }, mine: boolean) {
   const items = o.items.map((id, i) => `<button ${mine && trade!.stage === 1 ? `data-un="${i}"` : 'disabled'} title="${esc(name(id))}"><img src="${ICON[id].u}" alt="${esc(name(id))}"></button>`).join('');
   return `<div class="bank">${items || '<p>Nothing yet.</p>'}</div><p>${o.credits ? `+ ${o.credits.toLocaleString()} credits` : 'No credits'}</p>`;
@@ -674,7 +734,10 @@ function drawWin() {
   }
   if (ui && ui in CRAFT) {
     const st = ui as Station;
-    h = `<h2>${STATION_TITLE[st]}</h2><p>${SKILL_NAME[STATION_SKILL[st]]} level ${lvl(STATION_SKILL[st])}. ${STATION_HELP[st]}</p>
+    const tabs = st === 'fab' ? `<div class="tabs2">${(['make', 'forge', 'gems'] as const).map(t => `<button class="${fabTab === t ? 'on' : ''}" data-ft="${t}">${{ make: 'Make', forge: 'Upgrade & sockets', gems: 'Gems' }[t]}</button>`).join('')}</div>` : '';
+    if (st === 'fab' && fabTab === 'forge') h = `<h2>Fabricator</h2>${tabs}${forgeHtml()}`;
+    else if (st === 'fab' && fabTab === 'gems') h = `<h2>Fabricator</h2>${tabs}${gemsHtml()}`;
+    else h = `<h2>${STATION_TITLE[st]}</h2>${tabs}<p>${SKILL_NAME[STATION_SKILL[st]]} level ${lvl(STATION_SKILL[st])}. ${STATION_HELP[st]}</p>
     <label class="chk"><input type="checkbox" id="onlycan" ${onlyCan ? 'checked' : ''}> Only show what I can make now</label>${craftRows(st)}`;
   }
   if (ui === 'quest' && uiQuest && QUESTS[uiQuest]) {
@@ -715,6 +778,9 @@ function drawWin() {
   win.querySelector('#dialgo')?.addEventListener('click', () => { if (dialSel.length === 7) { send({ t: 'dial', glyphs: dialSel }); dialSel = []; } });
   win.querySelectorAll<HTMLButtonElement>('[data-go]').forEach(b => b.onclick = () => { send({ t: 'travel', to: b.dataset.go! }); sfx.level(); });
   win.querySelectorAll<HTMLButtonElement>('[data-m]').forEach(b => b.onclick = () => send({ t: 'craft', station: ui as Station, idx: Number(b.dataset.m), n: Number(b.dataset.n) }));
+  win.querySelectorAll<HTMLButtonElement>('[data-ft]').forEach(b => b.onclick = () => { fabTab = b.dataset.ft as typeof fabTab; drawWin(); });
+  win.querySelectorAll<HTMLButtonElement>('[data-fs]').forEach(b => b.onclick = () => { forgeSel = Number(b.dataset.fs); drawWin(); });
+  win.querySelectorAll<HTMLButtonElement>('[data-fo]').forEach(b => b.onclick = () => { const [op, a, c] = b.dataset.fo!.split(':'); send({ t: 'forge', op: op as 'upgrade', slot: Number(a), ...(op === 'insert' ? { gem: Number(c) } : op === 'remove' ? { idx: Number(c) } : {}) }); });
   win.querySelector<HTMLInputElement>('#onlycan')?.addEventListener('change', e => { onlyCan = (e.target as HTMLInputElement).checked; drawWin(); });
   win.querySelector<HTMLButtonElement>('#qa')?.addEventListener('click', () => send({ t: 'quest', op: 'accept', q: uiQuest! }));
   win.querySelector<HTMLButtonElement>('#qc')?.addEventListener('click', () => send({ t: 'quest', op: 'continue', q: uiQuest! }));

@@ -185,3 +185,9 @@ header p{margin:0;color:var(--dim);font-size:14px}
 /* the gear panel, laid out like a body */
 .gear{grid-template-areas:". head neck" "weapon body off" "hands legs feet" !important}
 .gear [data-s=head]{grid-area:head}.gear [data-s=neck]{grid-area:neck}.gear [data-s=weapon]{grid-area:weapon}.gear [data-s=body]{grid-area:body}.gear [data-s=off]{grid-area:off}.gear [data-s=hands]{grid-area:hands}.gear [data-s=legs]{grid-area:legs}.gear [data-s=feet]{grid-area:feet}
+
+#stars{display:none;position:absolute;inset:0;z-index:9;background:#05030ad0;flex-direction:column;align-items:center;justify-content:center;gap:8px;font:600 14px 'Chakra Petch',sans-serif;color:#cfefff}
+#stars canvas{border:2px solid #c89aff;border-radius:10px;box-shadow:0 0 30px #c89aff66;max-width:94%;cursor:crosshair;touch-action:none}
+.tabs2{display:flex;gap:4px;margin:4px 0 8px}.tabs2 button{flex:1;padding:6px;border-radius:6px;border:1px solid #3a3550;background:#1a1626;color:#bcb4d8;font:600 12px 'Chakra Petch',sans-serif;cursor:pointer}.tabs2 button.on{background:#3a2f5a;color:#fff;border-color:#8a7ad8}
+.bank button.sel{outline:2px solid #ffd25a}
+table.gt{width:100%;border-collapse:collapse;font-size:11px;margin:6px 0}table.gt th,table.gt td{padding:3px 4px;border-bottom:1px solid #2a2540;text-align:center}table.gt td:first-child{text-align:left}table.gt small{display:block;color:#8a84a8}

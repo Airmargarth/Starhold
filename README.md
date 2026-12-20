@@ -43,6 +43,19 @@ Every successful gather has a small chance of a rare find: about 1 in 800, a lit
 
 Amulets go in the new Amulet slot and add accuracy, power and armour. Sell all leaves rare finds in your cargo.
 
+## The forge, gems and random events
+
+- **Two-handed guns.** Every metal tier now has a **longrifle** (long range, hard-hitting, slow) and a **flamethrower** (short range, and the flames splash onto everything next to the target). Longrifles need Ranged 3 levels above that tier's normal gun, flamethrowers 5.
+- **Upgrades.** At a fabricator, open the *Upgrade & sockets* tab to upgrade a weapon from your cargo up to **+10**: each level adds 4% damage and 3% accuracy. It costs credits and the weapon's own metal, and from +5 on it also needs meteorite.
+- **Sockets and gems.** Drill up to 3 sockets into a weapon (credits and meteorite) and set gems in them: **Fortune** (luck: better drop, rare-find and event odds), **Fury** (damage), **Focus** (accuracy), **Bulwark** (damage reduction) and **Insight** (combat xp). Gems come in five tiers, from Chipped to Radiant (for example Fortune goes +2/4/6/8/12%). Taking a gem out costs 300 credits.
+- **Merging.** In the *Gems* tab, merge three identical gems into one of the next tier.
+- **Where gems come from:** about 1 in 300 enemy kills, a 35% chance from bosses, space debris pods, meteors and random events.
+- **Random events** are rare (about one per hour of active play, more with Fortune) and only you can see yours:
+  - a **space bunny** to chase down for a gem, space carrots and credits;
+  - a **meteor** that crashes nearby and can be mined for meteorite (and sometimes a gem);
+  - a **cosmic rift** that opens a 15-second star-catching mini-game, paying out by score;
+  - a **golden treasure drone** that flees: shoot it down before it escapes for credits, a gem and maybe meteorite.
+
 ## What you need
 
 - [Node.js](https://nodejs.org) 20.19 or newer (the LTS version is fine)
@@ -97,6 +110,7 @@ npx tsx scripts/social-test.ts # with the server running: two bots test friends,
 npx tsx scripts/craft-test.ts  # with the server running: refining, fabricating, equipping, old-save migration
 npx tsx scripts/boss-sim.ts    # offline: crews fight every boss arena, dodging red tiles, with and without Agility
 npx tsx scripts/story-sim.ts   # offline: tutorial, Veyl, Agility, shrines, arena, dialling, groups, friends, gear
+npx tsx scripts/forge-sim.ts   # offline: new guns, upgrades, sockets, gems, merging, luck, random events
 npx tsx scripts/ranged-sim.ts  # offline: Strength, guns, line of sight, save migration
 npx tsx scripts/expansion-sim.ts
 npx tsx scripts/rares-sim.ts # offline: vendors, transit pads, new quests, the Rift Warden

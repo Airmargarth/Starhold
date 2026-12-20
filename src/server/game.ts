@@ -2,16 +2,16 @@
 // Browsers only send intentions ("walk there", "mine that"); the server decides what actually happens.
 import { WebSocket } from 'ws';
 import {
-  CRAFT, ENEMY, EQUIP_SLOTS, INV_SIZE, ITEMS, isOffWeapon, OBJ, SHOPS, SKILL_NAME, STATION_SKILL, START, burnChance, cleanLook, combatLevel, combatStats, enemyXpMul, isItem, levelOf, maxLevel, moveSpeed, rollRare,
+  CRAFT, ENEMY, EQUIP_SLOTS, GEMS, INV_SIZE, ITEMS, MAX_SOCKETS, MAX_UPGRADE, gemOf, isOffWeapon, mergeCost, parseItem, socketCost, upgradeCost, variantId, OBJ, SHOPS, SKILL_NAME, STATION_SKILL, START, burnChance, cleanLook, combatLevel, combatStats, enemyXpMul, isItem, levelOf, maxLevel, moveSpeed, rollRare,
   type EnemyKind, type EquipSlot, type ItemId, type Job, type ObjType, type PlayerSave, type QuestState, type SkillId, type Station, type UiKind,
 } from '../shared/data.ts';
 import { ARENA_CENTER, COURSES, DIRS, PAD_NAMES, SHRINE_LVL, W, WORLDS, WORLD_ORDER, World, cheb, isArena, los, type MapId, type PadId, type WorldId, type WorldObj } from '../shared/world.ts';
 import { QUESTS, dayKey, jobText, lastDoneFor, makeJobs, questFor, stepNeed, stepText, weekKey, type Step } from '../shared/quests.ts';
 import { ADDRESS, GLYPH_NAMES, GLYPH_WORLD, sameAddress } from '../shared/glyphs.ts';
-import type { C2S, EnemyView, GroundView, PlayerView, S2C, Splat, TeleView, TradeView } from '../shared/protocol.ts';
+import type { C2S, EventView, EnemyView, GroundView, PlayerView, S2C, Splat, TeleView, TradeView } from '../shared/protocol.ts';
 import { accountName, store, updateOffline } from './store.ts';
 
-interface Enemy { id: number; kind: EnemyKind; x: number; y: number; hx: number; hy: number; hp: number; cd: number; dead: boolean; resp: number; target: number | null; face: number; swing: boolean; dmg: Map<number, number>; teleAt: number; pat: number }
+interface Enemy { owner?: number; until?: number; id: number; kind: EnemyKind; x: number; y: number; hx: number; hy: number; hp: number; cd: number; dead: boolean; resp: number; target: number | null; face: number; swing: boolean; dmg: Map<number, number>; teleAt: number; pat: number }
 interface Ground { id: number; x: number; y: number; item: ItemId; q: number; exp: number; owner: number | null; publicAt: number }
 interface Tele { id: number; tiles: Set<number>; from: number; at: number; dmg: [number, number] }
 type Action =
@@ -46,6 +46,7 @@ export class Player {
   auto = false; autoKind: { node?: ObjType; enemy?: EnemyKind } | null = null; autoLoot: number[] = [];
   confirm: { id: number; run: () => void } | null = null;
   groupInvite: { from: string; at: number } | null = null;
+  ev: (EventView & { home: [number, number] }) | null = null; evAct = false; mini: number | null = null; active = 0;
   constructor(public id: number, public name: string, public save: PlayerSave, public ws: WebSocket) {
     [this.x, this.y] = save.pos;
   }
@@ -69,6 +70,9 @@ export interface Hub {
 }
 let nextPlayer = 1; // ids are unique across all worlds
 let nextConfirm = 1;
+let nextDynEnemy = 100000;
+/** Chance of a random event every 30 s of active play: about one an hour, more with Fortune gems. */
+const EVENT_CHANCE = 1 / 120;
 
 export class Game {
   world: World;
@@ -155,11 +159,11 @@ export class Game {
   handle(p: Player, m: C2S) {
     const int = (v: unknown, lo: number, hi: number) => Number.isInteger(v) && (v as number) >= lo && (v as number) <= hi;
     switch (m.t) {
-      case 'walk': if (int(m.x, 0, 999) && int(m.y, 0, 999)) { p.autoKind = null; this.walk(p, m.x, m.y); } break;
+      case 'walk': if (int(m.x, 0, 999) && int(m.y, 0, 999)) { p.autoKind = null; p.evAct = false; this.walk(p, m.x, m.y); } break;
       case 'obj': if (int(m.id, 0, this.world.objs.length - 1)) this.useObj(p, this.world.objs[m.id], !!m.alt); break;
       case 'travel': if (p.ui === 'pads' && typeof m.to === 'string') this.travel(p, m.to as PadId); break;
       case 'dial': if (p.ui === 'gate' && Array.isArray(m.glyphs) && m.glyphs.length === 7 && m.glyphs.every(g => int(g, 0, 25))) this.dial(p, m.glyphs); break;
-      case 'attack': { const e = this.enemies.find(e => e.id === m.id && !e.dead); if (e) { p.autoKind = { enemy: e.kind }; this.attack(p, e); } break; }
+      case 'attack': { const e = this.enemies.find(e => e.id === m.id && !e.dead && (!e.owner || e.owner === p.id)); if (e) { p.autoKind = { enemy: e.kind }; this.attack(p, e); } break; }
       case 'take': { const g = this.ground.find(g => g.id === m.id); if (g) this.take(p, g); break; }
       case 'item': if (int(m.slot, 0, INV_SIZE - 1)) this.itemOp(p, m.slot, m.op); break;
       case 'unequip': if (EQUIP_SLOTS.includes(m.slot) && p.ui !== 'trade') this.unequip(p, m.slot); break;
@@ -173,14 +177,23 @@ export class Game {
       case 'style': if (m.v === 'attack' || m.v === 'strength' || m.v === 'defence') { p.save.style = m.v; p.dirty = true; } break;
       case 'auto': p.auto = !!m.on; if (!p.auto) p.autoLoot = []; this.send(p, { t: 'auto', on: p.auto }); this.msg(p, p.auto ? 'Auto mode on: you will keep gathering or fighting the same thing, and pick up your loot, until your cargo is full.' : 'Auto mode off.'); break;
       case 'look': if (m.look && typeof m.look === 'object') { p.save.look = cleanLook({ ...m.look, made: true }); p.dirty = true; } break;
-      case 'chat': this.chat(p, m.text); break;
+      case 'chat': {
+        // local testing only: "/event bunny" etc. when the server runs with DEV_EVENTS=1
+        const dv = process.env.DEV_EVENTS === '1' && typeof m.text === 'string' ? /^\/event (bunny|meteor|rift|drone)$/.exec(m.text) : null;
+        if (dv) { p.ev = null; this.startEvent(p, dv[1] as 'bunny'); break; }
+        this.chat(p, m.text); break;
+      }
       case 'pm': this.pm(p, m.to, m.text); break;
       case 'friend': this.friend(p, m.op, m.name); break;
       case 'group': if (typeof m.name === 'string') this.hub.groupOp(p, m.op, m.name); break;
       case 'inspect': if (typeof m.name === 'string') this.inspect(p, m.name); break;
       case 'trade': this.tradeMsg(p, m); break;
+      case 'forge': if (p.ui === 'fab' && int(m.slot, 0, INV_SIZE - 1)) this.forge(p, m.op, m.slot, m.gem, m.idx); break;
+      case 'event': if (p.ev) { this.stop(p); p.evAct = true; } break;
+      case 'minigame': if (p.mini !== null && Number.isFinite(m.score)) this.miniDone(p, m.score); break;
       case 'close': this.setUi(p, null); break;
     }
+    if (m.t !== 'chat' && m.t !== 'pm') p.active = this.tk;
   }
 
   setUi(p: Player, kind: UiKind | null, q: string | null = null, npc: ObjType | null = null) {
@@ -622,6 +635,128 @@ export class Game {
     const cr = Math.round(80 + tot * 4); p.save.credits += cr;
     this.msg(p, `You pry the pod open: ${got.join(', ')} and ${cr} credits. (${p.save.debris.length}/5 pods found)`, 'y');
     if (Math.random() < .12) this.rareFind(p, avg < 30 ? 'void_opal' : 'sunstone', 'salvage');
+    if (Math.random() < .4) { const g = this.gemFor(avg); this.giveOrBank(p, g); this.msg(p, `Tucked in the pod's lining: a ${ITEMS[g].name.toLowerCase()}!`, 'r'); }
+  }
+
+  // ---------- the forge: upgrades, sockets and gems (at the fabricator) ----------
+  private forge(p: Player, op: string, slot: number, gemSlot?: number, idx?: number) {
+    const id = p.save.inv[slot]; if (!id) return;
+    const pay = (credits: number, need: Record<ItemId, number>) => {
+      if (p.save.credits < credits) { this.msg(p, `That costs ${credits.toLocaleString()} credits.`, 'w'); return false; }
+      if (!this.hasAll(p, need)) { this.msg(p, `You need ${Object.entries(need).map(([i, n]) => `${n} ${ITEMS[i].name.toLowerCase()}`).join(' and ')}.`, 'w'); return false; }
+      p.save.credits -= credits; for (const [i, n] of Object.entries(need)) this.removeItem(p, i, n); return true;
+    };
+    const done = (text: string) => { p.dirty = true; this.send(p, { t: 'forged', text }); this.msg(p, text, 'g'); };
+    if (op === 'merge') {
+      const g = gemOf(id); if (!g) return; if (g.tier >= 5) return this.msg(p, 'Radiant gems are as good as gems get.');
+      if (this.count(p, id) < 3) return this.msg(p, 'You need three of the same gem to merge.', 'w');
+      if (p.save.credits < mergeCost(g.tier)) return this.msg(p, `Merging costs ${mergeCost(g.tier)} credits.`, 'w');
+      p.save.credits -= mergeCost(g.tier); this.removeItem(p, id, 3); const out = `gem_${g.type}_${g.tier + 1}`; this.addItem(p, out);
+      return done(`Three gems fuse into a ${ITEMS[out].name.toLowerCase()}!`);
+    }
+    const v = parseItem(id); if (!v) return this.msg(p, 'Only weapons can go in the forge.', 'w');
+    if (op === 'upgrade') {
+      if (v.upg >= MAX_UPGRADE) return this.msg(p, `That weapon is already +${MAX_UPGRADE}.`);
+      const c = upgradeCost(id); if (!pay(c.credits, c.need)) return;
+      const out = variantId(v.base, v.upg + 1, v.gems); p.save.inv[slot] = out; this.gainXp(p, 'fab', 60 * (v.upg + 1));
+      return done(`The forge hums. Your weapon is now ${ITEMS[out].name}.`);
+    }
+    if (op === 'socket') {
+      if (v.gems.length >= MAX_SOCKETS) return this.msg(p, `A weapon can hold at most ${MAX_SOCKETS} sockets.`);
+      const c = socketCost(id); if (!pay(c.credits, c.need)) return;
+      p.save.inv[slot] = variantId(v.base, v.upg, [...v.gems, null]); this.gainXp(p, 'fab', 200);
+      return done(`You drill a socket into the ${ITEMS[v.base].name.toLowerCase()}. (${v.gems.length + 1}/${MAX_SOCKETS})`);
+    }
+    if (op === 'insert') {
+      const gid = gemSlot !== undefined ? p.save.inv[gemSlot] : null, g = gid ? gemOf(gid) : null; if (!gid || !g || gemSlot === undefined) return;
+      const k = v.gems.indexOf(null); if (k < 0) return this.msg(p, 'No empty socket. Drill another, or take a gem out.', 'w');
+      const gems = v.gems.slice(); gems[k] = gid; p.save.inv[gemSlot] = null; p.save.inv[slot] = variantId(v.base, v.upg, gems);
+      return done(`You set the ${ITEMS[gid].name.toLowerCase()} into your weapon: +${g.val}% ${GEMS[g.type].stat}.`);
+    }
+    if (op === 'remove') {
+      if (!Number.isInteger(idx) || !v.gems[idx!]) return;
+      if (this.free(p) < 0) return this.msg(p, 'You need a free cargo slot for the gem.', 'w');
+      if (!pay(300, {})) return;
+      const gems = v.gems.slice(), gid = gems[idx!]!; gems[idx!] = null; p.save.inv[slot] = variantId(v.base, v.upg, gems); this.addItem(p, gid);
+      return done(`You pry the ${ITEMS[gid].name.toLowerCase()} out of its socket.`);
+    }
+  }
+  /** A gem, scaled to how tough the thing was. */
+  private gemFor(lvl: number, bonus = 0): ItemId {
+    const types = Object.keys(GEMS), t = types[Math.floor(Math.random() * types.length)];
+    const tier = Math.max(1, Math.min(5, (lvl < 30 ? 1 : lvl < 60 ? 1 + Math.round(Math.random()) : lvl < 90 ? 2 : 2 + Math.round(Math.random())) + bonus));
+    return `gem_${t}_${tier}`;
+  }
+
+  // ---------- random events: rare, and only for you ----------
+  private eventTick(p: Player) {
+    if (this.arena || p.trade || p.mini !== null) return;
+    if (!p.ev) {
+      if (this.tk % 50 !== p.id % 50 || this.tk - p.active > 200) return;
+      if (Math.random() < EVENT_CHANCE * (1 + p.stats().luck / 100)) this.startEvent(p);
+      return;
+    }
+    const ev = p.ev;
+    if (this.tk > ev.until) { this.msg(p, ev.kind === 'bunny' ? 'The space bunny hops off into the dark. Maybe next time.' : ev.kind === 'rift' ? 'The rift folds shut.' : 'The meteor cools and crumbles to dust.'); p.ev = null; p.evAct = false; return; }
+    // the bunny keeps its distance: it hops away when you get close, but never far from where it appeared
+    if (ev.kind === 'bunny' && this.tk % 2 === 0 && cheb(p.x, p.y, ev.x, ev.y) <= 3) {
+      const opts = DIRS.map(([dx, dy]) => [ev.x + dx * 2, ev.y + dy * 2] as [number, number]).filter(([x, y]) => this.world.passable(x, y) && cheb(x, y, ev.home[0], ev.home[1]) <= 7 && cheb(x, y, p.x, p.y) >= cheb(ev.x, ev.y, p.x, p.y));
+      if (opts.length && Math.random() < .55) [ev.x, ev.y] = opts[Math.floor(Math.random() * opts.length)];
+    }
+    if (!p.evAct) return;
+    const d = cheb(p.x, p.y, ev.x, ev.y);
+    if (d > 1) { if (!p.path.length || this.tk % 2 === 0) this.pathAdj(p, ev.x, ev.y); return; }
+    p.path = [];
+    if (ev.kind === 'bunny') {
+      p.ev = null; p.evAct = false;
+      const gem = this.gemFor(combatLevel(p.save.xp), 1); this.giveOrBank(p, gem); this.giveOrBank(p, 'space_carrot', 2);
+      const cr = 500 + combatLevel(p.save.xp) * 30; p.save.credits += cr; p.dirty = true;
+      this.msg(p, `You catch the space bunny! It wriggles free, but leaves you a ${ITEMS[gem].name.toLowerCase()}, two space carrots and ${cr} credits.`, 'r');
+      this.hub.broadcastAll({ t: 'msg', text: `★ ${p.name} caught a space bunny!`, c: 'r' });
+    } else if (ev.kind === 'rift') {
+      p.ev = null; p.evAct = false; p.mini = this.tk;
+      this.send(p, { t: 'minigame', dur: 15 });
+      this.msg(p, 'You step into the rift. Stars are falling: catch as many as you can!', 'y');
+    } else if (ev.kind === 'meteor') {
+      if (this.tk % 2) return; // one chunk every two ticks
+      if (this.free(p) < 0) { p.evAct = false; return this.cargoFull(p); }
+      p.anim = 'mining'; p.animAt = -1; p.face = Math.sign(ev.x - p.x) || p.face;
+      if (Math.random() < .7) {
+        this.addItem(p, 'meteorite'); ev.n--; this.gainXp(p, 'mining', 40 + p.lvl('mining') * 6);
+        this.msg(p, `You chip off a meteorite chunk. (${ev.n} left)`);
+        if (Math.random() < .2 * (1 + p.stats().luck / 100)) { const g = this.gemFor(p.lvl('mining')); this.giveOrBank(p, g); this.msg(p, `A ${ITEMS[g].name.toLowerCase()} was buried in the rock!`, 'r'); }
+        if (ev.n <= 0) { p.ev = null; p.evAct = false; p.anim = null; this.msg(p, 'You have mined the meteor down to nothing.', 'y'); }
+      }
+    }
+  }
+  private startEvent(p: Player, force?: 'bunny' | 'meteor' | 'rift' | 'drone') {
+    const spot = () => { for (let k = 0; k < 40; k++) { const a = Math.random() * Math.PI * 2, r = 3 + Math.random() * 3, x = Math.round(p.x + Math.cos(a) * r), y = Math.round(p.y + Math.sin(a) * r); if (this.world.passable(x, y) && !this.occupied(x, y)) return [x, y] as [number, number]; } return null; };
+    const at = spot(); if (!at) return;
+    const r = Math.random(), cb = combatLevel(p.save.xp);
+    const kind = force ?? (r < .3 ? 'bunny' : r < .6 ? 'meteor' : r < .8 ? 'rift' : 'drone');
+    if (kind === 'drone') {
+      // a golden drone only you can see: it flees, and it is stuffed with loot
+      const hp = ENEMY.goldbot.hp;
+      this.enemies.push({ owner: p.id, until: this.tk + 100, id: nextDynEnemy++, kind: 'goldbot', x: at[0], y: at[1], hx: at[0], hy: at[1], hp, cd: 0, dead: false, resp: 0, target: null, face: 1, swing: false, dmg: new Map(), teleAt: 0, pat: 0 });
+      this.msg(p, 'A golden treasure drone zips past! Bring it down before it escapes. (Only you can see it.)', 'r');
+      return;
+    }
+    p.ev = { kind, x: at[0], y: at[1], n: kind === 'meteor' ? 5 : 0, until: this.tk + (kind === 'meteor' ? 300 : 100), home: at };
+    if (kind === 'meteor') { this.send(p, { t: 'meteor', x: at[0], y: at[1] }); this.msg(p, 'A meteor screams overhead and slams into the ground nearby! Mine it for meteorite before it cools. (Only you can see it.)', 'r'); }
+    if (kind === 'bunny') this.msg(p, 'A space bunny hops out from behind a rock! Catch it before it gets away. (Only you can see it.)', 'r');
+    if (kind === 'rift') this.msg(p, 'The air tears open: a shimmering rift appears beside you. Step in? (Only you can see it.)', 'r');
+  }
+  private miniDone(p: Player, raw: number) {
+    const el = this.tk - p.mini!; p.mini = null;
+    if (el < 20 || el > 150) return this.msg(p, 'The rift collapses.');
+    const score = Math.max(0, Math.min(40, Math.floor(raw))), cb = combatLevel(p.save.xp);
+    const tier = score >= 25 ? 3 : score >= 15 ? 2 : score >= 8 ? 1 : 0, cr = 200 + score * 40 + cb * 10;
+    p.save.credits += cr; p.dirty = true;
+    let text = `You caught ${score} stars and tumble back out of the rift with ${cr} credits`;
+    if (tier) { const g = this.gemFor([0, 20, 50, 95][tier]); this.giveOrBank(p, g); text += ` and a ${ITEMS[g].name.toLowerCase()}`; }
+    if (score >= 30) { this.giveOrBank(p, 'meteorite', 2); text += ', plus two meteorite chunks'; }
+    this.msg(p, text + '!', 'y');
+    if (score >= 25) this.hub.broadcastAll({ t: 'msg', text: `★ ${p.name} caught ${score} stars in a cosmic rift!`, c: 'r' });
   }
 
   // ---------- social ----------
@@ -795,10 +930,13 @@ export class Game {
       if (!this.players.has(p.id)) continue;
       this.doAction(p);
       if (p.auto) this.autoTick(p);
+      this.eventTick(p);
       if (this.tk % 3 === 0) this.checkVisits(p);
     }
     this.enemyTick();
     this.teleTick();
+    // treasure drones vanish when their time runs out, or when their pilot leaves
+    this.enemies = this.enemies.filter(e => !e.owner || (!e.dead && this.tk < e.until! && this.players.has(e.owner)));
     if (this.arena && this.arena.won && this.tk - this.arena.won > 300) for (const p of [...this.players.values()]) this.hub.leaveArena(p, false);
     this.broadcastState();
   }
@@ -887,7 +1025,7 @@ export class Game {
         this.msg(p, `You ${verb} some ${ITEMS[it].name.toLowerCase()}.`);
         this.questEvent(p, { k: 'gather', item: it });
         this.jobEvent(p, 'gather', o.type);
-        const rare = rollRare(d.skill, d.lvl!, p.lvl(d.skill), Math.random(), Math.random());
+        const lk = 1 + p.stats().luck / 100, rare = rollRare(d.skill, d.lvl!, p.lvl(d.skill), Math.random() / lk, Math.random() / lk);
         if (rare) this.rareFind(p, rare, d.skill);
         if (Math.random() < d.dep!) {
           this.depleted.set(o.id, this.tk + d.resp!);
@@ -916,10 +1054,18 @@ export class Game {
       e.dmg.set(p.id, (e.dmg.get(p.id) || 0) + dmg);
       // Melee styles train Attack, Strength or Defence. Guns always train Ranged, and some Defence too;
       // Longrange splits evenly. Health trains with every hit. Tougher enemies give more.
-      const k = dmg * enemyXpMul(E.lvl);
+      const k = dmg * enemyXpMul(E.lvl) * (1 + st.xpBonus / 100);
       if (st.ranged) { if (p.save.style === 'defence') { this.gainXp(p, 'ranged', k * 2); this.gainXp(p, 'defence', k * 2); } else { this.gainXp(p, 'ranged', k * 3); this.gainXp(p, 'defence', k); } }
       else this.gainXp(p, p.save.style, k * 4);
       this.gainXp(p, 'hull', k * 1.4);
+    }
+    // flamethrowers: the flames also catch everything next to the target
+    if (st.splash) for (const o of this.enemies) {
+      if (o === e || o.dead || cheb(o.x, o.y, e.x, e.y) > 1 || (o.owner && o.owner !== p.id)) continue;
+      const O = ENEMY[o.kind], d3 = Math.random() < hitChance(st.accuracy, (O.def + 8) * 64) ? Math.min(o.hp, 1 + Math.floor(Math.random() * st.maxHit * .6)) : 0;
+      o.hp -= d3; this.splats.push({ on: 'e', id: o.id, d: d3 }); if (o.target === null) o.target = p.id;
+      if (d3) { o.dmg.set(p.id, (o.dmg.get(p.id) || 0) + d3); const k3 = d3 * enemyXpMul(O.lvl) * (1 + st.xpBonus / 100); this.gainXp(p, 'ranged', k3 * 3); this.gainXp(p, 'defence', k3); this.gainXp(p, 'hull', k3 * 1.4); }
+      if (o.hp <= 0) this.kill(o, p);
     }
     // dual wielding: the offhand strikes right after the main hand
     const oh = st.offhand;
@@ -939,7 +1085,7 @@ export class Game {
     if (w?.twoHand && !st.ranged) {
       const dx = Math.sign(e.x - p.x), dy = Math.sign(e.y - p.y); p.cleave = [dx, dy];
       for (const o of this.enemies) {
-        if (o === e || o.dead) continue;
+        if (o === e || o.dead || (o.owner && o.owner !== p.id)) continue;
         const ox = o.x - p.x, oy = o.y - p.y;
         if (Math.max(Math.abs(ox), Math.abs(oy)) !== 1 || ox * dx + oy * dy < 0) continue; // front half, sides included
         const O = ENEMY[o.kind];
@@ -976,7 +1122,7 @@ export class Game {
       this.take(p, g); return;
     }
     const kind = p.autoKind?.enemy; if (!kind) return;
-    const e = this.enemies.filter(x => !x.dead && x.kind === kind && (x.target === null || x.target === p.id) && cheb(x.x, x.y, p.x, p.y) <= 12).sort((a, b) => cheb(a.x, a.y, p.x, p.y) - cheb(b.x, b.y, p.x, p.y))[0];
+    const e = this.enemies.filter(x => !x.dead && !x.owner && x.kind === kind && (x.target === null || x.target === p.id) && cheb(x.x, x.y, p.x, p.y) <= 12).sort((a, b) => cheb(a.x, a.y, p.x, p.y) - cheb(b.x, b.y, p.x, p.y))[0];
     if (e) this.attack(p, e);
   }
 
@@ -995,7 +1141,16 @@ export class Game {
     let top = killer.id, best = -1;
     for (const [id, d] of e.dmg) if (d > best && this.players.has(id)) { best = d; top = id; }
     const drops: number[] = [];
-    for (const [item, a, b, chance] of E.drops) if (Math.random() < chance) drops.push(this.dropGround(e.x, e.y, item, a + Math.floor(Math.random() * (b - a + 1)), top, E.boss ? 400 : 200).id);
+    const luck = 1 + (this.players.get(top)?.stats().luck ?? 0) / 100;
+    for (const [item, a, b, chance] of E.drops) if (Math.random() < Math.min(1, chance * (chance < 1 ? luck : 1))) drops.push(this.dropGround(e.x, e.y, item, a + Math.floor(Math.random() * (b - a + 1)), top, E.boss ? 400 : 200).id);
+    // gems: rare from ordinary enemies, likely from bosses
+    if (Math.random() < (E.boss ? .35 : 1 / 300) * luck) drops.push(this.dropGround(e.x, e.y, this.gemFor(E.lvl, E.boss ? 1 : 0), 1, top, 400).id);
+    if (e.kind === 'goldbot') {
+      const cb = combatLevel(killer.save.xp);
+      drops.push(this.dropGround(e.x, e.y, 'credits', 300 + cb * 60, top, 400).id, this.dropGround(e.x, e.y, this.gemFor(cb, 1), 1, top, 400).id);
+      if (Math.random() < .4) drops.push(this.dropGround(e.x, e.y, 'meteorite', 1 + Math.floor(Math.random() * 2), top, 400).id);
+      this.msg(killer, 'The treasure drone bursts open, spilling loot everywhere!', 'r');
+    }
     // who gets credit: everyone who did damage, their group mates close by who share the quest, and everyone in a boss arena
     const crew = new Set<Player>();
     for (const id of e.dmg.keys()) { const p = this.players.get(id); if (!p) continue; crew.add(p); for (const q of this.hub.groupMates(p)) if (q.game === this && cheb(q.x, q.y, e.x, e.y) <= 20) crew.add(q); }
@@ -1026,6 +1181,16 @@ export class Game {
       const E = ENEMY[e.kind]; e.swing = false;
       if (e.dead) {
         if (this.tk >= e.resp && !this.occupied(e.hx, e.hy)) { e.dead = false; e.hp = E.hp; e.x = e.hx; e.y = e.hy; e.target = null; }
+        continue;
+      }
+      if (e.kind === 'goldbot') {
+        // flee from its pilot, two tiles at a time
+        const o = this.players.get(e.owner!); if (!o) continue;
+        for (let k = 0; k < 2; k++) {
+          const opts = DIRS.map(([dx, dy]) => [e.x + dx, e.y + dy] as [number, number]).filter(([x, y]) => this.world.passable(x, y) && !this.occupied(x, y) && cheb(x, y, e.hx, e.hy) <= 8);
+          const away = opts.sort((a, b) => cheb(b[0], b[1], o.x, o.y) - cheb(a[0], a[1], o.x, o.y))[0];
+          if (away && cheb(o.x, o.y, e.x, e.y) <= 4 && Math.random() < .6) { e.face = Math.sign(away[0] - e.x) || e.face; [e.x, e.y] = away; }
+        }
         continue;
       }
       let t = e.target !== null ? this.players.get(e.target) : undefined;
@@ -1145,12 +1310,15 @@ export class Game {
         look: [l.skin, l.suit, l.accent, l.head, l.body], ag: p.save.agility ? p.lvl('agility') : 0, hop: p.hop ? p.hop.obj.id : -1,
       };
     });
-    const enemies: EnemyView[] = this.enemies.filter(e => !e.dead).map(e => ({ id: e.id, kind: e.kind, x: e.x, y: e.y, hp: e.hp, face: e.face, fight: e.target !== null, swing: e.swing }));
+    const all = this.enemies.filter(e => !e.dead).map(e => ({ id: e.id, kind: e.kind, x: e.x, y: e.y, hp: e.hp, face: e.face, fight: e.target !== null, swing: e.swing }));
     const dep = [...this.depleted.keys()];
+    const owned = new Map(this.enemies.filter(e => e.owner).map(e => [e.id, e.owner!]));
     const tele: TeleView[] = this.teles.map(t => ({ id: t.id, tiles: [...t.tiles], from: t.from, at: t.at }));
     for (const p of this.players.values()) {
       const ground: GroundView[] = this.ground.map(g => ({ id: g.id, x: g.x, y: g.y, item: g.item, q: g.q, mine: g.owner === null || g.owner === p.id || this.tk >= g.publicAt }));
-      this.send(p, { t: 'tick', tk: this.tk, players, enemies, dep, ground, splats: this.splats, tele });
+      const enemies = all.filter(v => !owned.has(v.id) || owned.get(v.id) === p.id);
+      const ev = p.ev ? { kind: p.ev.kind, x: p.ev.x, y: p.ev.y, n: p.ev.n, until: p.ev.until } : null;
+      this.send(p, { t: 'tick', tk: this.tk, players, enemies, dep, ground, splats: this.splats, tele, ev });
       if (p.dirty) { p.dirty = false; this.send(p, { t: 'self', save: p.save }); if (p.trade) this.sendTrade(p.trade); }
     }
   }

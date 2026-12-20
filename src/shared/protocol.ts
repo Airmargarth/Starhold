@@ -35,6 +35,9 @@ export type C2S =
   | { t: 'trade'; op: 'unoffer'; idx: number }
   | { t: 'trade'; op: 'credits'; amount: number }
   | { t: 'trade'; op: 'accept' | 'decline' }
+  | { t: 'forge'; op: 'upgrade' | 'socket' | 'insert' | 'remove' | 'merge'; slot: number; gem?: number; idx?: number }
+  | { t: 'event' }
+  | { t: 'minigame'; score: number }
   | { t: 'close' };
 
 export interface PlayerView {
@@ -55,6 +58,8 @@ export interface Splat { on: 'p' | 'e'; id: number; d: number; dodge?: boolean }
 export interface TeleView { id: number; tiles: number[]; from: number; at: number }
 export interface TradeOffer { items: ItemId[]; credits: number }
 export interface TradeView { with: string; stage: 1 | 2; mine: TradeOffer; theirs: TradeOffer; mySlots: number[]; meOk: boolean; themOk: boolean; theirFree: number }
+/** Your own random event: only you can see it. */
+export interface EventView { kind: 'bunny' | 'meteor' | 'rift'; x: number; y: number; n: number; until: number }
 export interface GroupMember { name: string; hp: number; max: number; world: MapId; leader: boolean }
 
 /** Server → browser. */
@@ -62,7 +67,7 @@ export type S2C =
   | { t: 'authFail'; reason: string; mode?: string }
   | { t: 'welcome'; id: number; name: string; save: PlayerSave; token: string; version: string; map: MapId }
   | { t: 'self'; save: PlayerSave }
-  | { t: 'tick'; tk: number; players: PlayerView[]; enemies: EnemyView[]; dep: number[]; ground: GroundView[]; splats: Splat[]; tele: TeleView[] }
+  | { t: 'tick'; tk: number; players: PlayerView[]; enemies: EnemyView[]; dep: number[]; ground: GroundView[]; splats: Splat[]; tele: TeleView[]; ev: EventView | null }
   | { t: 'msg'; text: string; c?: 'g' | 'w' | 'y' | 'r' }
   | { t: 'rare'; item: string }
   | { t: 'chat'; id: number; name: string; text: string }
@@ -78,6 +83,12 @@ export type S2C =
   | { t: 'group'; members: GroupMember[] | null }
   | { t: 'inspect'; name: string; cb: number; levels: Record<SkillId, number>; eq: Record<EquipSlot, ItemId | null>; agility: boolean }
   | { t: 'auto'; on: boolean }
+  | { t: 'meteor'; x: number; y: number }
+  | { t: 'minigame'; dur: number }
+  | { t: 'forged'; text: string }
+  | { t: 'meteor'; x: number; y: number }
+  | { t: 'minigame'; dur: number }
+  | { t: 'forged'; text: string }
   | { t: 'xp'; skill: SkillId; amt: number }
   | { t: 'lvl'; skill: SkillId; level: number; note: string }
   | { t: 'online'; names: string[] }

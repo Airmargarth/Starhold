@@ -68,6 +68,9 @@ export interface Scene {
   puzzle: { shrine: number; seq: number[]; idx: number; go: number; until: number; t0: number; end?: string } | null;
   /** Where the current quest step wants you to walk. */
   goal: { x: number; y: number } | null;
+  /** Your own random event, and a meteor falling right now (ms). */
+  ev: { kind: 'bunny' | 'meteor' | 'rift'; x: number; y: number; n: number; px: number; py: number } | null;
+  meteorFall: { x: number; y: number; t0: number } | null;
 }
 
 let ctx: CanvasRenderingContext2D;
@@ -90,7 +93,7 @@ function blob(cx: number, cy: number, r: number, sv: number, pts = 8) {
   for (let i = 0; i < pts; i++) { const a = i / pts * Math.PI * 2, rr = r * (.78 + hash(sv, i) * .35), x = cx + Math.cos(a) * rr, y = cy + Math.sin(a) * rr * .82; i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
   ctx.closePath();
 }
-function bar(cx: number, y: number, f: number) { ctx.fillStyle = '#600'; ctx.fillRect(cx - 14, y, 28, 4); ctx.fillStyle = '#3f3'; ctx.fillRect(cx - 14, y, 28 * Math.max(0, f), 4); }
+function bar(cx: number, y: number, f: number) { ctx.fillStyle = '#600'; ctx.fillRect(cx - 14, y, 28, 4); ctx.fillStyle = '#3f3'; ctx.fillRect(cx - 14, y, 28 * Math.max(0, Math.min(1, f)), 4); }
 
 function drawStars(cw: number, ch: number, t: number) {
   const ox = S.camX * .3, oy = S.camY * .3, G = 70;
@@ -553,6 +556,29 @@ function drawGate(o: WorldObj, cx: number, cy: number, t: number, now: number) {
   }
   ctx.restore();
 }
+/** Your private random events: a space bunny, a meteor, a rift. */
+function drawEvent(ev: NonNullable<Scene['ev']>, cx: number, cy: number, t: number) {
+  if (ev.kind === 'bunny') {
+    const hop = Math.abs(Math.sin(t * 5)) * 6; shadow(cx, cy + 12, 9);
+    ctx.fillStyle = '#f4f0ff'; ctx.beginPath(); ctx.ellipse(cx, cy + 2 - hop, 10, 8, 0, 0, 7); ctx.fill();
+    ctx.beginPath(); ctx.arc(cx + 7, cy - 6 - hop, 6, 0, 7); ctx.fill();
+    for (const ex of [4, 9]) { ctx.beginPath(); ctx.ellipse(cx + ex, cy - 17 - hop, 2.2, 7, ex === 4 ? -.2 : .2, 0, 7); ctx.fill(); }
+    ctx.fillStyle = '#ffb8d8'; for (const ex of [4, 9]) { ctx.beginPath(); ctx.ellipse(cx + ex, cy - 17 - hop, 1, 5, ex === 4 ? -.2 : .2, 0, 7); ctx.fill(); }
+    ctx.save(); ctx.strokeStyle = '#8ad8ffaa'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(cx + 7, cy - 7 - hop, 9, 0, 7); ctx.stroke(); ctx.restore(); // its little space helmet
+    ctx.fillStyle = '#1a1420'; ctx.fillRect(cx + 9, cy - 8 - hop, 1.6, 1.6); ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(cx - 10, cy - hop, 3, 0, 7); ctx.fill();
+  } else if (ev.kind === 'meteor') {
+    shadow(cx, cy + 10, 22); ctx.fillStyle = '#2a1e1a'; ctx.beginPath(); ctx.ellipse(cx, cy + 6, 24, 10, 0, 0, 7); ctx.fill();
+    ctx.save(); const p = .6 + .4 * Math.sin(t * 3); ctx.shadowColor = '#ff7a3a'; ctx.shadowBlur = 18 * p;
+    ctx.fillStyle = '#4a3a36'; blob(cx, cy - 6, 15 + ev.n, 77, 8); ctx.fill();
+    ctx.fillStyle = `rgba(255,${120 + 80 * p | 0},60,.9)`; for (let k = 0; k < 6; k++) ctx.fillRect(cx - 10 + hash(k, 3) * 20, cy - 16 + hash(3, k) * 18, 3, 3);
+    ctx.restore();
+    ctx.fillStyle = '#ffffff22'; for (let k = 0; k < 3; k++) { ctx.beginPath(); ctx.arc(cx + Math.sin(t + k) * 4, cy - 24 - ((t * 12 + k * 9) % 20), 3, 0, 7); ctx.fill(); }
+  } else {
+    ctx.save(); ctx.translate(cx, cy - 16); ctx.rotate(t * .8); ctx.shadowColor = '#c89aff'; ctx.shadowBlur = 20;
+    for (let k = 0; k < 3; k++) { ctx.rotate(Math.PI * 2 / 3); ctx.strokeStyle = k % 2 ? '#c89aff' : '#8ad8ff'; ctx.lineWidth = 3; ctx.beginPath(); ctx.ellipse(0, 0, 16, 7, 0, 0, Math.PI * 1.3); ctx.stroke(); }
+    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(0, 0, 4 + Math.sin(t * 4) * 1.5, 0, 7); ctx.fill(); ctx.restore();
+  }
+}
 /** Floor decals: shrine plates, the red tiles of boss attacks, and the quest marker. */
 function drawOverlays(cells: [number, number, number, number, number][], now: number) {
   const red = new Map<number, number>();
@@ -667,7 +693,7 @@ function drawPlayer(p: RPlayer, t: number, now: number) {
   const w = p.w ? ITEMS[p.w] : null, ar = p.a ? ITEMS[p.a] : null, hm = p.h ? ITEMS[p.h] : null, lg = p.l ? ITEMS[p.l] : null;
   let tool: Tool | null = null;
   if (p.anim) { const slow = p.anim === 'forage' || p.anim === 'cook' || p.anim === 'tailor'; tool = { c: p.anim === 'mining' ? '#ffd25a' : p.anim === 'forage' ? '#5fd4c4' : p.anim === 'tailor' ? '#e8dcb0' : p.anim === 'cook' || p.anim === 'fab' || p.anim === 'refine' ? '#c8c2d6' : '#ff6b4a', w: 3, l: 12, a: Math.sin(t * (slow ? 6 : 20)) * (p.anim === 'forage' ? .6 : .15) }; }
-  else if (w) { const sw = Math.max(0, 1 - (now - p.swingAt) / 300), sh = w.icon[0]; tool = sh === 'gun' ? { c: w.icon[1], w: 5, l: 12, a: .25 - sw * .5 } : { c: w.icon[1], w: sh === 'lance' ? 3 : sh === 'maul' ? 6 : 4, l: sh === 'lance' ? 20 : sh === 'maul' ? 16 : 14, a: -.6 + sw * 1.6 }; }
+  else if (w) { const sw = Math.max(0, 1 - (now - p.swingAt) / 300), sh = w.icon[0]; tool = sh === 'gun' || sh === 'rifle' || sh === 'flamer' ? { c: w.icon[1], w: sh === 'gun' ? 5 : 6, l: sh === 'rifle' ? 20 : sh === 'flamer' ? 15 : 12, a: .25 - sw * .5 } : { c: w.icon[1], w: sh === 'lance' ? 3 : sh === 'maul' ? 6 : 4, l: sh === 'lance' ? 20 : sh === 'maul' ? 16 : 14, a: -.6 + sw * 1.6 }; }
   const lunge = w && !p.anim ? Math.max(0, 1 - (now - p.swingAt) / 250) : 0;
   const lk = p.look ?? [0, p.id % SUITS.length, 0, 0, 0];
   if (p.ag) drawAura(cx, cy, p, t);
@@ -719,10 +745,12 @@ function drawEnemyTags(e: REnemy) {
 }
 function drawEnemy(e: REnemy, t: number, now: number) {
   const [cx, cy] = scr(e.px, e.py), sw = Math.max(0, 1 - (now - e.swingAt) / 300), f = screenFace('e' + e.id, cx + S.camX, cy + S.camY, e.face || 1)[0];
-  if (e.kind === 'drone') {
-    const b = Math.sin(t * 3 + e.hx) * 3; shadow(cx, cy + 12, 10);
-    ctx.fillStyle = '#8f95a3'; ctx.beginPath(); ctx.ellipse(cx, cy - 6 + b, 13, 7, 0, 0, 7); ctx.fill();
-    ctx.fillStyle = '#bfc4cf'; ctx.beginPath(); ctx.ellipse(cx, cy - 9 + b, 9, 4, 0, 0, 7); ctx.fill();
+  if (e.kind === 'drone' || e.kind === 'goldbot') {
+    const gold = e.kind === 'goldbot', b = Math.sin(t * 3 + e.hx) * 3; shadow(cx, cy + 12, 10);
+    if (gold) { ctx.save(); ctx.shadowColor = '#ffd25a'; ctx.shadowBlur = 16; }
+    ctx.fillStyle = gold ? '#c8941a' : '#8f95a3'; ctx.beginPath(); ctx.ellipse(cx, cy - 6 + b, 13, 7, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = gold ? '#ffe08a' : '#bfc4cf'; ctx.beginPath(); ctx.ellipse(cx, cy - 9 + b, 9, 4, 0, 0, 7); ctx.fill();
+    if (gold) ctx.restore();
     ctx.save(); ctx.fillStyle = '#ff4a4a'; ctx.shadowColor = '#f44'; ctx.shadowBlur = 8; ctx.beginPath(); ctx.arc(cx + f * 5, cy - 5 + b, 2.5 + sw * 2, 0, 7); ctx.fill(); ctx.restore();
     ctx.strokeStyle = '#bfc4cf'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(cx - 13, cy - 6 + b); ctx.lineTo(cx - 18, cy - 12 + b); ctx.moveTo(cx + 13, cy - 6 + b); ctx.lineTo(cx + 18, cy - 12 + b); ctx.stroke();
   } else if (e.kind === 'crawler') {
@@ -878,7 +906,7 @@ const OBJ_LIGHT: Partial<Record<string, [number, string, number]>> = {
   viridium: [50, '#7dffb0', .45], solarite: [110, '#ffd25a', .9], voidsteel: [40, '#b8a8ff', .35], starcore: [120, '#ff9ad8', .95],
   lumen: [100, '#a8fff0', .85], glowfruit: [80, '#7dffb0', .75], starbloom: [70, '#ff9ad8', .7], stargate: [150, '#5fd4c4', .7], supergate: [190, '#ff9ad8', .8],
 };
-const ENEMY_LIGHT: Partial<Record<EnemyKind, [number, string, number]>> = { stinger: [40, '#ffd25a', .4], shade: [50, '#7dffb0', .5], hydra: [200, '#7dffb0', .9], seraph: [90, '#ff9ad8', .75], devourer: [70, '#ff9ad8', .6], sovereign: [240, '#ffe08a', .95], hound: [80, '#ff7a3a', .7], wraith: [90, '#9ee8ff', .75], warden: [200, '#9ee8ff', .9], drone: [40, '#ff4a4a', .5], sentinel: [60, '#ff6b4a', .6], golem: [60, '#eef2ff', .55], stalker: [60, '#5fd4c4', .6], queen: [190, '#c89aff', .9], guardian: [200, '#6ab8ff', .9], colossus: [240, '#ff9ad8', .95] };
+const ENEMY_LIGHT: Partial<Record<EnemyKind, [number, string, number]>> = { stinger: [40, '#ffd25a', .4], shade: [50, '#7dffb0', .5], hydra: [200, '#7dffb0', .9], seraph: [90, '#ff9ad8', .75], devourer: [70, '#ff9ad8', .6], sovereign: [240, '#ffe08a', .95], hound: [80, '#ff7a3a', .7], wraith: [90, '#9ee8ff', .75], warden: [200, '#9ee8ff', .9], drone: [40, '#ff4a4a', .5], goldbot: [90, '#ffd25a', .8], sentinel: [60, '#ff6b4a', .6], golem: [60, '#eef2ff', .55], stalker: [60, '#5fd4c4', .6], queen: [190, '#c89aff', .9], guardian: [200, '#6ab8ff', .9], colossus: [240, '#ff9ad8', .95] };
 
 export function render(c: CanvasRenderingContext2D, scene: Scene, cw: number, ch: number, t: number) {
   ctx = c; S = scene;
@@ -938,6 +966,8 @@ export function render(c: CanvasRenderingContext2D, scene: Scene, cw: number, ch
       if ((o.type === 'stargate' && (S.ringUp || S.world.id !== 'kessra')) || (o.type === 'supergate' && S.superUp)) { const dl = S.dials.get(o.id), on = dl && now - dl.t0 < 11 * 600 + 1500 && dl.ok; lights.push({ x: cx, y: cy - 40, r: on ? 260 : 120, c: '#6ab8ff', k: on ? 1 : .5 }); }
     }
   }
+  if (S.ev) { const ev = S.ev, [cx, cy] = scr(ev.px, ev.py); items.push([depth(ev.px + .5, ev.py + .5) + .02, () => drawEvent(ev, cx, cy, t)]); hitBoxes.push({ x0: cx - 22, y0: cy - 40, x1: cx + 22, y1: cy + 16, tx: ev.x, ty: ev.y, d: depth(ev.x + .5, ev.y + .5) + .02 });
+    lights.push({ x: cx, y: cy - 12, r: 120, c: ev.kind === 'meteor' ? '#ff9a5a' : ev.kind === 'rift' ? '#c89aff' : '#ffffff', k: .8 }); }
   for (const g of S.ground) { const [cx, cy] = scr(g.x, g.y); items.push([depth(g.x + .5, g.y + .5) - .2, () => { ctx.globalAlpha = g.mine ? 1 : .45; ctx.drawImage(ICON[g.item].c, cx - 10, cy - 12, 20, 20); ctx.globalAlpha = 1; }]); }
   for (const e of S.enemies) {
     const [cx, cy] = scr(e.px, e.py), bigE = !!ENEMY[e.kind].boss, dd = depth(e.px + .5, e.py + .5) + .02;
@@ -959,6 +989,12 @@ export function render(c: CanvasRenderingContext2D, scene: Scene, cw: number, ch
   // darkness and light, then particles and bolts glowing on top
   drawLighting(ctx, cw, ch, S.dark, lights);
   drawParticles(ctx, scr);
+  if (S.meteorFall) {
+    const m = S.meteorFall, k = (now - m.t0) / 900;
+    if (k < 1) { const [tx, ty] = scr(m.x, m.y), sx = tx + 260 * (1 - k), sy = ty - 420 * (1 - k);
+      ctx.save(); ctx.shadowColor = '#ff9a5a'; ctx.shadowBlur = 24; const g = ctx.createLinearGradient(sx + 120, sy - 190, sx, sy); g.addColorStop(0, '#ff9a5a00'); g.addColorStop(1, '#fff2c8');
+      ctx.strokeStyle = g; ctx.lineWidth = 7; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(sx + 120, sy - 190); ctx.lineTo(sx, sy); ctx.stroke(); ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(sx, sy, 6, 0, 7); ctx.fill(); ctx.restore(); }
+  }
   for (const b of S.bolts) {
     const [ax, ay] = scr(b.x0, b.y0), [bx, by] = scr(b.x1, b.y1), k = Math.min(1, (now - b.t) / 220);
     const x0 = ax, y0 = ay - 14, x1 = bx, y1 = by - 14;

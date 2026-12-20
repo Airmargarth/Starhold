@@ -19,7 +19,7 @@ export const SLOT_NAME: Record<EquipSlot, string> = { weapon: 'Weapon', head: 'H
 
 export type IconShape = 'gun' | 'ore' | 'crystal' | 'scrap' | 'chip' | 'ration' | 'gel' | 'blade' | 'lance' | 'cutter' | 'maul' | 'plate' | 'helmet' | 'legs' | 'gloves' | 'boots'
   | 'coin' | 'mushroom' | 'pod' | 'meat' | 'bowl' | 'pie' | 'burnt' | 'ingot' | 'spool' | 'fabric' | 'chitin' | 'cell' | 'weed'
-  | 'gem' | 'relic' | 'amulet' | 'core' | 'flower' | 'shield' | 'targe' | 'scope' | 'greatsword' | 'fibre' | 'dagger';
+  | 'gem' | 'relic' | 'amulet' | 'core' | 'flower' | 'shield' | 'targe' | 'scope' | 'greatsword' | 'fibre' | 'dagger' | 'rifle' | 'flamer' | 'meteor' | 'carrot';
 export interface ItemDef {
   name: string;
   value: number;
@@ -33,6 +33,8 @@ export interface ItemDef {
   weight?: 'heavy' | 'medium' | 'light'; // armour type, for set bonuses
   eva?: number; // evasion bonus in percent (targes)
   dagger?: boolean; // an offhand-only weapon
+  splash?: boolean; // flamethrowers: also scorches enemies next to the target
+  upg?: number; gems?: (ItemId | null)[]; base?: ItemId; // upgraded or socketed weapons (see the forge below)
   req?: [SkillId, number];
   rare?: boolean; // a rare find from gathering: shown in gold
 }
@@ -126,6 +128,8 @@ const BASE_ITEMS: Record<string, ItemDef> = {
   iridium_fibre: { name: 'Iridium fibre', value: 120, icon: ['fibre', '#b8a8ff'], examine: 'Violet metal thread. Weaves into medium armour.' },
   viridium_fibre: { name: 'Viridium fibre', value: 600, icon: ['fibre', '#4fe08a'], examine: 'Living green metal thread.' },
   starcore_fibre: { name: 'Starcore fibre', value: 1500, icon: ['fibre', '#ff9ad8'], examine: 'A thread of starfire.' },
+  meteorite: { name: 'Meteorite chunk', value: 900, icon: ['meteor', '#ff9a5a'], examine: 'Still warm from the sky. The forge needs it for sockets and high upgrades. Everyone wants some.' },
+  space_carrot: { name: 'Space carrot', value: 400, heal: 60, icon: ['carrot', '#ff8f3a'], examine: 'A gift from a space bunny. Restores 60 health. Crunchy.' },
   credits: { name: 'Credits', value: 1, icon: ['coin', '#ffd25a'], examine: 'Outpost scrip.' },
 };
 
@@ -301,6 +305,14 @@ for (const t of TIERS) {
     const g = t.gun;
     BASE_ITEMS[g.id] = { name: g.name, value: Math.round(value * 2 * 1.9), slot: 'weapon', acc: g.acc, pow: g.pow, spd: g.spd, range: g.range, req: ['ranged', t.lvl], icon: ['gun', t.color], examine: g.examine };
     CRAFT[t.station].push({ out: g.id, need: { [t.mat]: 2, ...(g.extra || {}) }, lvl: t.lvl + 2, xp: t.xpPer * 2 });
+    // two-handed guns: a longrifle for range and big hits, a flamethrower that scorches a crowd up close
+    const rid = `${t.id}_longrifle`, racc = Math.round(g.acc * 1.2), rpow = Math.round(g.pow * 1.4);
+    BASE_ITEMS[rid] = { name: `${t.name} longrifle`, value: Math.round(value * 3 * 1.9), slot: 'weapon', twoHand: true, acc: racc, pow: rpow, spd: 6, range: g.range + 3, req: ['ranged', t.lvl + 3], icon: ['rifle', t.color], examine: `Two-handed. Slow, long range (${g.range + 3} tiles), hits hard. Power +${rpow}.` };
+    CRAFT[t.station].push({ out: rid, need: { [t.mat]: 3, ...(g.extra || {}) }, lvl: t.lvl + 4, xp: t.xpPer * 3 });
+    const fid = `${t.id}_flamethrower`, fpow = Math.round(g.pow * 1.15);
+    BASE_ITEMS[fid] = { name: `${t.name} flamethrower`, value: Math.round(value * 3 * 1.9), slot: 'weapon', twoHand: true, splash: true, acc: Math.round(g.acc * 1.05), pow: fpow, spd: 4, range: 3, req: ['ranged', t.lvl + 5], icon: ['flamer', t.color], examine: `Two-handed. Short range (3 tiles); the flames also scorch everything next to your target. Power +${fpow}.` };
+    CRAFT[t.station].push({ out: fid, need: { [t.mat]: 3, reactor_cell: t.lvl >= 25 ? 1 : 0, ...(g.extra || {}) }, lvl: t.lvl + 6, xp: t.xpPer * 3 });
+    pieces.push(rid, fid);
     // an offhand targeting sight for gunners
     const cid = `${t.id}_sight`, cacc = Math.round(g.acc * .3), cdef = Math.max(1, Math.round(t.total * .05));
     BASE_ITEMS[cid] = { name: `${t.name} sight`, value: Math.round(value * 1.9), slot: 'off', acc: cacc, def: cdef, req: ['ranged', t.lvl], icon: ['scope', t.color], examine: `Offhand targeting sight. Ranged accuracy +${cacc}, armour +${cdef}.` };
@@ -323,8 +335,74 @@ for (const t of TIERS) {
 }
 for (const list of Object.values(CRAFT)) list.sort((a, b) => a.lvl - b.lvl);
 
-export const ITEMS: Record<ItemId, ItemDef> = BASE_ITEMS;
-export const isItem = (id: unknown): id is ItemId => typeof id === 'string' && Object.prototype.hasOwnProperty.call(ITEMS, id);
+for (const list of Object.values(CRAFT)) for (const r of list) for (const k of Object.keys(r.need)) if (!r.need[k]) delete r.need[k];
+
+// ---- Gems ----
+// Socketed into weapons. Merge three of a tier into one of the next.
+export type GemType = 'luck' | 'fury' | 'focus' | 'guard' | 'insight';
+export const GEMS: Record<GemType, { name: string; color: string; stat: string; vals: number[] }> = {
+  luck: { name: 'Fortune', color: '#7dffb0', stat: 'luck', vals: [2, 4, 6, 8, 12] },
+  fury: { name: 'Fury', color: '#ff4a4a', stat: 'damage', vals: [2, 3, 5, 7, 10] },
+  focus: { name: 'Focus', color: '#6ab8ff', stat: 'accuracy', vals: [3, 5, 8, 11, 15] },
+  guard: { name: 'Bulwark', color: '#ffd25a', stat: 'damage reduction', vals: [1, 2, 3, 4, 6] },
+  insight: { name: 'Insight', color: '#c89aff', stat: 'combat xp', vals: [3, 5, 8, 12, 18] },
+};
+export const GEM_TIERS = ['Chipped', 'Flawed', 'Clear', 'Flawless', 'Radiant'];
+for (const [t, g] of Object.entries(GEMS) as [GemType, (typeof GEMS)[GemType]][]) g.vals.forEach((v, i) => {
+  BASE_ITEMS[`gem_${t}_${i + 1}`] = { name: `${GEM_TIERS[i]} ${g.name} gem`, value: 300 * 3 ** i, icon: ['gem', g.color], examine: `Socket it into a weapon at the fabricator: +${v}% ${g.stat}.${i < 4 ? ' Merge three into one of the next tier.' : ''}` };
+});
+export const gemOf = (id: ItemId) => { const m = /^gem_(luck|fury|focus|guard|insight)_([1-5])$/.exec(id); return m ? { type: m[1] as GemType, tier: Number(m[2]), val: GEMS[m[1] as GemType].vals[Number(m[2]) - 1] } : null; };
+
+// ---- Upgraded and socketed weapons ----
+// A weapon's upgrades and sockets live in its item id: "titan_maul@3#gem_fury_2,_" is a Titanium maul +3 with two
+// sockets, one holding a Flawed Fury gem. Every place that looks items up gets the upgraded numbers automatically.
+export const MAX_UPGRADE = 10, MAX_SOCKETS = 3;
+export const isForgeable = (base: ItemId) => { const it = BASE_ITEMS[base]; return !!it && !!it.pow && (it.slot === 'weapon' || !!it.dagger); };
+export function parseItem(id: ItemId): { base: ItemId; upg: number; gems: (ItemId | null)[] } | null {
+  const m = /^([a-z0-9_]+)(?:@(\d{1,2}))?(?:#([a-z0-9_,]*))?$/.exec(id); if (!m || !isForgeable(m[1])) return null;
+  const upg = m[2] ? Number(m[2]) : 0, gems = m[3] === undefined ? [] : m[3].split(',').map(g => g === '_' ? null : g);
+  if (upg > MAX_UPGRADE || gems.length > MAX_SOCKETS || gems.some(g => g !== null && !gemOf(g))) return null;
+  return { base: m[1], upg, gems };
+}
+export const variantId = (base: ItemId, upg: number, gems: (ItemId | null)[]) => base + (upg ? `@${upg}` : '') + (gems.length ? '#' + gems.map(g => g ?? '_').join(',') : '');
+const variants = new Map<string, ItemDef | null>();
+function variant(id: string): ItemDef | undefined {
+  if (variants.has(id)) return variants.get(id) ?? undefined;
+  const v = parseItem(id); let d: ItemDef | null = null;
+  if (v && (v.upg || v.gems.length)) {
+    const b = BASE_ITEMS[v.base], k = 1 + v.upg * .04, ka = 1 + v.upg * .03;
+    const gemText = v.gems.length ? ` Sockets: ${v.gems.map(g => g ? `${BASE_ITEMS[g].name} (+${gemOf(g)!.val}% ${GEMS[gemOf(g)!.type].stat})` : 'empty').join(', ')}.` : '';
+    d = { ...b, base: v.base, upg: v.upg, gems: v.gems, name: `${b.name}${v.upg ? ` +${v.upg}` : ''}`, pow: Math.round((b.pow ?? 0) * k), acc: Math.round((b.acc ?? 0) * ka),
+      value: Math.round(b.value * (1 + v.upg * .35) + v.gems.reduce((a, g) => a + (g ? BASE_ITEMS[g].value : 150), 0)), examine: `${b.examine}${v.upg ? ` Upgraded +${v.upg}.` : ''}${gemText}` };
+  }
+  variants.set(id, d); return d ?? undefined;
+}
+export const ITEMS: Record<ItemId, ItemDef> = new Proxy(BASE_ITEMS, {
+  get(t, k) { if (typeof k !== 'string' || Object.prototype.hasOwnProperty.call(t, k)) return Reflect.get(t, k); return variant(k); },
+});
+export const isItem = (id: unknown): id is ItemId => typeof id === 'string' && (Object.prototype.hasOwnProperty.call(BASE_ITEMS, id) || !!variant(id));
+/** The base weapon an item was made from, for icons and recipes. */
+export const baseOf = (id: ItemId) => ITEMS[id]?.base ?? id;
+/** The material a weapon's own recipe uses most, for upgrade costs. */
+export function forgeMat(base: ItemId): ItemId {
+  for (const list of Object.values(CRAFT)) { const r = list.find(x => x.out === base); if (r) return Object.entries(r.need).sort((a, b) => b[1] - a[1])[0][0]; }
+  return 'reactor_cell';
+}
+/** What the next upgrade costs. */
+export function upgradeCost(id: ItemId) {
+  const it = ITEMS[id], v = parseItem(id)!, n = v.upg, base = BASE_ITEMS[v.base];
+  const need: Record<ItemId, number> = { [forgeMat(v.base)]: 1 + Math.floor(n / 2) };
+  if (n >= 5) need.meteorite = n - 4;
+  return { credits: Math.round(base.value * .6 * (n + 1) + 50), need, next: n + 1, item: it };
+}
+export const socketCost = (id: ItemId) => { const k = parseItem(id)!.gems.length; return { credits: 400 * (k + 1) ** 2, need: { meteorite: k + 1 } as Record<ItemId, number> }; };
+export const mergeCost = (tier: number) => 200 * tier * tier;
+/** Sockets add up across the weapon and an offhand weapon. */
+export function gemBonus(eq: Record<string, ItemId | null>) {
+  const b: Record<GemType, number> = { luck: 0, fury: 0, focus: 0, guard: 0, insight: 0 };
+  for (const s of ['weapon', 'off']) { const id = eq[s]; const g = id ? ITEMS[id]?.gems : null; if (g) for (const x of g) if (x) { const o = gemOf(x)!; b[o.type] += o.val; } }
+  return b;
+}
 
 // ---- World objects ----
 export type ObjType = 'ferrite' | 'cobalt' | 'xenite' | 'titanium' | 'aurium' | 'iridium' | 'emberite' | 'cryonite' | 'viridium' | 'solarite' | 'voidsteel' | 'starcore' | 'wreck' | 'hulk'
@@ -405,7 +483,7 @@ export const OBJ: Record<ObjType, ObjDef> = {
 
 // ---- Enemies ----
 export type EnemyKind = 'drone' | 'rat' | 'crawler' | 'sentinel' | 'stalker' | 'golem' | 'hound' | 'wraith' | 'queen' | 'warden'
-  | 'stinger' | 'brute' | 'shade' | 'hydra' | 'seraph' | 'devourer' | 'sovereign' | 'guardian' | 'colossus';
+  | 'stinger' | 'brute' | 'shade' | 'hydra' | 'seraph' | 'devourer' | 'sovereign' | 'guardian' | 'colossus' | 'goldbot';
 /** circle: around every player. nova: around the boss. ring: everywhere except close to the boss. cross: lines through the boss. */
 export type TelePattern = 'circle' | 'nova' | 'ring' | 'cross';
 export interface EnemyDef {
@@ -432,6 +510,7 @@ export const ENEMY: Record<EnemyKind, EnemyDef> = {
   sovereign: { name: 'The Zenith Sovereign', boss: true, leash: 30, tele: { every: 7, warn: 3, r: 9, dmg: [42, 60], pats: ['circle', 'nova', 'ring', 'circle', 'cross'], msg: 'The Sovereign raises its blade. Starfire is falling!' }, lvl: 110, hp: 8000, att: 102, def: 100, max: 34, spd: 5, aggro: 30, resp: 999999, drops: [['credits', 20000, 40000, 1], ['starcore', 6, 10, 1], ['reactor_cell', 3, 5, 1], ['starbloom_tea', 3, 5, 1], ['sovereign_crown', 1, 1, .3], ['sovereign_blade', 1, 1, .3]], examine: 'The last ruler of a shattered empire.' },
   guardian: { name: 'The Ring Guardian', boss: true, story: true, leash: 30, tele: { every: 7, warn: 3, r: 4, dmg: [20, 30], pats: ['circle', 'cross', 'nova', 'circle'], msg: 'Glyphs blaze on the Guardian. Get clear!' }, lvl: 66, hp: 2000, att: 60, def: 58, max: 19, spd: 5, aggro: 30, resp: 999999, drops: [['credits', 4000, 6000, 1], ['reactor_cell', 2, 3, 1], ['titan_ingot', 3, 5, 1]], examine: 'A Builder machine left to guard the ring. It has waited a very long time.' },
   colossus: { name: 'The Gate Colossus', boss: true, story: true, leash: 30, tele: { every: 7, warn: 3, r: 8, dmg: [34, 48], pats: ['circle', 'ring', 'nova', 'circle', 'cross'], msg: 'The Colossus channels the gate. Move!' }, lvl: 96, hp: 5200, att: 90, def: 88, max: 29, spd: 5, aggro: 30, resp: 999999, drops: [['credits', 12000, 18000, 1], ['reactor_cell', 3, 5, 1], ['viridium_ingot', 4, 6, 1]], examine: 'The Super Stargate\'s last guardian, built from the gate itself.' },
+  goldbot: { name: 'Treasure drone', lvl: 1, hp: 60, att: 1, def: 5, max: 1, spd: 6, aggro: 0, resp: 999999, drops: [], examine: 'A golden drone stuffed with loot. It really does not want to be caught.' },
   rat: { name: 'Scrap rat', lvl: 4, hp: 9, att: 4, def: 3, max: 2, spd: 4, aggro: 0, resp: 15, drops: [['credits', 8, 20, 1], ['scrap', 1, 1, .4], ['aurium', 1, 1, .25]], examine: 'Chews cables for fun.' },
   hound: { name: 'Magma hound', lvl: 38, hp: 80, att: 34, def: 30, max: 10, spd: 4, aggro: 4, resp: 35, drops: [['credits', 90, 180, 1], ['emberite', 1, 1, .45], ['emberroot', 1, 2, .35], ['chitin', 1, 2, .4], ['reactor_cell', 1, 1, .05]], examine: 'Its breath is literally on fire.' },
   wraith: { name: 'Rime wraith', lvl: 50, hp: 110, att: 46, def: 44, max: 13, spd: 5, aggro: 4, resp: 40, drops: [['credits', 140, 260, 1], ['cryonite', 1, 1, .45], ['frostberry', 1, 2, .5], ['reactor_cell', 1, 1, .1]], examine: 'A shape of frost that hates warmth.' },
@@ -506,12 +585,15 @@ export function combatStats(xp: Record<SkillId, number>, eq: Record<EquipSlot, I
   }
   let armour = 0; for (const s of [...ARMOR_SLOTS, 'neck', 'off'] as EquipSlot[]) { const id = eq[s]; if (id && ITEMS[id]) armour += ITEMS[id].def || 0; }
   const eva = Math.min(50, set.eva + (off?.eva ?? 0) + agilityEvasion(agility, agilityOn));
+  const gem = gemBonus(eq);
+  if (offhand) { offhand.maxHit = Math.max(1, Math.floor(offhand.maxHit * (1 + gem.fury / 100))); offhand.accuracy = Math.round(offhand.accuracy * (1 + gem.focus / 100)); }
   return {
     // dual wielding swings a little slower; two-handers hit a tenth harder (and cleave)
     ranged, range: w?.range || 1, spd: (w?.spd ?? 4) + (offhand?.active ? 1 : 0), set,
-    maxHit: Math.floor((1 + Math.floor((L + 8 + pow * 2) / 7)) * (w?.twoHand ? 1.1 : 1)),
-    accuracy: (La + 8) * (64 + acc),
-    armour, evasion: eva, dr: Math.min(30, set.dr), offhand,
+    maxHit: Math.floor((1 + Math.floor((L + 8 + pow * 2) / 7)) * (w?.twoHand ? 1.1 : 1) * (1 + gem.fury / 100)),
+    accuracy: Math.round((La + 8) * (64 + acc) * (1 + gem.focus / 100)),
+    armour, evasion: eva, dr: Math.min(35, set.dr + gem.guard), offhand, splash: !!w?.splash,
+    luck: gem.luck, xpBonus: gem.insight,
   };
 }
 /** Weapons that can go in the offhand: any one-handed weapon (dual wielding), and daggers. */
