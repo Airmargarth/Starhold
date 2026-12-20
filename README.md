@@ -43,6 +43,16 @@ Every successful gather has a small chance of a rare find: about 1 in 800, a lit
 
 Amulets go in the new Amulet slot and add accuracy, power and armour. Sell all leaves rare finds in your cargo.
 
+## Pilot tools
+
+- **Locker notes.** Toggle *Withdraw: notes* at a storage locker to take items out as notes: one cargo slot holds any amount, so you can sell, trade or drop big stacks at once. Deposit a note to turn it back into items.
+- **Locker search and tabs** (Gear, Materials, Food, Gems & rares, Other), and *Withdraw X* for an exact amount.
+- **Loadouts.** Save up to four gear sets in the Gear tab and swap with one click. At a locker they also pull gear from storage.
+- **World map** (M), **collection log and achievements** (L) and **hiscores** (H). Achievements pay credits.
+- **Pets.** Very rare companions from bosses (1 in 40), space bunnies, treasure drones, meteors, skilling and Agility laps. Summon one from your cargo and it follows you around.
+- **Phones:** long-press cargo, locker and loadout buttons for their menus; pinch to zoom.
+- **Backups.** The server copies all saves every hour (last 24 kept) and every day (last 14 kept) into `backups/` in the data folder, and falls back to the newest good backup if the save file is ever damaged.
+
 ## The forge, gems and random events
 
 - **Mesh press.** Medium armour has its own station in every outpost, next to the fibre loom: it draws ingots into metal fibre (Tailoring 15+) and weaves meshweave, alloyweave, verdweave and starweave armour and targes.
@@ -113,6 +123,7 @@ npx tsx scripts/social-test.ts # with the server running: two bots test friends,
 npx tsx scripts/craft-test.ts  # with the server running: refining, fabricating, equipping, old-save migration
 npx tsx scripts/boss-sim.ts    # offline: crews fight every boss arena, dodging red tiles, with and without Agility
 npx tsx scripts/story-sim.ts   # offline: tutorial, Veyl, Agility, shrines, arena, dialling, groups, friends, gear
+npx tsx scripts/qol-sim.ts     # offline: notes, loadouts, pets, collection log, achievements, hiscores, backups
 npx tsx scripts/forge-sim.ts   # offline: new guns, upgrades, sockets, gems, merging, luck, random events
 npx tsx scripts/ranged-sim.ts  # offline: Strength, guns, line of sight, save migration
 npx tsx scripts/expansion-sim.ts

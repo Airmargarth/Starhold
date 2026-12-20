@@ -1,5 +1,5 @@
 // Draws the world on a 2D canvas. Pure drawing: it reads the client's view of the game and changes nothing.
-import { ACCENT, ENEMY, ITEMS, OBJ, SKIN, SUIT, type EnemyKind, type ItemId, type SkillId } from '../shared/data.ts';
+import { ACCENT, PETS, ENEMY, ITEMS, OBJ, SKIN, SUIT, type EnemyKind, type ItemId, type SkillId } from '../shared/data.ts';
 import { drawGlyph } from './glyph.ts';
 import { GLYPH_COUNT } from '../shared/glyphs.ts';
 import { CRATER, DECK, DECOR, FUNGAL, GLASS, GROUND, H, ICE, LAVA, MOSS, PLASMA, VOID, W, WALL, WATER, World, hash, type DecorKind, type WorldObj } from '../shared/world.ts';
@@ -49,7 +49,7 @@ export function northAngle() { return Math.atan2(isoY(0, -1) - isoY(0, 0), isoX(
 /** Screen-space boxes of everything clickable drawn last frame, front-most last, so tall sprites can be clicked. */
 export const hitBoxes: { x0: number; y0: number; x1: number; y1: number; tx: number; ty: number; d: number }[] = [];
 
-export interface RPlayer { id: number; name: string; cb?: number; px: number; py: number; face: number; moving: boolean; walk: number; hp: number; max: number; anim: SkillId | null; animAt: number; w: ItemId | null; a: ItemId | null; h: ItemId | null; l: ItemId | null; o?: ItemId | null; swingAt: number; fight: boolean; me: boolean; say?: { text: string; until: number }; look?: number[]; ag?: number; hop?: number; hopAt?: number; mate?: boolean; cleave?: [number, number]; cleaveAt?: number; offAt?: number }
+export interface RPlayer { id: number; name: string; cb?: number; px: number; py: number; face: number; moving: boolean; walk: number; hp: number; max: number; anim: SkillId | null; animAt: number; w: ItemId | null; a: ItemId | null; h: ItemId | null; l: ItemId | null; o?: ItemId | null; swingAt: number; fight: boolean; me: boolean; say?: { text: string; until: number }; look?: number[]; ag?: number; hop?: number; hopAt?: number; mate?: boolean; cleave?: [number, number]; cleaveAt?: number; offAt?: number; pet?: ItemId | null; petX?: number; petY?: number; petT?: number }
 export interface REnemy { id: number; kind: EnemyKind; px: number; py: number; face: number; hp: number; fight: boolean; swingAt: number; hx: number }
 export interface RSplat { x: number; y: number; d: number; t: number; dodge?: boolean }
 export interface RBolt { x0: number; y0: number; x1: number; y1: number; t: number; c: string }
@@ -992,6 +992,15 @@ export function render(c: CanvasRenderingContext2D, scene: Scene, cw: number, ch
     const L = ENEMY_LIGHT[e.kind]; if (L) lights.push({ x: cx, y: cy - 20, r: L[0], c: L[1], k: L[2] });
   }
   for (const p of S.players) {
+    // pets trot along a step behind their pilot
+    if (p.pet && PETS[p.pet]) {
+      if (p.petX === undefined || Math.abs(p.petX - p.px) > 6 || Math.abs((p.petY ?? 0) - p.py) > 6) { p.petX = p.px - p.face; p.petY = p.py + .6; }
+      const tx = p.px - p.face * .9, ty = p.py + .7, k = Math.min(1, (p.petT ? now - p.petT : 16) / 1000 * 4); p.petT = now;
+      p.petX! += (tx - p.petX!) * k; p.petY! += (ty - p.petY!) * k;
+      const [qx, qy] = scr(p.petX!, p.petY!), pt = PETS[p.pet], mov = Math.hypot(tx - p.petX!, ty - p.petY!) > .05;
+      items.push([depth(p.petX! + .5, p.petY! + .5) + .02, () => drawPet(pt.kind, pt.color, qx, qy, t, mov, p.face)]);
+      if (pt.kind === 'wisp' || pt.kind === 'orb') lights.push({ x: qx, y: qy - 10, r: 50, c: pt.color, k: .6 });
+    }
     hopPos(p, now);
     const [cx, cy] = scr(p.px, p.py), dd = depth(p.px + .5, p.py + .5) + .03;
     if (p.ag) lights.push({ x: cx, y: cy, r: 40 + p.ag * .9, c: auraColor(p), k: .45 });
@@ -1047,6 +1056,22 @@ export function render(c: CanvasRenderingContext2D, scene: Scene, cw: number, ch
 // ---------- minimap ----------
 let mbase: HTMLCanvasElement | null = null;
 export function resetMini() { mbase = null; }
+/** Little companions. */
+function drawPet(kind: string, c: string, cx: number, cy: number, t: number, moving: boolean, face: number) {
+  const b = moving ? Math.abs(Math.sin(t * 10)) * 3 : Math.sin(t * 2) * 1;
+  shadow(cx, cy + 6, 8); ctx.save(); ctx.translate(cx, cy); ctx.scale(face < 0 ? -1.4 : 1.4, 1.4);
+  const eye = (x: number, y: number) => { ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x, y, 1.8, 0, 7); ctx.fill(); ctx.fillStyle = '#111'; ctx.beginPath(); ctx.arc(x + .5, y, 1, 0, 7); ctx.fill(); };
+  if (kind === 'bunny') { ctx.fillStyle = c; ctx.beginPath(); ctx.ellipse(0, -2 - b, 6, 5, 0, 0, 7); ctx.fill(); ctx.beginPath(); ctx.arc(4, -7 - b, 4, 0, 7); ctx.fill(); for (const ex of [2, 6]) { ctx.beginPath(); ctx.ellipse(ex, -14 - b, 1.4, 4.5, 0, 0, 7); ctx.fill(); } eye(5.5, -8 - b); ctx.strokeStyle = '#8ad8ffaa'; ctx.beginPath(); ctx.arc(4, -8 - b, 6, 0, 7); ctx.stroke(); }
+  else if (kind === 'drone') { const y = -14 + Math.sin(t * 4) * 2; ctx.fillStyle = c; ctx.beginPath(); ctx.ellipse(0, y, 7, 4, 0, 0, 7); ctx.fill(); ctx.fillStyle = '#fff6'; ctx.beginPath(); ctx.ellipse(0, y - 2, 4, 2, 0, 0, 7); ctx.fill(); ctx.fillStyle = '#ff4a4a'; ctx.fillRect(3, y - 1, 2, 2); ctx.strokeStyle = '#ccc8'; ctx.beginPath(); ctx.moveTo(-9, y - 4); ctx.lineTo(9, y - 4); ctx.stroke(); }
+  else if (kind === 'rock') { ctx.fillStyle = c; ctx.beginPath(); ctx.moveTo(-6, 0 - b); ctx.lineTo(-5, -8 - b); ctx.lineTo(2, -10 - b); ctx.lineTo(7, -5 - b); ctx.lineTo(6, 0 - b); ctx.closePath(); ctx.fill(); ctx.fillStyle = '#0003'; ctx.fillRect(-4, -3 - b, 9, 3); eye(0, -6 - b); eye(4, -6 - b); }
+  else if (kind === 'sprout') { ctx.fillStyle = '#d9e8ef'; ctx.fillRect(-2, -7 - b, 4, 7); ctx.save(); ctx.shadowColor = c; ctx.shadowBlur = 8; ctx.fillStyle = c; ctx.beginPath(); ctx.ellipse(0, -8 - b, 7, 5, 0, Math.PI, 0); ctx.fill(); ctx.restore(); eye(-1, -4 - b); eye(2, -4 - b); }
+  else if (kind === 'bug') { ctx.fillStyle = c; ctx.beginPath(); ctx.ellipse(0, -4 - b, 7, 5, 0, 0, 7); ctx.fill(); ctx.fillStyle = '#ffffff55'; ctx.beginPath(); ctx.ellipse(-2, -6 - b, 4, 2, -.3, 0, 7); ctx.fill(); ctx.fillStyle = '#ffd25a'; ctx.beginPath(); ctx.moveTo(1, -12 - b); ctx.lineTo(3, -9 - b); ctx.lineTo(5, -12 - b); ctx.lineTo(4, -8 - b); ctx.lineTo(2, -8 - b); ctx.fill(); eye(4, -5 - b); }
+  else if (kind === 'blob') { ctx.fillStyle = c; ctx.beginPath(); ctx.ellipse(0, -3 - b, 7, 5, 0, 0, 7); ctx.fill(); for (const [hx, hy] of [[-4, -11], [0, -13], [4, -11]]) { ctx.strokeStyle = c; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(hx * .5, -6 - b); ctx.lineTo(hx, hy - b); ctx.stroke(); ctx.fillStyle = c; ctx.beginPath(); ctx.arc(hx, hy - b, 2.5, 0, 7); ctx.fill(); } ctx.lineWidth = 1; }
+  else { const y = -14 + Math.sin(t * 3) * 3; ctx.save(); ctx.shadowColor = c; ctx.shadowBlur = 14; ctx.fillStyle = c; ctx.beginPath(); ctx.arc(0, y, kind === 'orb' ? 5 : 4, 0, 7); ctx.fill(); if (kind === 'wisp') { ctx.globalAlpha = .6; for (const s of [-1, 1]) { ctx.beginPath(); ctx.ellipse(s * 6, y - 1, 5, 2.5, s * .4 + Math.sin(t * 12) * .3, 0, 7); ctx.fill(); } } ctx.restore(); }
+  ctx.restore();
+}
+/** The minimap picture of a world (one 2×2 pixel block per tile), for the full-size world map too. */
+export function miniBase() { return mbase; }
 export function drawMini(m: CanvasRenderingContext2D, world: World, players: RPlayer[], enemies: REnemy[]) {
   if (!mbase) {
     mbase = document.createElement('canvas'); mbase.width = W * 2; mbase.height = H * 2; const g = mbase.getContext('2d')!;

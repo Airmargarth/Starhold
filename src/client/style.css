@@ -191,3 +191,13 @@ header p{margin:0;color:var(--dim);font-size:14px}
 .tabs2{display:flex;gap:4px;margin:4px 0 8px}.tabs2 button{flex:1;padding:6px;border-radius:6px;border:1px solid #3a3550;background:#1a1626;color:#bcb4d8;font:600 12px 'Chakra Petch',sans-serif;cursor:pointer}.tabs2 button.on{background:#3a2f5a;color:#fff;border-color:#8a7ad8}
 .bank button.sel{outline:2px solid #ffd25a}
 table.gt{width:100%;border-collapse:collapse;font-size:11px;margin:6px 0}table.gt th,table.gt td{padding:3px 4px;border-bottom:1px solid #2a2540;text-align:center}table.gt td:first-child{text-align:left}table.gt small{display:block;color:#8a84a8}
+
+#inv button{position:relative}#inv button b.q{position:absolute;left:3px;top:1px;font:700 11px 'Chakra Petch',sans-serif;color:#ffe08a;text-shadow:0 1px 2px #000,0 0 3px #000}
+.banktop{display:flex;gap:6px;margin:6px 0}.banktop input{flex:1;min-width:0;background:#120e1a;border:1px solid #3a3550;border-radius:6px;color:#e8e4f4;padding:6px 8px;font:inherit}.banktop .btn{width:auto;margin:0;white-space:nowrap}
+.loads{display:grid;grid-template-columns:repeat(4,1fr);gap:5px}.loads button{background:var(--panel2);border:1px solid var(--edge);border-radius:8px;padding:5px 2px;color:#cfc8e8;font:600 11px 'Chakra Petch',sans-serif;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:2px;min-height:58px;justify-content:center}.loads button.empty{opacity:.55;border-style:dashed}.loads img{width:30px;height:30px}
+.bank.clog button.miss img{filter:grayscale(1) brightness(.35)}.bank.clog button{cursor:default}
+h3 small{color:#8a84a8;font-weight:500}
+table.hs td:nth-child(2){text-align:left}table.hs tr.me td{color:#ffe08a}select{background:#120e1a;color:#e8e4f4;border:1px solid #3a3550;border-radius:6px;padding:4px;font:inherit}
+#wmap{display:none;position:absolute;inset:0;z-index:8;background:#05030ae6;align-items:center;justify-content:center}#wmap>div{position:relative;max-width:96%;max-height:96%;overflow:auto;background:#120e1b;border:1px solid #3a3550;border-radius:12px;padding:10px 14px}#wmap h2{margin:0 0 6px;font-size:16px}#wmap canvas{display:block;max-width:100%;border-radius:8px;image-rendering:pixelated}#wmap .x{position:absolute;right:8px;top:6px}
+@media(max-width:840px){#hud2 button{padding:8px 10px;min-height:36px}.loads button{min-height:64px}#tabs button{min-height:40px}}
+#hud2{flex-wrap:wrap;max-width:calc(100% - 190px)}

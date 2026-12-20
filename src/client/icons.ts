@@ -9,6 +9,12 @@ export const ICON: Record<ItemId, Icon> = new Proxy(made, { get(t, k) { if (type
 function makeIcon(id: ItemId): Icon {
   const c = document.createElement('canvas'); c.width = c.height = 64;
   const g = c.getContext('2d')!; g.scale(2, 2); g.translate(16, 16);
+  if (ITEMS[id].noteOf) {
+    // a locker note: a slip of paper with a small picture of the item
+    g.save(); g.rotate(-.08); g.fillStyle = '#e8dcb8'; g.fillRect(-12, -13, 24, 26); g.fillStyle = '#c8b890'; g.fillRect(-12, 9, 24, 4); g.strokeStyle = '#8a7a58'; g.lineWidth = 1; g.strokeRect(-12, -13, 24, 26); g.restore();
+    g.drawImage(ICON[ITEMS[id].noteOf!].c, -10, -11, 20, 20);
+    return { c, u: c.toDataURL() };
+  }
   const [sh, col] = ITEMS[id].icon;
   const poly = (p: number[][], f: string) => { g.fillStyle = f; g.beginPath(); p.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath(); g.fill(); };
   g.lineJoin = 'round';
@@ -26,6 +32,7 @@ function makeIcon(id: ItemId): Icon {
   else if (sh === 'shield') { poly([[-11, -11], [11, -11], [10, 3], [0, 13], [-10, 3]], '#3a3344'); poly([[-9, -9], [9, -9], [8, 2], [0, 11], [-8, 2]], col); poly([[-2, -9], [2, -9], [2, 9], [0, 11], [-2, 9]], '#fff3'); poly([[-9, -3], [9, -3], [9, 0], [-9, 0]], '#0003'); g.fillStyle = '#fff8'; g.beginPath(); g.arc(0, -1, 2.5, 0, 7); g.fill(); }
   else if (sh === 'targe') { g.fillStyle = '#3a3344'; g.beginPath(); g.arc(0, 0, 12, 0, 7); g.fill(); g.fillStyle = col; g.beginPath(); g.arc(0, 0, 10, 0, 7); g.fill(); g.strokeStyle = '#0004'; g.lineWidth = 1; for (const r of [4, 7]) { g.beginPath(); g.arc(0, 0, r, 0, 7); g.stroke(); } for (let k = 0; k < 8; k++) { const an = k * Math.PI / 4; g.beginPath(); g.moveTo(Math.cos(an) * 4, Math.sin(an) * 4); g.lineTo(Math.cos(an) * 10, Math.sin(an) * 10); g.stroke(); } g.fillStyle = '#fff9'; g.beginPath(); g.arc(0, 0, 3, 0, 7); g.fill(); }
   else if (sh === 'scope') { g.save(); g.rotate(-.35); g.fillStyle = '#3a3640'; g.fillRect(-4, 4, 3, 7); g.fillRect(3, 4, 3, 7); g.fillStyle = col; g.beginPath(); g.roundRect(-13, -4, 26, 9, 3); g.fill(); g.fillStyle = '#2a2833'; g.fillRect(-14, -6, 5, 13); g.fillRect(9, -5, 5, 11); g.fillStyle = '#fff5'; g.fillRect(-8, -3, 16, 1.5); g.shadowColor = '#ff4a4a'; g.shadowBlur = 6; g.fillStyle = '#ff6b6b'; g.beginPath(); g.arc(13, 0, 1.8, 0, 7); g.fill(); g.restore(); }
+  else if (sh === 'pet') { g.fillStyle = '#2a2440'; g.beginPath(); g.arc(0, 0, 12, 0, 7); g.fill(); g.shadowColor = col; g.shadowBlur = 8; g.fillStyle = col; g.beginPath(); g.ellipse(0, 3, 7, 6, 0, 0, 7); g.fill(); for (const [x, y] of [[-6, -5], [-2, -8], [2, -8], [6, -5]]) { g.beginPath(); g.arc(x, y, 2.6, 0, 7); g.fill(); } g.shadowBlur = 0; }
   else if (sh === 'dagger') { g.save(); g.rotate(-.78); g.fillStyle = '#3a3344'; g.fillRect(-1.5, 3, 3, 7); g.fillRect(-5, 2, 10, 2.5); poly([[-2.5, 2], [-2, -8], [0, -11], [2, -8], [2.5, 2]], col); g.fillStyle = '#fff7'; g.fillRect(-.5, -8, 1, 9); g.restore(); }
   else if (sh === 'blade') { g.save(); g.rotate(-.78); g.fillStyle = '#3a3344'; g.fillRect(-2, 6, 4, 8); g.fillRect(-6, 5, 12, 3); poly([[-3, 5], [-3, -12], [0, -15], [3, -12], [3, 5]], col); g.fillStyle = '#fff7'; g.fillRect(-1, -11, 1.5, 15); g.restore(); }
   else if (sh === 'lance') { g.save(); g.rotate(-.78); g.fillStyle = '#4a4458'; g.fillRect(-1.5, -6, 3, 20); g.shadowColor = col; g.shadowBlur = 6; poly([[-4, -6], [0, -16], [4, -6]], col); g.restore(); }

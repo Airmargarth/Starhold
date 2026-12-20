@@ -2,7 +2,7 @@
 import type { EnemyKind, EquipSlot, ItemId, Look, PlayerSave, SkillId, Station, Style, UiKind } from './data.ts';
 import type { MapId } from './world.ts';
 
-export type ItemOp = 'eat' | 'equip' | 'offhand' | 'drop' | 'dropAll' | 'deposit' | 'sell' | 'sellAll' | 'offer';
+export type ItemOp = 'eat' | 'equip' | 'offhand' | 'drop' | 'dropAll' | 'deposit' | 'sell' | 'sellAll' | 'offer' | 'summon';
 
 /** Browser → server. The server checks every field; the client is never trusted. */
 export type C2S =
@@ -16,7 +16,10 @@ export type C2S =
   | { t: 'take'; id: number }
   | { t: 'item'; slot: number; op: ItemOp }
   | { t: 'unequip'; slot: EquipSlot }
-  | { t: 'withdraw'; item: ItemId; n: number }
+  | { t: 'withdraw'; item: ItemId; n: number; noted?: boolean }
+  | { t: 'loadout'; op: 'save' | 'wear' | 'clear'; k: number }
+  | { t: 'hiscores' }
+  | { t: 'pet' }
   | { t: 'depositAll' }
   | { t: 'sellCargo' }
   | { t: 'buy'; item: ItemId }
@@ -41,7 +44,7 @@ export type C2S =
   | { t: 'close' };
 
 export interface PlayerView {
-  id: number; name: string; x: number; y: number; face: number;
+  id: number; name: string; x: number; y: number; face: number; pet: ItemId | null;
   hp: number; max: number; cb: number;
   anim: SkillId | null; animAt: number;
   w: ItemId | null; a: ItemId | null; h: ItemId | null; l: ItemId | null; o: ItemId | null; swing: boolean; shot: number; fight: boolean;
@@ -56,7 +59,8 @@ export interface GroundView { id: number; x: number; y: number; item: ItemId; q:
 export interface Splat { on: 'p' | 'e'; id: number; d: number; dodge?: boolean }
 /** A telegraphed boss attack: these tiles will be hit at tick `at`. */
 export interface TeleView { id: number; tiles: number[]; from: number; at: number }
-export interface TradeOffer { items: ItemId[]; credits: number }
+export interface TradeOffer { items: ItemId[]; qs?: number[]; credits: number }
+export interface HiscoreRow { name: string; total: number; cb: number; xp: number; lv: Record<string, number> }
 export interface TradeView { with: string; stage: 1 | 2; mine: TradeOffer; theirs: TradeOffer; mySlots: number[]; meOk: boolean; themOk: boolean; theirFree: number }
 /** Your own random event: only you can see it. */
 export interface EventView { kind: 'bunny' | 'meteor' | 'rift'; x: number; y: number; n: number; until: number }
@@ -90,6 +94,7 @@ export type S2C =
   | { t: 'minigame'; dur: number }
   | { t: 'forged'; text: string }
   | { t: 'xp'; skill: SkillId; amt: number }
+  | { t: 'hiscores'; rows: HiscoreRow[] }
   | { t: 'lvl'; skill: SkillId; level: number; note: string }
   | { t: 'online'; names: string[] }
   | { t: 'kicked'; reason: string }

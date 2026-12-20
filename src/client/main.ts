@@ -1,7 +1,7 @@
 // Starhold browser client: logs in, sends what the player clicks, and draws what the server says is happening.
 import './style.css';
 import {
-  ACCENT, BODIES, CRAFT, GEMS, GEM_TIERS, MAX_SOCKETS, MAX_UPGRADE, gemOf, mergeCost, parseItem, socketCost, upgradeCost, isOffWeapon, ENEMY, EQUIP_SLOTS, HEADS, INV_SIZE, ITEMS, SKIN, SUIT, isRanged, reqText, type Style, OBJ, SHOPS, SKILLS, SKILL_NAME, SLOT_NAME, STATION_SKILL, burnChance, combatLevel, combatStats, levelOf, maxLevel, moveSpeed, xpFor,
+  ACCENT, BODIES, CRAFT, GEMS, PETS, isNote, GEM_TIERS, MAX_SOCKETS, MAX_UPGRADE, gemOf, mergeCost, parseItem, socketCost, upgradeCost, isOffWeapon, ENEMY, EQUIP_SLOTS, HEADS, INV_SIZE, ITEMS, SKIN, SUIT, isRanged, reqText, type Style, OBJ, SHOPS, SKILLS, SKILL_NAME, SLOT_NAME, STATION_SKILL, burnChance, combatLevel, combatStats, levelOf, maxLevel, moveSpeed, xpFor,
   type EquipSlot, type ItemId, type Job, type Look, type ObjType, type PlayerSave, type SkillId, type Station, type UiKind,
 } from '../shared/data.ts';
 import { COURSES, SHRINE_LVL, TICK_MS, W, WORLDS, WORLD_ORDER, World, isArena, los, type MapId, type WorldId } from '../shared/world.ts';
@@ -10,10 +10,12 @@ import { ADDRESS, GLYPH_NAMES, GLYPH_WORLD } from '../shared/glyphs.ts';
 import { glyphImg } from './glyph.ts';
 import type { C2S, GroundView, GroupMember, ItemOp, S2C, TradeView } from '../shared/protocol.ts';
 import { ICON } from './icons.ts';
+import { ACHIEVEMENTS, BANK_TABS, COLLECTION, bankTab, collected, totalLevel, type BankTab } from '../shared/extras.ts';
+import type { HiscoreRow } from '../shared/protocol.ts';
 import { fx, updateParticles, nightness, timeLabel } from './fx.ts';
 import { audioSettings, initAudio, setMood, setMusic, setSfx, sfx } from './audio.ts';
 import { CRATER, DECOR, FUNGAL, H, PAD_NAMES, PAD_WORLD, type PadId } from '../shared/world.ts';
-import { previewPilot, camFor, drawMini, resetMini, getRot, hitBoxes, northAngle, render, screenToTile, setRot, type RBolt, type REnemy, type RPlayer, type RSplat, type Scene } from './render.ts';
+import { miniBase, previewPilot, camFor, drawMini, resetMini, getRot, hitBoxes, northAngle, render, screenToTile, setRot, type RBolt, type REnemy, type RPlayer, type RSplat, type Scene } from './render.ts';
 
 const $ = <E extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as E;
 const cv = $<HTMLCanvasElement>('c'), ctx = cv.getContext('2d')!, view = $('view'), logEl = $('log');
@@ -58,7 +60,8 @@ const dials: Scene['dials'] = new Map();
 let puzzle: Scene['puzzle'] = null;
 let party: GroupMember[] | null = null, groupInvite: string | null = null;
 let autoOn = false, lastTk = 0, tickAt = 0;
-let local: { kind: 'unlocks'; skill: SkillId } | { kind: 'inspect'; data: Extract<S2C, { t: 'inspect' }> } | null = null;
+let local: { kind: 'unlocks'; skill: SkillId } | { kind: 'inspect'; data: Extract<S2C, { t: 'inspect' }> } | { kind: 'log'; tab: 'col' | 'ach' } | { kind: 'hiscores'; rows: HiscoreRow[] | null; skill: string } | null = null;
+let bankQ = '', bankT: BankTab = 'all', bankNoted = false;
 let dialSel: number[] = [];
 // Client-side prediction: your own pilot starts walking the moment you click, along the same path the
 // server will compute, and is pulled back into line with the server's positions as each tick arrives.
@@ -145,7 +148,8 @@ function onMessage(m: S2C) {
     case 'lvl': { sfx.level(); const mm = me(); if (mm) fx.ring(mm.px, mm.py, '#ffd25a'); const e = $('lvl'); e.classList.remove('rare'); e.textContent = `${SKILL_NAME[m.skill]} level ${m.level}`; const s = document.createElement('small'); s.textContent = m.note; e.append(s); e.classList.add('on'); clearTimeout(lvlTimer); lvlTimer = window.setTimeout(() => e.classList.remove('on'), 2600); break; }
     case 'rare': {
       sfx.rare(); const mm = me(); if (mm) { fx.ring(mm.px, mm.py, '#ffd25a'); fx.burst(mm.px, mm.py, '#ffe08a', 30); }
-      const e = $('lvl'); e.textContent = 'Rare find!'; const s = document.createElement('small'); s.textContent = name(m.item); e.append(s);
+      const e = $('lvl'); e.textContent = m.item === 'ach' ? 'Achievement!' : 'Rare find!'; const s = document.createElement('small'); s.textContent = m.item === 'ach' ? 'See your log (L)' : name(m.item); e.append(s);
+      if (local?.kind === 'log' && !ui) drawWin();
       e.classList.add('on', 'rare'); clearTimeout(lvlTimer); lvlTimer = window.setTimeout(() => e.classList.remove('on', 'rare'), 3400); break;
     }
     case 'kicked': kickedFor = m.reason; break;
@@ -168,6 +172,7 @@ function onMessage(m: S2C) {
     }
     case 'friendReq': msg(`${m.from} wants to be friends. Open the Friends tab to accept.`, 'y'); sfx.open(); break;
     case 'inspect': local = { kind: 'inspect', data: m }; if (!ui) drawWin(); break;
+    case 'hiscores': if (local?.kind === 'hiscores') { local.rows = m.rows; if (!ui) drawWin(); } break;
     case 'meteor': meteorFall = { x: m.x, y: m.y, t0: performance.now() }; sfx.rare(); setTimeout(() => { fx.burst(m.x, m.y, '#ff9a5a', 40); fx.ring(m.x, m.y, '#ffd25a'); fx.dust(m.x, m.y); sfx.death(); flash = performance.now() - 250; meteorFall = null; }, 900); break;
     case 'minigame': startMinigame(m.dur); break;
     case 'forged': sfx.level(); if (ui === 'fab') drawWin(); break;
@@ -199,7 +204,7 @@ function onTick(m: Extract<S2C, { t: 'tick' }>) {
       }
     }
     p.fx = far ? v.x : p.px; p.fy = far ? v.y : p.py; p.tx = v.x; p.ty = v.y; p.t0 = now;
-    Object.assign(p, { face: v.face, hp: v.hp, max: v.max, cb: v.cb, anim: v.anim, animAt: v.animAt, w: v.w, a: v.a, h: v.h, l: v.l, o: v.o, fight: v.fight, look: v.look, ag: v.ag, hop: v.hop, mate: !!party?.some(g => lc(g.name) === lc(v.name)) });
+    Object.assign(p, { pet: v.pet, face: v.face, hp: v.hp, max: v.max, cb: v.cb, anim: v.anim, animAt: v.animAt, w: v.w, a: v.a, h: v.h, l: v.l, o: v.o, fight: v.fight, look: v.look, ag: v.ag, hop: v.hop, mate: !!party?.some(g => lc(g.name) === lc(v.name)) });
     if (v.swing) p.swingAt = now;
     if (v.cleave) { p.cleave = v.cleave; p.cleaveAt = now; }
     if (v.shot >= 0 && isRanged(v.w)) shots.push([p, v.shot, ITEMS[v.w!].icon[1]]);
@@ -381,15 +386,20 @@ let lpTimer = 0, lpFired = false, downAt: [number, number] | null = null;
 cv.addEventListener('pointermove', e => { const t = tileOf(e); hover = t; setHover(optionsAt(t.x, t.y)); if (downAt && Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 12) clearTimeout(lpTimer); });
 cv.addEventListener('pointerleave', () => { hover = null; $('hover').textContent = ''; });
 cv.addEventListener('contextmenu', e => e.preventDefault());
+// phones: pinch with two fingers to zoom
+const pins = new Map<number, [number, number]>(); let pinch0 = 0, zoom0 = 1;
+cv.addEventListener('pointerdown', e => { if (e.pointerType !== 'touch') return; pins.set(e.pointerId, [e.clientX, e.clientY]); if (pins.size === 2) { const [a, b] = [...pins.values()]; pinch0 = Math.hypot(a[0] - b[0], a[1] - b[1]); zoom0 = zoom; clearTimeout(lpTimer); downAt = null; } });
+cv.addEventListener('pointermove', e => { if (!pins.has(e.pointerId)) return; pins.set(e.pointerId, [e.clientX, e.clientY]); if (pins.size === 2 && pinch0) { const [a, b] = [...pins.values()]; setZoom(zoom0 * Math.hypot(a[0] - b[0], a[1] - b[1]) / pinch0); } });
+for (const ev of ['pointerup', 'pointercancel'] as const) cv.addEventListener(ev, e => { pins.delete(e.pointerId); if (pins.size < 2) pinch0 = 0; });
 cv.addEventListener('pointerdown', e => {
-  if (myId < 0) return;
+  if (myId < 0 || pins.size > 1) return;
   const t = tileOf(e);
   if (e.button === 2) { showMenu(optionsAt(t.x, t.y), e.clientX, e.clientY); return; }
   if (e.pointerType === 'touch') { lpFired = false; downAt = [e.clientX, e.clientY]; clearTimeout(lpTimer); lpTimer = window.setTimeout(() => { lpFired = true; showMenu(optionsAt(t.x, t.y), e.clientX, e.clientY); }, 450); return; }
   if (e.button === 0) optionsAt(t.x, t.y)[0].f();
 });
 cv.addEventListener('pointerup', e => {
-  if (e.pointerType !== 'touch') return; clearTimeout(lpTimer);
+  if (e.pointerType !== 'touch') return; clearTimeout(lpTimer); if (pinch0) { downAt = null; return; }
   if (!lpFired && downAt && Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) <= 12) { const t = tileOf(e); optionsAt(t.x, t.y)[0].f(); }
   downAt = null;
 });
@@ -420,6 +430,9 @@ document.addEventListener('keydown', e => {
   if (tab) document.querySelector<HTMLButtonElement>(`#tabs button[data-t=${tab}]`)?.click();
   if (e.key.toLowerCase() === 'e') quickEat();
   if (e.key.toLowerCase() === 'a') send({ t: 'auto', on: !autoOn });
+  if (e.key.toLowerCase() === 'm') toggleMap();
+  if (e.key.toLowerCase() === 'l') openLocal({ kind: 'log', tab: 'col' });
+  if (e.key.toLowerCase() === 'h') openHiscores();
   if (e.key === 'ArrowLeft' || e.key === '[') { e.preventDefault(); rotate(-1); }
   if (e.key === 'ArrowRight' || e.key === ']') { e.preventDefault(); rotate(1); }
   if (e.key === '+' || e.key === '=') setZoom(zoom + .1);
@@ -436,6 +449,40 @@ function quickEat() {
 }
 $('eat').addEventListener('click', quickEat);
 $('bauto').addEventListener('click', () => send({ t: 'auto', on: !autoOn }));
+$('bmap').addEventListener('click', () => toggleMap());
+$('blog').addEventListener('click', () => openLocal({ kind: 'log', tab: 'col' }));
+$('bhs').addEventListener('click', () => openHiscores());
+function openLocal(l: NonNullable<typeof local>) { local = l; if (ui) send({ t: 'close' }); ui = null; drawWin(); }
+function openHiscores() { openLocal({ kind: 'hiscores', rows: null, skill: 'total' }); send({ t: 'hiscores' }); }
+// ---------- the world map ----------
+function toggleMap() {
+  const el = $('wmap'); if (el.style.display === 'flex') { el.style.display = 'none'; return; }
+  el.style.display = 'flex'; drawMap();
+}
+function drawMap() {
+  const el = $('wmap'), c = el.querySelector('canvas')!, base = miniBase(); if (!base || !save) return;
+  const S = 4, g = c.getContext('2d')!; c.width = base.width / 2 * S; c.height = base.height / 2 * S;
+  g.imageSmoothingEnabled = false; g.drawImage(base, 0, 0, c.width, c.height);
+  g.font = '600 10px "Chakra Petch",sans-serif'; g.textAlign = 'center';
+  const label = (x: number, y: number, text: string, col: string, dot = 4) => { const px = x * S + S / 2, py = y * S + S / 2; g.fillStyle = col; g.beginPath(); g.arc(px, py, dot, 0, 7); g.fill(); g.strokeStyle = '#000c'; g.lineWidth = 3; g.strokeText(text, px, py - 7); g.fillStyle = col; g.fillText(text, px, py - 7); };
+  const seen = new Set<string>();
+  for (const o of world.objs) {
+    const d = OBJ[o.type]; let txt = '', col = '#ffd25a';
+    if (d.npc) { txt = d.name; col = '#7dffb0'; }
+    else if (o.type === 'stargate' || o.type === 'supergate') { txt = d.name; col = '#8ad8ff'; }
+    else if (o.type === 'lair') { txt = o.boss ? ENEMY[o.boss].name.replace(/^The /, '') : 'Lair'; col = '#ff6b8a'; }
+    else if (o.type === 'pad') { txt = 'Transit pad'; col = '#5fd4c4'; }
+    else if (o.type === 'locker' || o.type === 'fab' || o.type === 'refinery' || o.type === 'loom' || o.type === 'mesh' || o.type === 'galley' || o.type === 'med' || o.type === 'board') { const k = `${o.type}${Math.round(o.x / 12)},${Math.round(o.y / 12)}`; if (seen.has(k)) continue; seen.add(k); txt = d.name; col = '#e8dcb0'; }
+    else if (o.type === 'shrine' && o.glyph !== undefined) { txt = save.glyphs.includes(o.glyph) ? '' : `Shrine (Agility ${SHRINE_LVL[o.glyph]})`; col = '#8ad8ff'; if (!txt) continue; }
+    else if (o.type === 'debris' && o.debris !== undefined && !save.debris.includes(o.debris)) { txt = 'Debris pod'; col = '#ffd25a'; }
+    else continue;
+    label(o.x, o.y, txt, col, 3);
+  }
+  const goal = questGoal(); if (goal) label(goal.x, goal.y, 'Quest', '#ffd25a', 6);
+  for (const p of players.values()) if (!p.me) label(Math.round(p.px), Math.round(p.py), p.name, p.mate ? '#7dffb0' : '#ffffff', 3);
+  const mm = me(); if (mm) label(Math.round(mm.px), Math.round(mm.py), 'You', '#ffffff', 6);
+  el.querySelector('h2')!.textContent = `${WORLDS[world.id as WorldId]?.name ?? 'Arena'} · world map`;
+}
 // ---------- zoom ----------
 let zoom = 1;
 try { zoom = Number(localStorage.getItem('starhold-zoom')) || 1; } catch { /* private mode */ }
@@ -472,7 +519,8 @@ function invOptions(i: number): Opt[] {
   if (ui === 'trade') { if (!trade?.mySlots.includes(i)) o.push(op('Offer', it.name, 'offer')); o.push({ v: 'Examine', n: it.name, f: () => msg(it.examine) }); return o; }
   if (ui === 'bank') o.push(op('Deposit', it.name, 'deposit'));
   const n = count(id);
-  if (ui === 'shop') { o.push(op('Sell', `${it.name} (${it.value} cr)`, 'sell')); if (n > 1) o.push(op('Sell all', `${n} × ${it.name} (${(it.value * n).toLocaleString()} cr)`, 'sellAll')); }
+  if (ui === 'shop') { o.push(op(isNote(id) ? 'Sell 1' : 'Sell', `${it.name} (${it.value} cr)`, 'sell')); if (n > 1) o.push(op('Sell all', `${n} × ${it.name} (${(it.value * n).toLocaleString()} cr)`, 'sellAll')); }
+  if (ITEMS[id].pet) o.push(op('Summon', it.name, 'summon'));
   if (it.heal) o.push(op('Eat', it.name, 'eat'));
   if (it.slot) o.push(op('Equip', it.name, 'equip'));
   if (it.slot === 'weapon' && isOffWeapon(id)) o.push(op('Equip offhand', it.name, 'offhand'));
@@ -487,6 +535,7 @@ function renderInv() {
     const id = save.inv[i], b = document.createElement('button');
     if (id) { const im = new Image(); im.src = ICON[id].u; im.alt = name(id); b.append(im); b.title = `${name(id)}${count(id) > 1 ? ` (${count(id)} in cargo)` : ''}\nWorth ${ITEMS[id].value} cr each${ITEMS[id].heal ? `\nHeals ${ITEMS[id].heal}` : ''}${ITEMS[id].req ? `\n${reqText(id)}` : ''}`; }
     else b.setAttribute('aria-label', 'Empty slot');
+    if (id && isNote(id)) { const q = document.createElement('b'); q.className = 'q'; const n = qtyAt(i); q.textContent = n >= 1e7 ? `${Math.floor(n / 1e6)}M` : n >= 1e5 ? `${Math.floor(n / 1e3)}K` : String(n); b.append(q); b.title = `${name(id)} × ${n.toLocaleString()}\nWorth ${ITEMS[id].value} cr each (${(ITEMS[id].value * n).toLocaleString()} cr in all)`; }
     if (id && ITEMS[id].rare) b.classList.add('rare');
     if (ui === 'trade' && trade?.mySlots.includes(i)) b.classList.add('offered');
     b.onclick = () => { const o = invOptions(i); if (o.length) o[0].f(); };
@@ -544,12 +593,23 @@ function renderGear() {
   <p class="cap">Armour types: heavy ${set.heavy}/5, medium ${set.medium}/5, light ${set.light}/5.${set.set ? ` <b>${esc(set.set)}.</b>` : ''} Heavy armour reduces damage and adds melee power; light armour adds evasion and Ranged accuracy; medium does a little of both.</p>
   <div class="style three">${styles.map(([v, a, b]) => `<button data-st="${v}" class="${save!.style === v ? 'on' : ''}">${a}<br><small>${b}</small></button>`).join('')}</div>
   <p class="cap">Attack decides how often you hit, Strength how hard. Ranged does both for guns, and trains Defence too. Two-handed weapons hit hardest and swing across the enemies around you, but leave no room for a shield. Dual wield by putting a one-handed weapon or a dagger in your offhand (right-click a weapon: Equip offhand); it strikes alongside your main hand. Amulets are cut from rare finds at the fabricator.</p>
+  <h3>Loadouts</h3><div class="loads">${save.loadouts.map((l, k) => `<button data-ld="${k}" class="${l ? '' : 'empty'}" title="${l ? `Click to put on. Right-click to save over it or clear it.\n${EQUIP_SLOTS.filter(s => l.eq[s]).map(s => name(l.eq[s]!)).join('\n')}` : 'Right-click (or long-press) to save your current gear here'}">${l?.eq.weapon ? `<img src="${ICON[l.eq.weapon].u}" alt="">` : ''}<span>${l ? `Set ${k + 1}` : `Empty ${k + 1}`}</span></button>`).join('')}</div>
+  <p class="cap">Loadouts swap gear from your cargo, and also from storage while a locker is open.</p>
+  ${save.pet ? `<div class="row"><img src="${ICON[save.pet].u}" alt=""><div class="t">${esc(name(save.pet))}<small>Your pet is following you.</small></div><button class="btn alt" id="petoff">Dismiss</button></div>` : ''}
   <button class="btn alt" id="editlook">Change my look</button>`;
   $('gear').querySelectorAll<HTMLButtonElement>('[data-s]').forEach(b => b.onclick = () => send({ t: 'unequip', slot: b.dataset.s as EquipSlot }));
   $('gear').querySelectorAll<HTMLButtonElement>('[data-st]').forEach(b => b.onclick = () => send({ t: 'style', v: b.dataset.st as Style }));
   $('editlook').onclick = () => openCreator(false);
+  $('gear').querySelector('#petoff')?.addEventListener('click', () => send({ t: 'pet' }));
+  $('gear').querySelectorAll<HTMLButtonElement>('[data-ld]').forEach(b => {
+    const k = Number(b.dataset.ld), l = save!.loadouts[k];
+    const menuFor = (e: { clientX: number; clientY: number }) => showMenu([...(l ? [{ v: 'Put on', n: `Set ${k + 1}`, f: () => send({ t: 'loadout', op: 'wear', k }) }] : []), { v: 'Save current gear', n: `to set ${k + 1}`, f: () => send({ t: 'loadout', op: 'save', k }) }, ...(l ? [{ v: 'Clear', n: `set ${k + 1}`, f: () => send({ t: 'loadout', op: 'clear', k }) }] : [])], e.clientX, e.clientY, `Loadout ${k + 1}`);
+    b.onclick = e => l ? send({ t: 'loadout', op: 'wear', k }) : menuFor(e);
+    b.oncontextmenu = e => { e.preventDefault(); menuFor(e); };
+  });
 }
-function count(id: ItemId) { return save ? save.inv.filter(x => x === id).length : 0; }
+function qtyAt(i: number) { const id = save?.inv[i]; return !id ? 0 : isNote(id) ? Math.max(1, save!.invQ[i] || 1) : 1; }
+function count(id: ItemId) { if (!save) return 0; let n = 0; save.inv.forEach((x, i) => { if (x === id) n += qtyAt(i); }); return n; }
 /** One line for a step: what to do, how far along you are, and a hint. */
 function stepLine(s: Step, n: number) {
   const need = stepNeed(s), prog = s.k === 'give' ? Object.entries(s.items).map(([i, q]) => `${Math.min(count(i), q)}/${q}`).join(', ') : need > 1 ? `${Math.min(n, need)}/${need}` : '';
@@ -698,8 +758,8 @@ function startMinigame(dur: number) {
   };
   requestAnimationFrame(frame);
 }
-function offerList(o: { items: ItemId[]; credits: number }, mine: boolean) {
-  const items = o.items.map((id, i) => `<button ${mine && trade!.stage === 1 ? `data-un="${i}"` : 'disabled'} title="${esc(name(id))}"><img src="${ICON[id].u}" alt="${esc(name(id))}"></button>`).join('');
+function offerList(o: { items: ItemId[]; qs?: number[]; credits: number }, mine: boolean) {
+  const items = o.items.map((id, i) => { const q = o.qs?.[i] ?? 1; return `<button ${mine && trade!.stage === 1 ? `data-un="${i}"` : 'disabled'} title="${esc(name(id))}${q > 1 ? ` × ${q.toLocaleString()}` : ''}"><img src="${ICON[id].u}" alt="${esc(name(id))}">${q > 1 ? `<b>${q.toLocaleString()}</b>` : ''}</button>`; }).join('');
   return `<div class="bank">${items || '<p>Nothing yet.</p>'}</div><p>${o.credits ? `+ ${o.credits.toLocaleString()} credits` : 'No credits'}</p>`;
 }
 function drawWin() {
@@ -707,10 +767,12 @@ function drawWin() {
   if (!ui || !save || (ui === 'trade' && !trade)) { win.style.display = 'none'; return; }
   win.style.display = 'block'; let h = '';
   if (ui === 'bank') {
-    const e = (Object.entries(save.bank) as [ItemId, number][]).filter(([, q]) => q > 0);
-    h = `<h2>Storage locker</h2><p>Click a stored item to take one out; right-click for 5, 10 or all. Click cargo to put it in.</p>
-
-    <div class="bank">${e.length ? e.map(([id, q]) => `<button data-w="${id}" title="${esc(name(id))}"><img src="${ICON[id].u}" alt="${esc(name(id))}"><b>${q}</b></button>`).join('') : '<p>Empty.</p>'}</div><button class="btn" id="depall">Deposit all cargo</button>`;
+    const all = (Object.entries(save.bank) as [ItemId, number][]).filter(([id, q]) => q > 0 && ITEMS[id]);
+    const e = all.filter(([id]) => (bankT === 'all' || bankTab(id) === bankT) && (!bankQ || name(id).toLowerCase().includes(bankQ.toLowerCase())));
+    h = `<h2>Storage locker</h2><p>Click a stored item to take one out; right-click for 5, 10, X or all. Click cargo to put it in.</p>
+    <div class="banktop"><input id="bq" type="search" placeholder="Search the locker" value="${esc(bankQ)}" aria-label="Search the locker"><button class="btn ${bankNoted ? '' : 'alt'}" id="bnote" aria-pressed="${bankNoted}" title="Take items out as stackable notes: one cargo slot holds any amount. Good for selling and trading in bulk.">${bankNoted ? 'Withdraw: notes' : 'Withdraw: items'}</button></div>
+    <div class="tabs2">${BANK_TABS.map(([k, n]) => `<button data-bt="${k}" class="${bankT === k ? 'on' : ''}">${n}</button>`).join('')}</div>
+    <div class="bank">${e.length ? e.map(([id, q]) => `<button data-w="${id}" title="${esc(name(id))}"><img src="${ICON[id].u}" alt="${esc(name(id))}"><b>${q}</b></button>`).join('') : `<p>${all.length ? 'Nothing matches.' : 'Empty.'}</p>`}</div><button class="btn" id="depall">Deposit all cargo</button>`;
   }
   if (ui === 'shop') {
     const shop = SHOPS[(uiQuest || 'trader') as keyof typeof SHOPS] ?? SHOPS.trader!;
@@ -763,10 +825,14 @@ function drawWin() {
   win.innerHTML = `<button class="x" aria-label="Close">✕</button>` + h;
   win.querySelector<HTMLButtonElement>('.x')!.onclick = () => send(ui === 'trade' ? { t: 'trade', op: 'decline' } : { t: 'close' });
   win.querySelectorAll<HTMLButtonElement>('[data-w]').forEach(b => {
-    const id = b.dataset.w as ItemId, w = (n: number) => () => send({ t: 'withdraw', item: id, n });
+    const id = b.dataset.w as ItemId, w = (n: number) => () => send({ t: 'withdraw', item: id, n, noted: bankNoted });
+    const x = () => { const v = Math.floor(Number(prompt(`How many ${name(id).toLowerCase()}?`, '100'))); if (v > 0) w(v)(); };
     b.onclick = w(1);
-    b.oncontextmenu = e => { e.preventDefault(); showMenu([{ v: 'Withdraw 1', n: name(id), f: w(1) }, { v: 'Withdraw 5', n: name(id), f: w(5) }, { v: 'Withdraw 10', n: name(id), f: w(10) }, { v: 'Withdraw all', n: name(id), f: w(1e9) }], e.clientX, e.clientY, name(id)); };
+    b.oncontextmenu = e => { e.preventDefault(); const k = bankNoted ? ' as notes' : ''; showMenu([{ v: 'Withdraw 1', n: name(id), f: w(1) }, { v: `Withdraw 5${k}`, n: name(id), f: w(5) }, { v: `Withdraw 10${k}`, n: name(id), f: w(10) }, { v: `Withdraw X${k}`, n: name(id), f: x }, { v: `Withdraw all${k}`, n: name(id), f: w(1e9) }], e.clientX, e.clientY, name(id)); };
   });
+  win.querySelectorAll<HTMLButtonElement>('[data-bt]').forEach(b => b.onclick = () => { bankT = b.dataset.bt as BankTab; drawWin(); });
+  win.querySelector<HTMLButtonElement>('#bnote')?.addEventListener('click', () => { bankNoted = !bankNoted; drawWin(); });
+  win.querySelector<HTMLInputElement>('#bq')?.addEventListener('input', ev => { bankQ = (ev.target as HTMLInputElement).value; const pos = (ev.target as HTMLInputElement).selectionStart; drawWin(); const q = $<HTMLInputElement>('bq'); q.focus(); q.setSelectionRange(pos, pos); });
   win.querySelector<HTMLButtonElement>('#sellcargo')?.addEventListener('click', () => {
     if (Date.now() - sellConfirm > 4000) { sellConfirm = Date.now(); drawWin(); setTimeout(drawWin, 4100); return; }
     sellConfirm = 0; send({ t: 'sellCargo' });
@@ -799,6 +865,20 @@ function drawLocal() {
   if (local.kind === 'unlocks') {
     const s = local.skill, L = lvl(s), list = unlocksFor(s);
     h = `<h2>${SKILL_NAME[s]} unlocks</h2><p>You are level ${L}${s === 'agility' && !save.agility ? ' (the Veyl have not taught you yet)' : ''}. Up to ${maxLevel(s)}.</p>${list.map(u => `<div class="ul ${u.lvl <= L ? 'done' : ''}"><b>${u.lvl}</b>${u.icon ? `<img src="${u.icon}" alt="">` : ''}<span>${esc(u.text)}</span></div>`).join('') || '<p>Nothing to unlock.</p>'}`;
+  } else if (local.kind === 'log') {
+    const tab = local.tab, n = collected(save), tot = COLLECTION.reduce((a, c) => a + c.items.length, 0);
+    h = `<h2>Pilot log</h2><div class="tabs2"><button data-lt="col" class="${tab === 'col' ? 'on' : ''}">Collection log (${n}/${tot})</button><button data-lt="ach" class="${tab === 'ach' ? 'on' : ''}">Achievements (${save.ach.length}/${ACHIEVEMENTS.length})</button></div>`;
+    if (tab === 'col') {
+      const kc = Object.entries(save.kc).filter(([, v]) => v > 0);
+      h += COLLECTION.map(c => `<h3>${c.title} <small>${c.items.filter(i => save!.clog[i]).length}/${c.items.length}</small></h3><div class="bank clog">${c.items.map(i => { const got = save!.clog[i] ?? 0; return `<button disabled class="${got ? '' : 'miss'}" title="${esc(name(i))}${got ? ` × ${got}` : ' (not found yet)'}${ITEMS[i].pet ? `\nFrom: ${esc(PETS[i].from)}` : ''}"><img src="${ICON[i].u}" alt="${esc(name(i))}">${got > 1 ? `<b>${got}</b>` : ''}</button>`; }).join('')}</div>`).join('')
+        + `<h3>Boss kills</h3><p>${kc.length ? kc.map(([k, v]) => `${esc(ENEMY[k as keyof typeof ENEMY]?.name ?? k)}: <b>${v}</b>`).join(' · ') : 'None yet.'}</p>`;
+    } else {
+      h += ACHIEVEMENTS.map(a => { const done = save!.ach.includes(a.id), [have, need] = a.prog(save!); return `<div class="job ${done ? 'done' : ''}"><b>${esc(a.name)}</b>${done ? ' ✓' : ''} · ${esc(a.desc)}<div class="jb"><i style="width:${Math.min(100, have / need * 100)}%"></i></div><small>${done ? 'Done' : `${have.toLocaleString()}/${need.toLocaleString()}`}${a.credits ? ` · reward ${a.credits.toLocaleString()} credits` : ''}</small></div>`; }).join('');
+    }
+  } else if (local.kind === 'hiscores') {
+    const L = local, sk = L.skill, rows = L.rows ? [...L.rows].sort((a, b) => sk === 'total' ? b.total - a.total || b.xp - a.xp : sk === 'cb' ? b.cb - a.cb : (b.lv[sk] ?? 0) - (a.lv[sk] ?? 0)) : null;
+    h = `<h2>Hiscores</h2><label class="chk">Rank by <select id="hssk"><option value="total">Total level</option><option value="cb">Combat level</option>${SKILLS.map(([k, n]) => `<option value="${k}">${n}</option>`).join('')}</select></label>
+    ${rows ? `<table class="gt hs"><tr><th>#</th><th>Pilot</th><th>${sk === 'total' ? 'Total' : sk === 'cb' ? 'Combat' : SKILL_NAME[sk as SkillId]}</th><th>Combat</th></tr>${rows.map((r, i) => `<tr class="${r.name === myName ? 'me' : ''}"><td>${i + 1}</td><td>${esc(r.name)}</td><td>${sk === 'total' ? r.total : sk === 'cb' ? r.cb : r.lv[sk]}</td><td>${r.cb}</td></tr>`).join('')}</table>` : '<p>Loading…</p>'}`;
   } else {
     const d = local.data;
     h = `<h2>${esc(d.name)}</h2><p>Combat level <b>${d.cb}</b>. Total level ${Object.values(d.levels).reduce((a, b) => a + b, 0)}.</p>
@@ -809,6 +889,8 @@ function drawLocal() {
   win.style.display = 'block';
   win.innerHTML = `<button class="x" aria-label="Close">✕</button>` + h;
   win.querySelector<HTMLButtonElement>('.x')!.onclick = () => { local = null; win.style.display = 'none'; };
+  win.querySelectorAll<HTMLButtonElement>('[data-lt]').forEach(b => b.onclick = () => { local = { kind: 'log', tab: b.dataset.lt as 'col' | 'ach' }; drawWin(); });
+  const hs = win.querySelector<HTMLSelectElement>('#hssk'); if (hs && local.kind === 'hiscores') { hs.value = local.skill; hs.onchange = () => { if (local?.kind === 'hiscores') { local.skill = hs.value; drawWin(); } }; }
   if (local.kind === 'inspect') { const n = local.data.name; win.querySelector('#insinv')?.addEventListener('click', () => send({ t: 'group', op: 'invite', name: n })); win.querySelector('#insfr')?.addEventListener('click', () => send({ t: 'friend', op: 'add', name: n })); }
 }
 // ---------- confirmation dialogs (boss fights) ----------
@@ -881,3 +963,16 @@ if (savedToken()) { $('login').style.display = 'none'; $('conn').style.display =
 void myName;
 // for local testing only: lets scripted browsers send commands. Never present on the live site.
 if (location.hostname === 'localhost') (window as unknown as { __dev: unknown }).__dev = { send, get save() { return save; }, get me() { return me(); } };
+
+// phones: a long press on cargo, locker and gear buttons opens the same menu as a right-click
+{
+  let t = 0, fired = false;
+  document.addEventListener('touchstart', e => {
+    const el = (e.target as HTMLElement).closest<HTMLElement>('#inv button, .bank button, .loads button');
+    if (!el || !el.oncontextmenu) return;
+    const p = e.touches[0]; fired = false; clearTimeout(t);
+    t = window.setTimeout(() => { fired = true; el.dispatchEvent(new MouseEvent('contextmenu', { clientX: p.clientX, clientY: p.clientY, bubbles: true, cancelable: true })); }, 450);
+  }, { passive: true });
+  document.addEventListener('touchmove', () => clearTimeout(t), { passive: true });
+  document.addEventListener('touchend', e => { clearTimeout(t); if (fired) { e.preventDefault(); fired = false; } });
+}

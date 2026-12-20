@@ -1,9 +1,9 @@
 // Accounts and saves, kept in one JSON file. Plenty for a group of friends; swap for a database later if you grow.
 import { createHash, randomBytes, scrypt as scryptCb, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
-import { mkdirSync, readFileSync, renameSync, writeFileSync, existsSync } from 'node:fs';
+import { copyFileSync, statSync, mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { cleanLook, freshSave, INV_SIZE, isItem, START, STORY_VERSION, type PlayerSave } from '../shared/data.ts';
+import { cleanLook, freshSave, INV_SIZE, isItem, isNote, PETS, START, STORY_VERSION, type PlayerSave } from '../shared/data.ts';
 
 const scrypt = promisify(scryptCb) as (pass: string, salt: Buffer, len: number) => Promise<Buffer>;
 // Saves go to DATA_DIR, or to a /data volume when one is mounted (Railway), or ./data when running locally.
@@ -14,11 +14,38 @@ interface Account { name: string; salt: string; hash: string; save: PlayerSave; 
 let accounts: Record<string, Account> = {};
 let dirty = false;
 
+const BACKUPS = join(DIR, 'backups');
 export function loadStore() {
-  mkdirSync(DIR, { recursive: true });
-  if (existsSync(FILE)) accounts = JSON.parse(readFileSync(FILE, 'utf8'));
+  mkdirSync(DIR, { recursive: true }); mkdirSync(BACKUPS, { recursive: true });
+  if (existsSync(FILE)) {
+    try { accounts = JSON.parse(readFileSync(FILE, 'utf8')); }
+    catch (err) {
+      // a damaged save file: fall back to the newest backup that reads cleanly, and keep the damaged file for a look later
+      console.error('accounts.json is damaged:', err);
+      copyFileSync(FILE, join(DIR, `accounts-damaged-${Date.now()}.json`));
+      const files = readdirSync(BACKUPS).filter(f => f.endsWith('.json')).map(f => join(BACKUPS, f)).sort((a, b) => statTime(b) - statTime(a));
+      for (const f of files) { try { accounts = JSON.parse(readFileSync(f, 'utf8')); console.error('Restored from backup', f); break; } catch { /* try the next one */ } }
+    }
+  }
   console.log(`Loaded ${Object.keys(accounts).length} account(s) from ${FILE}`);
 }
+function statTime(f: string) { try { return statSync(f).mtimeMs; } catch { return 0; } }
+/**
+ * Backups: one copy per hour (the last 24 are kept, named by hour) and one per day (the last 14 days are kept).
+ * They live in DATA_DIR/backups, on the same volume as the saves.
+ */
+export function backupStore() {
+  if (!existsSync(FILE)) return;
+  const now = new Date(), day = now.toISOString().slice(0, 10), hour = String(now.getUTCHours()).padStart(2, '0');
+  try {
+    copyFileSync(FILE, join(BACKUPS, `hourly-${hour}.json`));
+    const daily = join(BACKUPS, `daily-${day}.json`); if (!existsSync(daily)) copyFileSync(FILE, daily);
+    const days = readdirSync(BACKUPS).filter(f => /^daily-\d{4}-\d{2}-\d{2}\.json$/.test(f)).sort();
+    for (const f of days.slice(0, Math.max(0, days.length - 14))) unlinkSync(join(BACKUPS, f));
+  } catch (err) { console.error('Backup failed', err); }
+}
+/** Every pilot, for the hiscores. */
+export function allSaves() { return Object.values(accounts).map(a => ({ name: a.name, save: a.save })); }
 export function flushStore() {
   if (!dirty) return;
   const tmp = FILE + '.tmp';
@@ -107,6 +134,12 @@ export function repair(s: Partial<PlayerSave> & { quest?: unknown }): PlayerSave
   if (!out.jobs || typeof out.jobs !== 'object') out.jobs = f.jobs;
   out.look = cleanLook(out.look);
   out.agility = !!out.agility;
+  // stacks for noted items, loadouts, the collection log and achievements
+  out.invQ = out.inv.map((id, i) => isNote(id) ? Math.max(1, Math.floor(Number(Array.isArray(s.invQ) ? s.invQ[i] : 1)) || 1) : 0);
+  out.loadouts = Array.from({ length: 4 }, (_, i) => { const l = Array.isArray(s.loadouts) ? s.loadouts[i] : null; if (!l || typeof l !== 'object') return null; const eq = { ...f.eq }; for (const k of Object.keys(eq) as (keyof typeof eq)[]) eq[k] = isItem(l.eq?.[k]) ? l.eq[k] : null; return { name: String(l.name ?? `Set ${i + 1}`).slice(0, 16), eq }; });
+  for (const k of ['clog', 'kc', 'stats'] as const) if (!out[k] || typeof out[k] !== 'object' || Array.isArray(out[k])) out[k] = {};
+  if (!Array.isArray(out.ach)) out.ach = [];
+  if (out.pet && !PETS[out.pet]) out.pet = null;
   // The story was rewritten around the Veyl and the glyphs: everyone starts it again from the tutorial.
   // Skills, items and credits are kept. Pilots off on Vesper or Zenith come home to Haven Outpost.
   if (storyV < STORY_VERSION) {

@@ -2,14 +2,15 @@
 // Browsers only send intentions ("walk there", "mine that"); the server decides what actually happens.
 import { WebSocket } from 'ws';
 import {
-  CRAFT, ENEMY, EQUIP_SLOTS, GEMS, INV_SIZE, ITEMS, MAX_SOCKETS, MAX_UPGRADE, gemOf, isOffWeapon, mergeCost, parseItem, socketCost, upgradeCost, variantId, OBJ, SHOPS, SKILL_NAME, STATION_SKILL, START, burnChance, cleanLook, combatLevel, combatStats, enemyXpMul, isItem, levelOf, maxLevel, moveSpeed, rollRare,
+  CRAFT, ENEMY, EQUIP_SLOTS, GEMS, PETS, isNote, unnote, SKILLS, INV_SIZE, ITEMS, MAX_SOCKETS, MAX_UPGRADE, gemOf, isOffWeapon, mergeCost, parseItem, socketCost, upgradeCost, variantId, OBJ, SHOPS, SKILL_NAME, STATION_SKILL, START, burnChance, cleanLook, combatLevel, combatStats, enemyXpMul, isItem, levelOf, maxLevel, moveSpeed, rollRare,
   type EnemyKind, type EquipSlot, type ItemId, type Job, type ObjType, type PlayerSave, type QuestState, type SkillId, type Station, type UiKind,
 } from '../shared/data.ts';
 import { ARENA_CENTER, COURSES, DIRS, PAD_NAMES, SHRINE_LVL, W, WORLDS, WORLD_ORDER, World, cheb, isArena, los, type MapId, type PadId, type WorldId, type WorldObj } from '../shared/world.ts';
 import { QUESTS, dayKey, jobText, lastDoneFor, makeJobs, questFor, stepNeed, stepText, weekKey, type Step } from '../shared/quests.ts';
 import { ADDRESS, GLYPH_NAMES, GLYPH_WORLD, sameAddress } from '../shared/glyphs.ts';
 import type { C2S, EventView, EnemyView, GroundView, PlayerView, S2C, Splat, TeleView, TradeView } from '../shared/protocol.ts';
-import { accountName, store, updateOffline } from './store.ts';
+import { accountName, allSaves, store, updateOffline } from './store.ts';
+import { ACHIEVEMENTS, COLLECTABLE, totalLevel } from '../shared/extras.ts';
 
 interface Enemy { owner?: number; until?: number; id: number; kind: EnemyKind; x: number; y: number; hx: number; hy: number; hp: number; cd: number; dead: boolean; resp: number; target: number | null; face: number; swing: boolean; dmg: Map<number, number>; teleAt: number; pat: number }
 interface Ground { id: number; x: number; y: number; item: ItemId; q: number; exp: number; owner: number | null; publicAt: number }
@@ -46,7 +47,7 @@ export class Player {
   auto = false; autoKind: { node?: ObjType; enemy?: EnemyKind } | null = null; autoLoot: number[] = [];
   confirm: { id: number; run: () => void } | null = null;
   groupInvite: { from: string; at: number } | null = null;
-  ev: (EventView & { home: [number, number] }) | null = null; evAct = false; mini: number | null = null; active = 0;
+  achReady = false; ev: (EventView & { home: [number, number] }) | null = null; evAct = false; mini: number | null = null; active = 0;
   constructor(public id: number, public name: string, public save: PlayerSave, public ws: WebSocket) {
     [this.x, this.y] = save.pos;
   }
@@ -167,8 +168,11 @@ export class Game {
       case 'take': { const g = this.ground.find(g => g.id === m.id); if (g) this.take(p, g); break; }
       case 'item': if (int(m.slot, 0, INV_SIZE - 1)) this.itemOp(p, m.slot, m.op); break;
       case 'unequip': if (EQUIP_SLOTS.includes(m.slot) && p.ui !== 'trade') this.unequip(p, m.slot); break;
-      case 'withdraw': if (p.ui === 'bank' && isItem(m.item) && int(m.n, 1, 1e9)) this.withdraw(p, m.item, m.n); break;
-      case 'depositAll': if (p.ui === 'bank') { let any = false; for (const id of p.save.inv) if (id) { p.save.bank[id] = (p.save.bank[id] || 0) + 1; any = true; } p.save.inv.fill(null); p.dirty = true; if (any) this.questEvent(p, { k: 'bank' }); } break;
+      case 'withdraw': if (p.ui === 'bank' && isItem(m.item) && int(m.n, 1, 1e9)) this.withdraw(p, m.item, m.n, !!m.noted); break;
+      case 'loadout': if (int(m.k, 0, 3) && p.ui !== 'trade') this.loadout(p, m.op, m.k); break;
+      case 'hiscores': this.send(p, { t: 'hiscores', rows: hiscores() }); break;
+      case 'pet': if (p.save.pet) { if (this.free(p) < 0) return this.cargoFull(p); this.addItem(p, p.save.pet, 1, false); p.save.pet = null; p.dirty = true; } break;
+      case 'depositAll': if (p.ui === 'bank') { let any = false; p.save.inv.forEach((id, i) => { if (id) { const b = unnote(id); p.save.bank[b] = (p.save.bank[b] || 0) + this.qty(p, i); any = true; } }); p.save.inv.fill(null); p.save.invQ.fill(0); p.dirty = true; if (any) this.questEvent(p, { k: 'bank' }); } break;
       case 'sellCargo': if (p.ui === 'shop') this.sellCargo(p); break;
       case 'buy': if (p.ui === 'shop' && isItem(m.item)) this.buy(p, m.item); break;
       case 'craft': if (m.station in CRAFT && p.ui === m.station && int(m.idx, 0, CRAFT[m.station].length - 1) && int(m.n, 1, 28)) this.startCraft(p, m.station, m.idx, m.n); break;
@@ -251,21 +255,91 @@ export class Game {
   // ---------- inventory ----------
   free(p: Player) { return p.save.inv.indexOf(null); }
   private freeCount(p: Player) { return p.save.inv.filter(x => x === null).length; }
-  private count(p: Player, id: ItemId) { return p.save.inv.filter(x => x === id).length; }
-  addItem(p: Player, id: ItemId, q = 1) {
+  /** How many items a cargo slot holds: notes stack, everything else is one per slot. */
+  qty(p: Player, i: number) { const id = p.save.inv[i]; return !id ? 0 : isNote(id) ? Math.max(1, p.save.invQ[i] || 1) : 1; }
+  count(p: Player, id: ItemId) { let n = 0; p.save.inv.forEach((x, i) => { if (x === id) n += this.qty(p, i); }); return n; }
+  /** Put items in the cargo hold. `log` is false for items that only changed hands (trades, the locker). */
+  addItem(p: Player, id: ItemId, q = 1, log = true) {
     if (id === 'credits') { p.save.credits += q; p.dirty = true; return true; }
-    for (let k = 0; k < q; k++) { const i = this.free(p); if (i < 0) return false; p.save.inv[i] = id; }
+    if (log) this.logGet(p, id, q);
+    if (isNote(id)) {
+      let i = p.save.inv.indexOf(id);
+      if (i < 0) { i = this.free(p); if (i < 0) return false; p.save.inv[i] = id; p.save.invQ[i] = 0; }
+      p.save.invQ[i] = (p.save.invQ[i] || 0) + q; p.dirty = true; return true;
+    }
+    for (let k = 0; k < q; k++) { const i = this.free(p); if (i < 0) return false; p.save.inv[i] = id; p.save.invQ[i] = 0; }
     p.dirty = true; return true;
   }
   /** Give an item, or put it in the locker if the cargo hold is full. */
   giveOrBank(p: Player, id: ItemId, q = 1) {
+    this.logGet(p, id, q);
+    if (isNote(id)) { if (!this.addItem(p, id, q, false)) { p.save.bank[unnote(id)] = (p.save.bank[unnote(id)] || 0) + q; p.dirty = true; } return; }
     for (let k = 0; k < q; k++) {
-      if (this.addItem(p, id)) continue;
+      if (this.addItem(p, id, 1, false)) continue;
       p.save.bank[id] = (p.save.bank[id] || 0) + 1; p.dirty = true;
       if (k === 0) this.msg(p, `Your cargo is full, so the ${ITEMS[id].name.toLowerCase()} went to your locker.`);
     }
   }
-  private removeItem(p: Player, id: ItemId, q = 1) { for (let k = 0; k < q; k++) { const i = p.save.inv.indexOf(id); if (i >= 0) p.save.inv[i] = null; } p.dirty = true; }
+  private removeItem(p: Player, id: ItemId, q = 1) {
+    for (let i = 0; i < INV_SIZE && q > 0; i++) {
+      if (p.save.inv[i] !== id) continue;
+      const take = Math.min(q, this.qty(p, i)); q -= take;
+      if (isNote(id) && p.save.invQ[i] > take) p.save.invQ[i] -= take; else { p.save.inv[i] = null; p.save.invQ[i] = 0; }
+    }
+    p.dirty = true;
+  }
+  /** Collection log: the first time (and how many times) you get something notable. */
+  private logGet(p: Player, id: ItemId, q: number) {
+    const b = unnote(id); if (!COLLECTABLE.has(b)) return;
+    const first = !p.save.clog[b]; p.save.clog[b] = (p.save.clog[b] || 0) + q; p.dirty = true;
+    if (first) this.msg(p, `New collection log entry: ${ITEMS[b].name}.`, 'r');
+  }
+  /** Very rare pets. */
+  rollPet(p: Player, pet: string, oneIn: number) {
+    if (Math.random() >= (1 + p.stats().luck / 100) / oneIn) return;
+    const owned = p.save.pet === pet || p.save.inv.includes(pet) || (p.save.bank[pet] ?? 0) > 0;
+    this.giveOrBank(p, pet);
+    this.msg(p, owned ? `You have a funny feeling you are being followed... another ${PETS[pet].name} joins you!` : `You have a funny feeling you are being followed... ${PETS[pet].name} wants to come with you! (Summon it from your cargo.)`, 'r');
+    this.hub.broadcastAll({ t: 'msg', text: `★ ${p.name} found a pet: ${PETS[pet].name}!`, c: 'r' });
+  }
+  /** Gear loadouts: save your gear to a slot, or put a saved set on (from cargo, and from the locker when you are at one). */
+  private loadout(p: Player, op: string, k: number) {
+    const L = p.save.loadouts;
+    if (op === 'save') { L[k] = { name: L[k]?.name ?? `Set ${k + 1}`, eq: { ...p.save.eq } }; p.dirty = true; return this.msg(p, `Saved your gear to loadout ${k + 1}.`, 'g'); }
+    if (op === 'clear') { L[k] = null; p.dirty = true; return; }
+    const set = L[k]; if (!set) return this.msg(p, 'That loadout is empty. Save your current gear to it first.');
+    const atBank = p.ui === 'bank', eq = p.save.eq, missing: string[] = [];
+    const stash = (id: ItemId | null) => { if (!id) return true; if (atBank) { p.save.bank[id] = (p.save.bank[id] || 0) + 1; return true; } return this.addItem(p, id, 1, false); };
+    // a two-handed weapon in the set means the offhand comes off first
+    const wantW = set.eq.weapon;
+    if (wantW && ITEMS[wantW]?.twoHand && eq.off && !set.eq.off) { if (stash(eq.off)) eq.off = null; }
+    for (const slot of EQUIP_SLOTS) {
+      const want = set.eq[slot]; if (!want || eq[slot] === want) continue;
+      const it = ITEMS[want]; if (it.req && p.lvl(it.req[0]) < it.req[1]) { missing.push(`${it.name} (needs ${SKILL_NAME[it.req[0]]} ${it.req[1]})`); continue; }
+      const i = p.save.inv.indexOf(want);
+      if (i >= 0) { p.save.inv[i] = null; const old = eq[slot]; eq[slot] = want; if (old) { p.save.inv[i] = old; } continue; }
+      if (atBank && (p.save.bank[want] ?? 0) > 0) { p.save.bank[want]--; if (!p.save.bank[want]) delete p.save.bank[want]; const old = eq[slot]; eq[slot] = want; stash(old); continue; }
+      missing.push(it.name);
+    }
+    p.dirty = true;
+    this.msg(p, missing.length ? `You put on loadout ${k + 1}, but couldn't find: ${missing.join(', ')}.${atBank ? '' : ' (At a locker, loadouts also take gear from storage.)'}` : `You put on loadout ${k + 1}.`, missing.length ? 'w' : 'g');
+    this.questEvent(p, { k: 'equip' });
+  }
+  /** Achievements are checked every few seconds. */
+  private achTick(p: Player) {
+    // the first check after logging in catches up on everything already done, quietly, in one message
+    const first = !p.achReady; p.achReady = true; let n = 0, cr = 0;
+    for (const a of ACHIEVEMENTS) {
+      if (p.save.ach.includes(a.id)) continue;
+      const [have, need] = a.prog(p.save); if (have < need) continue;
+      p.save.ach.push(a.id); p.save.credits += a.credits; p.dirty = true;
+      if (first) { n++; cr += a.credits; continue; }
+      this.msg(p, `Achievement unlocked: ${a.name}!${a.credits ? ` (+${a.credits.toLocaleString()} credits)` : ''}`, 'r');
+      this.send(p, { t: 'rare', item: 'ach' });
+      this.hub.broadcastAll({ t: 'msg', text: `★ ${p.name} earned the achievement "${a.name}".`, c: 'y' });
+    }
+    if (n) { this.msg(p, `You earned ${n} achievement${n === 1 ? '' : 's'} for things you had already done (+${cr.toLocaleString()} credits). See your log (L).`, 'r'); this.send(p, { t: 'rare', item: 'ach' }); }
+  }
   private dropGround(x: number, y: number, item: ItemId, q: number, owner: number | null, life = 200) {
     const g = { id: this.nextGround++, x, y, item, q, exp: this.tk + life, owner, publicAt: owner === null ? 0 : this.tk + 60 };
     this.ground.push(g); return g;
@@ -286,12 +360,12 @@ export class Game {
       // two-handed weapons and offhands can't be used together: the other one goes back into the cargo
       if (it.slot === 'weapon' && it.twoHand && eq.off) {
         const before = eq.weapon; p.save.inv[slot] = before; eq.weapon = id;
-        if (!this.addItem(p, eq.off)) { eq.weapon = before; p.save.inv[slot] = id; return this.msg(p, 'You need a free cargo slot to take your offhand off first.', 'w'); }
+        if (!this.addItem(p, eq.off, 1, false)) { eq.weapon = before; p.save.inv[slot] = id; return this.msg(p, 'You need a free cargo slot to take your offhand off first.', 'w'); }
         eq.off = null; p.dirty = true; this.msg(p, `You equip the ${it.name.toLowerCase()} in both hands.`); this.questEvent(p, { k: 'equip' }); return;
       }
       if (it.slot === 'off' && wep?.twoHand) {
         const before = eq.off; p.save.inv[slot] = before; eq.off = id;
-        if (!this.addItem(p, eq.weapon!)) { eq.off = before; p.save.inv[slot] = id; return this.msg(p, 'You need a free cargo slot to put your two-handed weapon away first.', 'w'); }
+        if (!this.addItem(p, eq.weapon!, 1, false)) { eq.off = before; p.save.inv[slot] = id; return this.msg(p, 'You need a free cargo slot to put your two-handed weapon away first.', 'w'); }
         eq.weapon = null; p.dirty = true; this.msg(p, `You equip the ${it.name.toLowerCase()}.`); this.questEvent(p, { k: 'equip' }); return;
       }
       p.save.inv[slot] = eq[it.slot]; eq[it.slot] = id; p.dirty = true;
@@ -304,49 +378,54 @@ export class Game {
       if (eq.weapon && ITEMS[eq.weapon].twoHand) {
         if (this.freeCount(p) < 1 && eq.off) return this.msg(p, 'You need a free cargo slot to put your two-handed weapon away first.', 'w');
         p.save.inv[slot] = eq.off; eq.off = id;
-        if (!this.addItem(p, eq.weapon)) { p.save.inv[p.save.inv.indexOf(null)] = eq.weapon; }
+        if (!this.addItem(p, eq.weapon, 1, false)) { p.save.inv[p.save.inv.indexOf(null)] = eq.weapon; }
         eq.weapon = null;
       } else { p.save.inv[slot] = eq.off; eq.off = id; }
       p.dirty = true;
       const main = eq.weapon ? ITEMS[eq.weapon] : null;
       this.msg(p, main && !!main.range === !!it.range ? `You take the ${it.name.toLowerCase()} in your off hand. Dual wielding!` : `You take the ${it.name.toLowerCase()} in your off hand. It will strike once your main hand holds a matching ${it.range ? 'gun' : 'melee weapon'}.`);
       this.questEvent(p, { k: 'equip' });
+    } else if (op === 'summon' && it.pet) {
+      p.save.inv[slot] = p.save.pet; p.save.invQ[slot] = 0; p.save.pet = id; p.dirty = true;
+      this.msg(p, `${it.name} follows you now.`, 'g');
     } else if (op === 'drop') {
-      p.save.inv[slot] = null; p.dirty = true; this.dropGround(p.x, p.y, id, 1, null);
+      const q = this.qty(p, slot); p.save.inv[slot] = null; p.save.invQ[slot] = 0; p.dirty = true; this.dropGround(p.x, p.y, id, q, null);
     } else if (op === 'dropAll') {
       const n = this.count(p, id); this.removeItem(p, id, n);
-      for (let k = 0; k < n; k++) this.dropGround(p.x, p.y, id, 1, null);
+      if (isNote(id)) this.dropGround(p.x, p.y, id, n, null);
+      else for (let k = 0; k < n; k++) this.dropGround(p.x, p.y, id, 1, null);
     } else if (op === 'sellAll' && p.ui === 'shop') {
       if (!it.value) return this.msg(p, "They won't pay for that.");
       const n = this.count(p, id); this.removeItem(p, id, n); p.save.credits += it.value * n;
       this.msg(p, `You sell ${n} × ${it.name.toLowerCase()} for ${(it.value * n).toLocaleString()} credits.`);
     } else if (op === 'deposit' && p.ui === 'bank') {
-      const n = this.count(p, id); this.removeItem(p, id, n); p.save.bank[id] = (p.save.bank[id] || 0) + n;
+      const n = this.count(p, id); this.removeItem(p, id, n); p.save.bank[unnote(id)] = (p.save.bank[unnote(id)] || 0) + n;
       this.questEvent(p, { k: 'bank' });
     } else if (op === 'sell' && p.ui === 'shop') {
       if (!it.value) return this.msg(p, "They won't pay for that.");
-      p.save.inv[slot] = null; p.save.credits += it.value; p.dirty = true;
-      this.msg(p, `You sell the ${it.name.toLowerCase()} for ${it.value} credits.`);
+      this.removeItem(p, id, 1); p.save.credits += it.value; p.dirty = true;
+      this.msg(p, `You sell ${isNote(id) ? `one ${ITEMS[unnote(id)].name.toLowerCase()}` : `the ${it.name.toLowerCase()}`} for ${it.value} credits.`);
     }
   }
   private unequip(p: Player, slot: EquipSlot) {
     const id = p.save.eq[slot]; if (!id) return;
     if (this.free(p) < 0) return this.msg(p, 'No room in your cargo.', 'w');
-    p.save.eq[slot] = null; this.addItem(p, id);
+    p.save.eq[slot] = null; this.addItem(p, id, 1, false);
   }
   private sellCargo(p: Player) {
     let total = 0, n = 0, kept = 0;
     // rare finds are kept: selling them should be a choice, not an accident
-    p.save.inv.forEach((id, i) => { if (id && ITEMS[id].rare) { kept++; return; } if (id && ITEMS[id].value) { total += ITEMS[id].value; n++; p.save.inv[i] = null; } });
+    p.save.inv.forEach((id, i) => { if (id && ITEMS[id].rare) { kept++; return; } if (id && ITEMS[id].value) { const q = this.qty(p, i); total += ITEMS[id].value * q; n += q; p.save.inv[i] = null; p.save.invQ[i] = 0; } });
     if (!n) return this.msg(p, 'Nothing in your cargo that they will buy.');
     p.save.credits += total; p.dirty = true;
     this.msg(p, `You sell ${n} item${n === 1 ? '' : 's'} for ${total.toLocaleString()} credits.`, 'g');
     if (kept) this.msg(p, `You keep your rare find${kept === 1 ? '' : 's'}. Sell ${kept === 1 ? 'it' : 'them'} one at a time if you really mean to.`);
   }
-  private withdraw(p: Player, id: ItemId, want: number) {
+  private withdraw(p: Player, id: ItemId, want: number, noted = false) {
     const have = p.save.bank[id] || 0; if (!have) return;
     let k = 0; const n = Math.min(want, have);
-    while (k < n && this.free(p) >= 0) { this.addItem(p, id); k++; }
+    if (noted && isItem(`n:${id}`)) { if (this.addItem(p, `n:${id}`, n, false)) k = n; }
+    else while (k < n && this.free(p) >= 0) { this.addItem(p, id, 1, false); k++; }
     if (!k) this.msg(p, 'Your cargo hold is full.', 'w');
     p.save.bank[id] = have - k; if (!p.save.bank[id]) delete p.save.bank[id]; p.dirty = true;
   }
@@ -571,6 +650,7 @@ export class Game {
     if (p.course && p.course.next === list.length) {
       p.course = null; this.gainXp(p, 'agility', c.lap);
       this.msg(p, `Lap complete! The ${c.name} bonus: ${c.lap} Agility xp.`, 'y');
+      this.rollPet(p, 'pet_glider', 250);
       this.questEvent(p, { k: 'lap', course: o.course! });
       this.jobEvent(p, 'lap', o.course!);
     }
@@ -651,14 +731,14 @@ export class Game {
       const g = gemOf(id); if (!g) return; if (g.tier >= 5) return this.msg(p, 'Radiant gems are as good as gems get.');
       if (this.count(p, id) < 3) return this.msg(p, 'You need three of the same gem to merge.', 'w');
       if (p.save.credits < mergeCost(g.tier)) return this.msg(p, `Merging costs ${mergeCost(g.tier)} credits.`, 'w');
-      p.save.credits -= mergeCost(g.tier); this.removeItem(p, id, 3); const out = `gem_${g.type}_${g.tier + 1}`; this.addItem(p, out);
+      p.save.credits -= mergeCost(g.tier); this.removeItem(p, id, 3); const out = `gem_${g.type}_${g.tier + 1}`; this.addItem(p, out); if (g.tier + 1 === 5) p.save.stats.radiant = (p.save.stats.radiant || 0) + 1;
       return done(`Three gems fuse into a ${ITEMS[out].name.toLowerCase()}!`);
     }
     const v = parseItem(id); if (!v) return this.msg(p, 'Only weapons can go in the forge.', 'w');
     if (op === 'upgrade') {
       if (v.upg >= MAX_UPGRADE) return this.msg(p, `That weapon is already +${MAX_UPGRADE}.`);
       const c = upgradeCost(id); if (!pay(c.credits, c.need)) return;
-      const out = variantId(v.base, v.upg + 1, v.gems); p.save.inv[slot] = out; this.gainXp(p, 'fab', 60 * (v.upg + 1));
+      const out = variantId(v.base, v.upg + 1, v.gems); p.save.inv[slot] = out; p.save.stats.bestUpg = Math.max(p.save.stats.bestUpg || 0, v.upg + 1); this.gainXp(p, 'fab', 60 * (v.upg + 1));
       return done(`The forge hums. Your weapon is now ${ITEMS[out].name}.`);
     }
     if (op === 'socket') {
@@ -677,7 +757,7 @@ export class Game {
       if (!Number.isInteger(idx) || !v.gems[idx!]) return;
       if (this.free(p) < 0) return this.msg(p, 'You need a free cargo slot for the gem.', 'w');
       if (!pay(300, {})) return;
-      const gems = v.gems.slice(), gid = gems[idx!]!; gems[idx!] = null; p.save.inv[slot] = variantId(v.base, v.upg, gems); this.addItem(p, gid);
+      const gems = v.gems.slice(), gid = gems[idx!]!; gems[idx!] = null; p.save.inv[slot] = variantId(v.base, v.upg, gems); this.addItem(p, gid, 1, false);
       return done(`You pry the ${ITEMS[gid].name.toLowerCase()} out of its socket.`);
     }
   }
@@ -711,6 +791,7 @@ export class Game {
       p.ev = null; p.evAct = false;
       const gem = this.gemFor(combatLevel(p.save.xp), 1); this.giveOrBank(p, gem); this.giveOrBank(p, 'space_carrot', 2);
       const cr = 500 + combatLevel(p.save.xp) * 30; p.save.credits += cr; p.dirty = true;
+      p.save.stats.bunnies = (p.save.stats.bunnies || 0) + 1; this.rollPet(p, 'pet_bunny', 8);
       this.msg(p, `You catch the space bunny! It wriggles free, but leaves you a ${ITEMS[gem].name.toLowerCase()}, two space carrots and ${cr} credits.`, 'r');
       this.hub.broadcastAll({ t: 'msg', text: `★ ${p.name} caught a space bunny!`, c: 'r' });
     } else if (ev.kind === 'rift') {
@@ -725,7 +806,8 @@ export class Game {
         this.addItem(p, 'meteorite'); ev.n--; this.gainXp(p, 'mining', 40 + p.lvl('mining') * 6);
         this.msg(p, `You chip off a meteorite chunk. (${ev.n} left)`);
         if (Math.random() < .2 * (1 + p.stats().luck / 100)) { const g = this.gemFor(p.lvl('mining')); this.giveOrBank(p, g); this.msg(p, `A ${ITEMS[g].name.toLowerCase()} was buried in the rock!`, 'r'); }
-        if (ev.n <= 0) { p.ev = null; p.evAct = false; p.anim = null; this.msg(p, 'You have mined the meteor down to nothing.', 'y'); }
+        this.rollPet(p, 'pet_pebble', 150);
+        if (ev.n <= 0) { p.save.stats.meteors = (p.save.stats.meteors || 0) + 1; p.ev = null; p.evAct = false; p.anim = null; this.msg(p, 'You have mined the meteor down to nothing.', 'y'); }
       }
     }
   }
@@ -750,6 +832,7 @@ export class Game {
     const el = this.tk - p.mini!; p.mini = null;
     if (el < 20 || el > 150) return this.msg(p, 'The rift collapses.');
     const score = Math.max(0, Math.min(40, Math.floor(raw))), cb = combatLevel(p.save.xp);
+    p.save.stats.riftBest = Math.max(p.save.stats.riftBest || 0, score);
     const tier = score >= 25 ? 3 : score >= 15 ? 2 : score >= 8 ? 1 : 0, cr = 200 + score * 40 + cb * 10;
     p.save.credits += cr; p.dirty = true;
     let text = `You caught ${score} stars and tumble back out of the rift with ${cr} credits`;
@@ -862,8 +945,8 @@ export class Game {
       const mo = tr.offer.get(me.id)!, to = tr.offer.get(them.id)!;
       const view: TradeView = {
         with: them.name, stage: tr.stage,
-        mine: { items: mo.slots.map(s => me.save.inv[s]).filter((x): x is ItemId => !!x), credits: mo.credits },
-        theirs: { items: to.slots.map(s => them.save.inv[s]).filter((x): x is ItemId => !!x), credits: to.credits },
+        mine: { items: mo.slots.map(s => me.save.inv[s]).filter((x): x is ItemId => !!x), qs: mo.slots.filter(s => me.save.inv[s]).map(s => this.qty(me, s)), credits: mo.credits },
+        theirs: { items: to.slots.map(s => them.save.inv[s]).filter((x): x is ItemId => !!x), qs: to.slots.filter(s => them.save.inv[s]).map(s => this.qty(them, s)), credits: to.credits },
         mySlots: mo.slots, meOk: tr.ok.has(me.id), themOk: tr.ok.has(them.id), theirFree: this.freeCount(them) + to.slots.length,
       };
       this.send(me, { t: 'trade', view });
@@ -871,21 +954,21 @@ export class Game {
   }
   private completeTrade(tr: Trade) {
     const { a, b } = tr, oa = tr.offer.get(a.id)!, ob = tr.offer.get(b.id)!;
-    const items = (p: Player, o: { slots: number[] }) => o.slots.map(s => p.save.inv[s]).filter((x): x is ItemId => !!x);
+    const items = (p: Player, o: { slots: number[] }) => o.slots.filter(s => p.save.inv[s]).map(s => [p.save.inv[s]!, this.qty(p, s)] as [ItemId, number]);
     const ia = items(a, oa), ib = items(b, ob);
     const fail = (why: string) => { this.msg(a, why, 'w'); this.msg(b, why, 'w'); this.endTrade(tr); };
     if (ia.length !== oa.slots.length || ib.length !== ob.slots.length) return fail('Trade cancelled: something changed.');
     if (a.save.credits < oa.credits || b.save.credits < ob.credits) return fail('Trade cancelled: not enough credits.');
     if (this.freeCount(a) + oa.slots.length < ib.length) return fail(`Trade cancelled: ${a.name} doesn't have enough cargo space.`);
     if (this.freeCount(b) + ob.slots.length < ia.length) return fail(`Trade cancelled: ${b.name} doesn't have enough cargo space.`);
-    for (const s of oa.slots) a.save.inv[s] = null;
-    for (const s of ob.slots) b.save.inv[s] = null;
+    for (const s of oa.slots) { a.save.inv[s] = null; a.save.invQ[s] = 0; }
+    for (const s of ob.slots) { b.save.inv[s] = null; b.save.invQ[s] = 0; }
     a.save.credits += ob.credits - oa.credits; b.save.credits += oa.credits - ob.credits;
-    for (const id of ib) this.addItem(a, id);
-    for (const id of ia) this.addItem(b, id);
+    for (const [id, q] of ib) this.addItem(a, id, q, false);
+    for (const [id, q] of ia) this.addItem(b, id, q, false);
     a.dirty = b.dirty = true;
     this.msg(a, `Trade with ${b.name} complete.`, 'g'); this.msg(b, `Trade with ${a.name} complete.`, 'g');
-    console.log(`Trade: ${a.name} gave [${ia}] +${oa.credits}cr, ${b.name} gave [${ib}] +${ob.credits}cr`);
+    console.log(`Trade: ${a.name} gave [${ia.map(x => x.join('×'))}] +${oa.credits}cr, ${b.name} gave [${ib.map(x => x.join('×'))}] +${ob.credits}cr`);
     this.endTrade(tr);
   }
   private endTrade(tr: Trade) {
@@ -930,6 +1013,7 @@ export class Game {
       if (!this.players.has(p.id)) continue;
       this.doAction(p);
       if (p.auto) this.autoTick(p);
+      if ((this.tk + p.id) % 10 === 0) this.achTick(p);
       this.eventTick(p);
       if (this.tk % 3 === 0) this.checkVisits(p);
     }
@@ -970,7 +1054,7 @@ export class Game {
       if (p.x !== g.x || p.y !== g.y || p.path.length) return;
       p.action = null;
       if (g.owner !== null && g.owner !== p.id && this.tk < g.publicAt) return this.msg(p, "That isn't yours yet.");
-      if (g.item !== 'credits' && this.free(p) < 0) return this.cargoFull(p);
+      if (g.item !== 'credits' && this.free(p) < 0 && !(isNote(g.item) && p.save.inv.includes(g.item))) return this.cargoFull(p);
       this.addItem(p, g.item, g.q); this.ground.splice(this.ground.indexOf(g), 1);
       this.msg(p, g.item === 'credits' ? `You pick up ${g.q} credits.` : `You pick up the ${ITEMS[g.item].name.toLowerCase()}.`);
       return;
@@ -1027,6 +1111,7 @@ export class Game {
         this.jobEvent(p, 'gather', o.type);
         const lk = 1 + p.stats().luck / 100, rare = rollRare(d.skill, d.lvl!, p.lvl(d.skill), Math.random() / lk, Math.random() / lk);
         if (rare) this.rareFind(p, rare, d.skill);
+        const sp = d.skill === 'mining' ? 'pet_golem' : d.skill === 'forage' ? 'pet_sprout' : d.skill === 'salvage' ? 'pet_scrapper' : null; if (sp) this.rollPet(p, sp, 4000);
         if (Math.random() < d.dep!) {
           this.depleted.set(o.id, this.tk + d.resp!);
           for (const q of this.players.values()) { const qa = q.action; if (qa && qa.type === 'obj' && qa.obj === o) { q.action = null; q.anim = null; if (q.auto) this.autoNext(q); } }
@@ -1159,6 +1244,8 @@ export class Game {
       const pa = p.action; if (pa && pa.type === 'fight' && pa.e === e) p.action = null;
       if (e.dmg.has(p.id)) this.msg(p, `${the(E.name)} is destroyed.`, 'y');
       this.questEvent(p, { k: E.boss ? 'boss' : 'kill', enemy: e.kind });
+      if (E.boss && (e.dmg.has(p.id) || this.arena)) { p.save.kc[e.kind] = (p.save.kc[e.kind] || 0) + 1; p.dirty = true; const pet = `pet_${e.kind}`; if (PETS[pet]) this.rollPet(p, pet, 40); }
+      if (e.kind === 'goldbot' && p.id === e.owner) { p.save.stats.drones = (p.save.stats.drones || 0) + 1; this.rollPet(p, 'pet_goldbot', 12); }
       this.jobEvent(p, E.boss ? 'boss' : 'kill', e.kind);
       if (p.auto && p.id === top) p.autoLoot = drops.slice();
     }
@@ -1305,7 +1392,7 @@ export class Game {
       const l = p.save.look;
       return {
         id: p.id, name: p.name, x: p.x, y: p.y, face: p.face, hp: p.save.hp, max: p.maxHp, cb: combatLevel(p.save.xp),
-        anim: p.anim, animAt: p.animAt, w: p.save.eq.weapon, a: p.save.eq.body, h: p.save.eq.head, l: p.save.eq.legs, o: p.save.eq.off,
+        pet: p.save.pet, anim: p.anim, animAt: p.animAt, w: p.save.eq.weapon, a: p.save.eq.body, h: p.save.eq.head, l: p.save.eq.legs, o: p.save.eq.off,
         swing: p.swing, shot: p.shotAt, fight: p.action?.type === 'fight', cleave: p.cleave, off2: p.offSwing,
         look: [l.skin, l.suit, l.accent, l.head, l.body], ag: p.save.agility ? p.lvl('agility') : 0, hop: p.hop ? p.hop.obj.id : -1,
       };
@@ -1455,4 +1542,14 @@ export class Universe implements Hub {
   }
   persistAll() { for (const g of this.allGames()) g.persistAll(); }
   get tk() { return this.games.kessra.tk; }
+}
+
+/** Hiscores, from every saved pilot (online pilots' saves are flushed every 15 seconds). */
+let hsCache: { at: number; rows: { name: string; total: number; cb: number; lv: Record<string, number>; xp: number }[] } = { at: 0, rows: [] };
+function hiscores() {
+  if (Date.now() - hsCache.at < 30000) return hsCache.rows;
+  const rows = allSaves().map(({ name, save }) => ({ name, total: totalLevel(save), cb: combatLevel(save.xp), xp: Math.round(Object.values(save.xp).reduce((a, b) => a + b, 0)),
+    lv: Object.fromEntries(SKILLS.map(([k]) => [k, levelOf(save.xp[k], k)])) }));
+  rows.sort((a, b) => b.total - a.total || b.xp - a.xp);
+  hsCache = { at: Date.now(), rows: rows.slice(0, 200) }; return hsCache.rows;
 }

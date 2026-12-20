@@ -19,7 +19,7 @@ export const SLOT_NAME: Record<EquipSlot, string> = { weapon: 'Weapon', head: 'H
 
 export type IconShape = 'gun' | 'ore' | 'crystal' | 'scrap' | 'chip' | 'ration' | 'gel' | 'blade' | 'lance' | 'cutter' | 'maul' | 'plate' | 'helmet' | 'legs' | 'gloves' | 'boots'
   | 'coin' | 'mushroom' | 'pod' | 'meat' | 'bowl' | 'pie' | 'burnt' | 'ingot' | 'spool' | 'fabric' | 'chitin' | 'cell' | 'weed'
-  | 'gem' | 'relic' | 'amulet' | 'core' | 'flower' | 'shield' | 'targe' | 'scope' | 'greatsword' | 'fibre' | 'dagger' | 'rifle' | 'flamer' | 'meteor' | 'carrot';
+  | 'gem' | 'relic' | 'amulet' | 'core' | 'flower' | 'shield' | 'targe' | 'scope' | 'greatsword' | 'fibre' | 'dagger' | 'rifle' | 'flamer' | 'meteor' | 'carrot' | 'pet';
 export interface ItemDef {
   name: string;
   value: number;
@@ -37,6 +37,8 @@ export interface ItemDef {
   upg?: number; gems?: (ItemId | null)[]; base?: ItemId; // upgraded or socketed weapons (see the forge below)
   req?: [SkillId, number];
   rare?: boolean; // a rare find from gathering: shown in gold
+  noteOf?: ItemId; // a bank note: stands for a stack of this item and stacks in one cargo slot
+  pet?: string;    // a pet: summon it to follow you around
 }
 export type ItemId = string;
 
@@ -354,6 +356,21 @@ export const GEM_TIERS = ['Chipped', 'Flawed', 'Clear', 'Flawless', 'Radiant'];
 for (const [t, g] of Object.entries(GEMS) as [GemType, (typeof GEMS)[GemType]][]) g.vals.forEach((v, i) => {
   BASE_ITEMS[`gem_${t}_${i + 1}`] = { name: `${GEM_TIERS[i]} ${g.name} gem`, value: 300 * 3 ** i, icon: ['gem', g.color], examine: `Socket it into a weapon at the fabricator: +${v}% ${g.stat}.${i < 4 ? ' Merge three into one of the next tier.' : ''}` };
 });
+// ---- Pets: very rare companions ----
+export const PETS: Record<string, { name: string; color: string; kind: 'bug' | 'orb' | 'bunny' | 'drone' | 'rock' | 'sprout' | 'blob' | 'wisp'; from: string; examine: string }> = {
+  pet_queen: { name: 'Hollow Princess', color: '#c89aff', kind: 'bug', from: 'The Hollow Queen (1 in 40)', examine: 'A tiny Hollow Queen. She glows when she is happy.' },
+  pet_warden: { name: 'Rift Pup', color: '#9ee8ff', kind: 'orb', from: 'The Rift Warden (1 in 40)', examine: 'A chip of the Rift Warden that decided to follow you.' },
+  pet_hydra: { name: 'Hydrling', color: '#7dffb0', kind: 'blob', from: 'The Vesper Hydra (1 in 40)', examine: 'Three little heads, all hungry.' },
+  pet_sovereign: { name: 'Little Sovereign', color: '#ffd25a', kind: 'wisp', from: 'The Zenith Sovereign (1 in 40)', examine: 'It thinks it rules you. It might be right.' },
+  pet_bunny: { name: 'Space bunny', color: '#f4f0ff', kind: 'bunny', from: 'Catching a space bunny (1 in 8)', examine: 'It stopped running. It still wears its little helmet.' },
+  pet_goldbot: { name: 'Pocket drone', color: '#ffd25a', kind: 'drone', from: 'Treasure drones (1 in 12)', examine: 'A tiny golden drone. Still very shiny.' },
+  pet_pebble: { name: 'Pebble', color: '#ff9a5a', kind: 'rock', from: 'Mining meteors (1 in 150 chunks)', examine: 'A warm little meteorite with eyes.' },
+  pet_golem: { name: 'Ore golem', color: '#c06a3e', kind: 'rock', from: 'Mining (1 in 4000 ores)', examine: 'Made of every ore you ever dug up.' },
+  pet_sprout: { name: 'Glow sprout', color: '#5fd4c4', kind: 'sprout', from: 'Foraging (1 in 4000)', examine: 'A walking glowcap. It hums.' },
+  pet_scrapper: { name: 'Scrapper', color: '#9aa0ad', kind: 'drone', from: 'Salvaging (1 in 4000)', examine: 'Built itself out of your salvage.' },
+  pet_glider: { name: 'Glider', color: '#8ad8ff', kind: 'wisp', from: 'Agility laps (1 in 250)', examine: 'A Veyl glider-moth. It never touches the ground.' },
+};
+for (const [id, pt] of Object.entries(PETS)) BASE_ITEMS[id] = { name: pt.name, value: 0, pet: id, icon: ['pet', pt.color], examine: `${pt.examine} (A pet: summon it to follow you.)` };
 export const gemOf = (id: ItemId) => { const m = /^gem_(luck|fury|focus|guard|insight)_([1-5])$/.exec(id); return m ? { type: m[1] as GemType, tier: Number(m[2]), val: GEMS[m[1] as GemType].vals[Number(m[2]) - 1] } : null; };
 
 // ---- Upgraded and socketed weapons ----
@@ -371,6 +388,13 @@ export const variantId = (base: ItemId, upg: number, gems: (ItemId | null)[]) =>
 const variants = new Map<string, ItemDef | null>();
 function variant(id: string): ItemDef | undefined {
   if (variants.has(id)) return variants.get(id) ?? undefined;
+  if (variants.size > 20000) variants.clear(); // ids come from clients too: never let the cache grow without limit
+  if (id.startsWith('n:')) {
+    // a bank note: one slot that stands for a whole stack of the item
+    const b = id.slice(2), bd = Object.prototype.hasOwnProperty.call(BASE_ITEMS, b) ? BASE_ITEMS[b] : variant(b);
+    const d: ItemDef | null = bd && !bd.pet && !bd.noteOf && b !== 'credits' ? { name: `${bd.name} (noted)`, value: bd.value, icon: bd.icon, rare: bd.rare, noteOf: b, examine: `A locker note for ${bd.name.toLowerCase()}. Notes stack in one cargo slot, so you can sell or trade lots at once. Deposit it to turn it back into items.` } : null;
+    variants.set(id, d); return d ?? undefined;
+  }
   const v = parseItem(id); let d: ItemDef | null = null;
   if (v && (v.upg || v.gems.length)) {
     const b = BASE_ITEMS[v.base], k = 1 + v.upg * .04, ka = 1 + v.upg * .03;
@@ -383,6 +407,9 @@ function variant(id: string): ItemDef | undefined {
 export const ITEMS: Record<ItemId, ItemDef> = new Proxy(BASE_ITEMS, {
   get(t, k) { if (typeof k !== 'string' || Object.prototype.hasOwnProperty.call(t, k)) return Reflect.get(t, k); return variant(k); },
 });
+export const isNote = (id: ItemId | null | undefined) => !!id && id.startsWith('n:');
+/** The item a note stands for (or the item itself). */
+export const unnote = (id: ItemId) => id.startsWith('n:') ? id.slice(2) : id;
 export const isItem = (id: unknown): id is ItemId => typeof id === 'string' && (Object.prototype.hasOwnProperty.call(BASE_ITEMS, id) || !!variant(id));
 /** The base weapon an item was made from, for icons and recipes. */
 export const baseOf = (id: ItemId) => ITEMS[id]?.base ?? id;
@@ -686,6 +713,13 @@ export interface PlayerSave {
   pos: [number, number];
   hp: number;
   storyV: number;
+  invQ: number[];      // stack sizes for noted items in cargo (other items are always 1)
+  loadouts: ({ name: string; eq: Record<EquipSlot, ItemId | null> } | null)[];
+  clog: Record<ItemId, number>; // collection log: notable items you have obtained
+  kc: Record<string, number>;    // boss kill counts
+  ach: string[];                 // achievements earned
+  stats: Record<string, number>; // event counters and bests
+  pet: ItemId | null;            // the pet following you
 }
 export const STORY_VERSION = 2;
 export const INV_SIZE = 28;
@@ -697,5 +731,6 @@ export function freshSave(): PlayerSave {
     eq: { weapon: null, head: null, body: null, legs: null, hands: null, feet: null, neck: null, off: null },
     credits: 25, quests: {}, friends: [], friendReqs: [], pads: ['outpost'], world: 'kessra', gates: [], raised: [], addresses: [], glyphs: [], agility: false, debris: [],
     jobs: { day: '', daily: [], week: '', weekly: [] }, look: defaultLook(), style: 'attack', pos: [...START], hp: 10, storyV: STORY_VERSION,
+    invQ: Array(INV_SIZE).fill(0), loadouts: [null, null, null, null], clog: {}, kc: {}, ach: [], stats: {}, pet: null,
   };
 }
