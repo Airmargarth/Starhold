@@ -2,7 +2,7 @@
 // Browsers only send intentions ("walk there", "mine that"); the server decides what actually happens.
 import { WebSocket } from 'ws';
 import {
-  gradedId, BOUNTY_SHOP, CROPS, WORLD_BOSS, plotCount, CRAFT, ENEMY, EQUIP_SLOTS, GEMS, PETS, isNote, unnote, SKILLS, INV_SIZE, ITEMS, MAX_SOCKETS, MAX_UPGRADE, gemOf, isOffWeapon, mergeCost, parseItem, socketCost, upgradeCost, variantId, OBJ, SHOPS, SKILL_NAME, STATION_SKILL, START, burnChance, cleanLook, combatLevel, combatStats, enemyXpMul, isItem, levelOf, maxLevel, moveSpeed, rollRare,
+  TANKS, hasTank, tankOk, gradedId, BOUNTY_SHOP, CROPS, WORLD_BOSS, plotCount, CRAFT, ENEMY, EQUIP_SLOTS, GEMS, PETS, isNote, unnote, SKILLS, INV_SIZE, ITEMS, MAX_SOCKETS, MAX_UPGRADE, gemOf, isOffWeapon, mergeCost, parseItem, socketCost, upgradeCost, variantId, OBJ, SHOPS, SKILL_NAME, STATION_SKILL, START, burnChance, cleanLook, combatLevel, combatStats, enemyXpMul, isItem, levelOf, maxLevel, moveSpeed, rollRare,
   type EnemyKind, type EquipSlot, type ItemId, type Job, type ObjType, type PlayerSave, type QuestState, type SkillId, type Station, type UiKind,
 } from '../shared/data.ts';
 import { DUNGEONS, dungeonOf, type DungeonTier, H, TICK_MS, ARENA_CENTER, COURSES, DIRS, PAD_NAMES, SHRINE_LVL, W, WORLDS, WORLD_ORDER, World, cheb, isArena, los, type MapId, type PadId, type WorldId, type WorldObj } from '../shared/world.ts';
@@ -235,6 +235,7 @@ export class Game {
       case 'hiscores': this.send(p, { t: 'hiscores', rows: hiscores() }); break;
       case 'market': if (p.ui === 'market') this.marketOp(p, m); break;
       case 'job': this.jobOp(p, m.op, m.id); break;
+      case 'tank': if (p.ui === 'tanks') this.buyTank(p, m.id); break;
       case 'ability': if (typeof m.id === 'string') this.ability(p, m.id as AbilityId); break;
       case 'bounty': if (p.ui === 'bounty') this.bountyOp(p, m.op, m.id); break;
       case 'hydro': if (p.ui === 'hydro' && int(m.plot, 0, 5)) this.hydroOp(p, m.op, m.plot, m.slot); break;
@@ -437,8 +438,10 @@ export class Game {
       p.save.inv[slot] = null; p.save.hp = Math.min(p.maxHp, p.save.hp + fh); p.cd = Math.max(p.cd, 2); p.dirty = true;
       this.msg(p, `You eat the ${it.name.toLowerCase()}. It restores ${fh} health.`, 'g');
       this.questEvent(p, { k: 'eat' });
-    } else if (op === 'equip' && it.slot && it.req) {
-      if (p.lvl(it.req[0]) < it.req[1] - (it.grade && p.save.job === 'heir' ? 10 : 0)) return this.msg(p, `You need ${SKILL_NAME[it.req[0]]} level ${it.req[1]} to equip that.`, 'w');
+    } else if (op === 'equip' && it.slot && it.tank && !tankOk(p.save, id)) {
+      return this.msg(p, `Only pilots who have earned it may wear the ${it.name}. (${TANKS.find(t => t.id === it.tank)!.what})`, 'w');
+    } else if (op === 'equip' && it.slot) {
+      if (it.req && p.lvl(it.req[0]) < it.req[1] - (it.grade && p.save.job === 'heir' ? 10 : 0)) return this.msg(p, `You need ${SKILL_NAME[it.req[0]]} level ${it.req[1]} to equip that.`, 'w');
       const eq = p.save.eq, wep = eq.weapon ? ITEMS[eq.weapon] : null;
       // two-handed weapons and offhands can't be used together: the other one goes back into the cargo
       if (it.slot === 'weapon' && it.twoHand && eq.off) {
@@ -550,7 +553,8 @@ export class Game {
   }
   private craftOne(p: Player, a: Extract<Action, { type: 'craft' }>) {
     const r = CRAFT[a.station][a.idx], skill = STATION_SKILL[a.station];
-    for (const [n, q] of Object.entries(r.need)) this.removeItem(p, n, q);
+    if (hasTank(p.save, skill) && Math.random() < .1) this.msg(p, 'Your tank hums: you keep your materials this time.');
+    else for (const [n, q] of Object.entries(r.need)) this.removeItem(p, n, q);
     const name = ITEMS[r.out].name.toLowerCase();
     if (a.station === 'galley' && Math.random() < burnChance(p.lvl(skill), r.lvl)) { this.addItem(p, 'burnt_food'); this.msg(p, `You burn the ${name}.`); }
     else {
@@ -902,7 +906,7 @@ export class Game {
     b.left--; this.gainXp(p, 'bounty', Math.round(ENEMY[kind].hp * (ENEMY[kind].boss ? .6 : 1.2))); p.dirty = true;
     if (b.left > 0) { if (b.left % 10 === 0) this.msg(p, `Bounty: ${b.left} left.`); return; }
     p.save.bstreak++; const L = p.lvl('bounty'), bonus = p.save.bstreak % 10 === 0 ? 5 : 1;
-    const pts = (10 + Math.floor(L / 10) * 2) * bonus, cr = b.total * ENEMY[kind].lvl * 3;
+    const pts = (10 + Math.floor(L / 10) * 2) * bonus + (hasTank(p.save, 'bounty') ? 3 : 0), cr = b.total * ENEMY[kind].lvl * 3;
     p.save.bpts += pts; p.save.credits += cr; p.save.bounty = null; p.save.stats.bounties = (p.save.stats.bounties || 0) + 1;
     this.msg(p, `Bounty complete! +${pts} bounty points${bonus > 1 ? ` (×5 for a ${p.save.bstreak}-bounty streak)` : ''} and ${cr.toLocaleString()} credits. Visit Kol for another.`, 'y');
   }
@@ -923,7 +927,7 @@ export class Game {
       const pl = plots[plot]; if (!pl) return;
       const c = CROPS.find(x => x.seed === pl.seed)!;
       if (Date.now() < pl.at + c.mins * 60000) return this.msg(p, 'It is not ready yet.');
-      const n = c.yield[0] + Math.floor(Math.random() * (c.yield[1] - c.yield[0] + 1)) + Math.floor(Math.max(0, L - c.lvl) / 15);
+      const n = c.yield[0] + Math.floor(Math.random() * (c.yield[1] - c.yield[0] + 1)) + Math.floor(Math.max(0, L - c.lvl) / 15) + (hasTank(p.save, 'hydro') ? 1 : 0);
       plots[plot] = null; this.giveStack(p, c.crop, n); this.gainXp(p, 'hydro', c.xpEach * n);
       p.save.stats.harvests = (p.save.stats.harvests || 0) + n;
       this.msg(p, `You harvest ${n} × ${ITEMS[c.crop].name.toLowerCase()}.`, 'g');
@@ -1243,6 +1247,7 @@ export class Game {
       this.send(p, { t: 'lvl', skill: s, level: L, note: unlockText(s, L) });
       this.msg(p, `Level up! Your ${SKILL_NAME[s]} level is now ${L}.`, 'g');
       if (L % 10 === 0 || L === maxLevel(s)) this.hub.broadcastAll({ t: 'msg', text: `${p.name} just reached ${SKILL_NAME[s]} level ${L}!`, c: 'y' });
+      if (L === 99) this.msg(p, `You have mastered ${SKILL_NAME[s]}! Claim your ${SKILL_NAME[s]} tank at the Hall of Tanks in Haven Outpost.`, 'r');
     }
   }
 
@@ -1365,6 +1370,7 @@ export class Game {
       if (Math.random() < chance) {
         const it = pick(d.loot);
         this.addItem(p, it); this.gainXp(p, d.skill, d.xp!);
+        if (hasTank(p.save, d.skill) && Math.random() < .1 && this.free(p) >= 0) { this.addItem(p, it); this.msg(p, 'Your tank hums: you get a second one!'); }
         this.msg(p, `You ${verb} some ${ITEMS[it].name.toLowerCase()}.`);
         this.questEvent(p, { k: 'gather', item: it });
         this.jobEvent(p, 'gather', o.type);
@@ -1652,6 +1658,17 @@ export class Game {
     this.msg(p, this.mapId === 'kessra' ? 'Your suit beacon fires and pulls you back to Haven Outpost.' : 'Your suit beacon fires and pulls you back to base.', 'w');
     [p.x, p.y] = this.respawnPoint();
   }
+  // ---------- the Hall of Tanks ----------
+  private buyTank(p: Player, id: string) {
+    const t = TANKS.find(x => x.id === id); if (!t) return;
+    if (!t.check(p.save)) return this.msg(p, `You haven't earned the ${t.name} yet: ${t.what}`, 'w');
+    if (p.save.credits < t.price) return this.msg(p, `The ${t.name} costs ${t.price.toLocaleString()} credits.`, 'w');
+    if (this.free(p) < 0) return this.cargoFull(p);
+    p.save.credits -= t.price; this.addItem(p, t.id); p.dirty = true;
+    this.msg(p, `The archivist hands you your ${t.name}. Wear it with pride.`, 'r');
+    if (t.price >= 250000) this.hub.broadcastAll({ t: 'msg', text: `★ ${p.name} has claimed the ${t.name}!`, c: 'r' });
+  }
+
   // ---------- occupations ----------
   jobXp(p: Player, amt: number) {
     if (!p.save.job) return; const before = jobLevel(p.save); p.save.jxp += Math.round(amt); p.dirty = true;
@@ -1758,6 +1775,7 @@ export class Game {
       if (e.hp <= 0) this.kill(e, own);
     }
     for (const p of this.players.values()) {
+      if (this.tk % 5 === 0 && p.save.hp > 0 && p.save.hp < p.maxHp) { const rg = p.stats().regen; if (rg) { p.save.hp = Math.min(p.maxHp, p.save.hp + rg); p.dirty = true; } }
       if (p.armoryUntil >= this.tk && p.action?.type === 'fight') { const e = p.action.e; if (!e.dead && cheb(e.x, e.y, p.x, p.y) <= 6) { const d = Math.min(e.hp, 1 + Math.floor(Math.random() * p.stats().maxHit * .4)); e.hp -= d; e.dmg.set(p.id, (e.dmg.get(p.id) || 0) + d); this.splats.push({ on: 'e', id: e.id, d }); if (e.hp <= 0) this.kill(e, p); } }
       if (p.save.job === 'lightwarden' && this.tk % 5 === 0) for (const q of this.near(p, 6)) if (q.save.hp < q.maxHp) { q.save.hp = Math.min(q.maxHp, q.save.hp + Math.max(1, Math.round(q.maxHp * .015))); q.dirty = true; }
     }
@@ -1806,7 +1824,7 @@ export class Game {
       const l = p.save.look;
       return {
         id: p.id, name: p.name, x: p.x, y: p.y, face: p.face, hp: p.save.hp, max: p.maxHp, cb: combatLevel(p.save.xp),
-        pet: p.save.pet, anim: p.anim, animAt: p.animAt, w: p.save.eq.weapon, a: p.save.eq.body, h: p.save.eq.head, l: p.save.eq.legs, o: p.save.eq.off,
+        pet: p.save.pet, anim: p.anim, animAt: p.animAt, w: p.save.eq.weapon, a: p.save.eq.body, h: p.save.eq.head, l: p.save.eq.legs, o: p.save.eq.off, bk: p.save.eq.back,
         swing: p.swing, shot: p.shotAt, fight: p.action?.type === 'fight', cleave: p.cleave, off2: p.offSwing,
         look: [l.skin, l.suit, l.accent, l.head, l.body], ag: p.save.agility ? p.lvl('agility') : 0, hop: p.hop ? p.hop.obj.id : -1,
       };

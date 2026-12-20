@@ -259,7 +259,7 @@ export class World {
     this.cluster('ferrite', 45, 47, 2, 3); this.cluster('silkweed', 66, 92, 2, 3); this.cluster('aurium', 36, 70, 2, 3); this.cluster('glowcap', 88, 52, 2, 3);
     this.cluster('emberroot', 112, 33, 2, 3); this.cluster('frostberry', 96, 90, 2, 3); this.cluster('wreck', 52, 30, 2, 3);
     // ---- the Veyl, Agility and the glyphs ----
-    this.addObj('pip', 14, 28); this.addObj('board', 21, 28);
+    this.addObj('pip', 14, 28); this.addObj('board', 21, 28); this.addObj('tanks', 11, 30);
     this.placeNear('derelict', 36, 24).tier = 'normal';
     // Lantern Hollow: the Veyl camp, and the Lantern Run course beside it
     this.clear(38, 60, 5, 'Lantern Hollow'); this.carve(38, 60, 5, MOSS); this.addObj('ilun', 37, 59);

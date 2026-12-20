@@ -1,5 +1,5 @@
 // The collection log, achievements and item categories (for bank tabs).
-import { ENEMY, ITEMS, PETS, SKILLS, combatLevel, gemOf, levelOf, maxLevel, type ItemId, type PlayerSave, type SkillId } from './data.ts';
+import { setTankRefs, ENEMY, ITEMS, PETS, SKILLS, combatLevel, gemOf, levelOf, maxLevel, type ItemId, type PlayerSave, type SkillId } from './data.ts';
 import { QUESTS } from './quests.ts';
 
 // ---- Collection log ----
@@ -80,3 +80,5 @@ export function bankTab(id: ItemId): BankTab {
   if (['ore', 'ingot', 'crystal', 'scrap', 'chip', 'core', 'cell', 'fibre', 'fabric', 'spool', 'weed', 'mushroom', 'pod', 'chitin', 'meteor', 'flower', 'meat'].includes(it.icon[0])) return 'mats';
   return 'other';
 }
+
+setTankRefs(Object.keys(QUESTS), ACHIEVEMENTS.length);

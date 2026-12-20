@@ -25,6 +25,7 @@ export type C2S =
   | { t: 'hydro'; op: 'plant' | 'harvest'; plot: number; slot?: number }
   | { t: 'job'; op: 'pick' | 'abandon' | 'holders'; id?: string }
   | { t: 'ability'; id: string }
+  | { t: 'tank'; id: string }
   | { t: 'depositAll' }
   | { t: 'sellCargo' }
   | { t: 'buy'; item: ItemId }
@@ -52,7 +53,7 @@ export interface PlayerView {
   id: number; name: string; x: number; y: number; face: number; pet: ItemId | null;
   hp: number; max: number; cb: number;
   anim: SkillId | null; animAt: number;
-  w: ItemId | null; a: ItemId | null; h: ItemId | null; l: ItemId | null; o: ItemId | null; swing: boolean; shot: number; fight: boolean;
+  w: ItemId | null; a: ItemId | null; h: ItemId | null; l: ItemId | null; o: ItemId | null; bk: ItemId | null; swing: boolean; shot: number; fight: boolean;
   look: [number, number, number, number, number]; // skin, suit, accent, head, body
   ag: number;   // Agility level, or 0 if the Veyl have not taught them yet: draws the aura
   hop: number;  // the obstacle they are crossing, or -1

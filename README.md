@@ -43,6 +43,12 @@ Every successful gather has a small chance of a rare find: about 1 in 800, a lit
 
 Amulets go in the new Amulet slot and add accuracy, power and armour. Sell all leaves rare finds in your cargo.
 
+## Skill tanks and bracelets
+
+- **Skill tanks** (back slot). Reach level 99 in a skill and claim its tank at the **Hall of Tanks** in Haven Outpost (99,000 credits). Every tank gives armour +6 plus a bonus: Attack, Strength, Defence and Ranged tanks add accuracy, power or armour; Health heals you slowly; Agility adds evasion; gathering tanks (Mining, Foraging, Salvage) give a 10% chance of a second haul; crafting tanks (Refining, Fabrication, Tailoring, Cooking) give a 10% chance to keep your materials; Hydroponics adds a crop per harvest and Bounty adds points per bounty.
+- **Tanks for great deeds**: Storyteller (every quest), Collector's (40 collection log slots), Max (99 in every skill, with every skill tank's bonus), Legend (150 in all five combat skills) and Completionist (every achievement). Only pilots who earned a tank can wear it, even if it is traded.
+- **Bracelets** (wrist slot), made at the fabricator: a plain band for every metal (a little accuracy, power and armour), and gem-set bands: Fortune (luck +6%), Insight (combat xp +5%), the Wind (evasion +4%), Vigour (slow healing), Wrath (damage +5%) and the Eclipse band (damage, luck and evasion).
+
 ## Occupations
 
 At combat level 60 every pilot picks an occupation (J). It levels up from fighting and from using its abilities (keys 1 and 2, or the bar at the bottom of the screen). Changing later costs 25,000 credits.
@@ -154,6 +160,7 @@ npx tsx scripts/social-test.ts # with the server running: two bots test friends,
 npx tsx scripts/craft-test.ts  # with the server running: refining, fabricating, equipping, old-save migration
 npx tsx scripts/boss-sim.ts    # offline: crews fight every boss arena, dodging red tiles, with and without Agility
 npx tsx scripts/story-sim.ts   # offline: tutorial, Veyl, Agility, shrines, arena, dialling, groups, friends, gear
+npx tsx scripts/tanks-sim.ts   # offline: skill tanks, the Hall of Tanks, tank perks, bracelets
 npx tsx scripts/jobs-sim.ts    # offline: occupations, abilities, scroll caps, hidden jobs, the Heir's crafting, 30-day release
 npx tsx scripts/umbra-sim.ts   # offline: Umbra (layout, gate, gear) and bots clearing every Derelict tier
 npx tsx scripts/world-sim.ts   # offline: market board, bounties, hydroponics, world bosses

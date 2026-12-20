@@ -49,7 +49,7 @@ export function northAngle() { return Math.atan2(isoY(0, -1) - isoY(0, 0), isoX(
 /** Screen-space boxes of everything clickable drawn last frame, front-most last, so tall sprites can be clicked. */
 export const hitBoxes: { x0: number; y0: number; x1: number; y1: number; tx: number; ty: number; d: number }[] = [];
 
-export interface RPlayer { id: number; name: string; cb?: number; px: number; py: number; face: number; moving: boolean; walk: number; hp: number; max: number; anim: SkillId | null; animAt: number; w: ItemId | null; a: ItemId | null; h: ItemId | null; l: ItemId | null; o?: ItemId | null; swingAt: number; fight: boolean; me: boolean; say?: { text: string; until: number }; look?: number[]; ag?: number; hop?: number; hopAt?: number; mate?: boolean; cleave?: [number, number]; cleaveAt?: number; offAt?: number; pet?: ItemId | null; petX?: number; petY?: number; petT?: number }
+export interface RPlayer { bk?: ItemId | null; id: number; name: string; cb?: number; px: number; py: number; face: number; moving: boolean; walk: number; hp: number; max: number; anim: SkillId | null; animAt: number; w: ItemId | null; a: ItemId | null; h: ItemId | null; l: ItemId | null; o?: ItemId | null; swingAt: number; fight: boolean; me: boolean; say?: { text: string; until: number }; look?: number[]; ag?: number; hop?: number; hopAt?: number; mate?: boolean; cleave?: [number, number]; cleaveAt?: number; offAt?: number; pet?: ItemId | null; petX?: number; petY?: number; petT?: number }
 export interface REnemy { mhp?: number; id: number; kind: EnemyKind; px: number; py: number; face: number; hp: number; fight: boolean; swingAt: number; hx: number }
 export interface RSplat { x: number; y: number; d: number; t: number; dodge?: boolean }
 export interface RBolt { x0: number; y0: number; x1: number; y1: number; t: number; c: string }
@@ -392,6 +392,13 @@ function drawObj(o: WorldObj, sx: number, sy: number, t: number) {
     for (let k = 0; k < 3; k++) { const fx = cx - 6 + k * 6, fy = cy - 6 - k % 2 * 4; for (let pp = 0; pp < 5; pp++) { const a = pp / 5 * Math.PI * 2 + t * .5; ctx.beginPath(); ctx.ellipse(fx + Math.cos(a) * 3, fy + Math.sin(a) * 2, 2.5, 1.5, a, 0, 7); ctx.fill(); } }
     ctx.restore(); return;
   }
+  if (o.type === 'tanks') {
+    // a rack of glowing tanks
+    shadow(cx, cy + 12, 18); ctx.fillStyle = '#2a2e36'; ctx.fillRect(cx - 18, cy - 26, 36, 4); ctx.fillRect(cx - 18, cy + 4, 36, 6); ctx.fillRect(cx - 18, cy - 26, 3, 36); ctx.fillRect(cx + 15, cy - 26, 3, 36);
+    const cols = ['#ff6b4a', '#ffd25a', '#7dffb0', '#6ab8ff', '#c89aff'];
+    cols.forEach((c, k) => { const x = cx - 13 + k * 6; ctx.save(); ctx.shadowColor = c; ctx.shadowBlur = 6 + 3 * Math.sin(t * 2 + k); ctx.fillStyle = c; ctx.beginPath(); ctx.roundRect(x, cy - 20, 4, 22, 2); ctx.fill(); ctx.restore(); });
+    return;
+  }
   if (o.type === 'void_tear') {
     ctx.save(); ctx.translate(cx, cy - 14); ctx.shadowColor = '#b48aff'; ctx.shadowBlur = 16; ctx.fillStyle = '#05030a';
     ctx.beginPath(); ctx.moveTo(0, -16); ctx.quadraticCurveTo(6 + Math.sin(t * 2) * 2, 0, 0, 16); ctx.quadraticCurveTo(-6 - Math.sin(t * 2) * 2, 0, 0, -16); ctx.fill();
@@ -700,7 +707,7 @@ const auraColor = (p: RPlayer) => p.look ? ACCENT[p.look[2]] ?? '#8ad8ff' : '#8a
 
 interface Tool { c: string; w: number; l: number; a: number }
 /** A pilot seen from the front or back, facing left (-1) or right (1). walk drives the stride; lunge pushes the body toward the target. */
-interface Style { skin: string; head: number; body: number; accent: string; off: ItemId | null; hop: string | null; offSwing?: number }
+interface Style { skin: string; head: number; body: number; accent: string; off: ItemId | null; hop: string | null; offSwing?: number; tank?: string }
 function drawHuman(cx: number, cy: number, suit: string, visor: string, face: number, walk: number, tool: Tool | null, helm?: string, legs?: string, back = false, moving = false, lunge = 0, sty?: Style) {
   const st = moving ? Math.sin(walk) : 0, bob = moving ? Math.abs(Math.cos(walk)) * 2 : 0;
   cx += face * lunge * 3; cy -= bob;
@@ -713,7 +720,17 @@ function drawHuman(cx: number, cy: number, suit: string, visor: string, face: nu
   ctx.fillRect(cx - 6, cy + 2, 5, 11 + st * 2.5); ctx.fillRect(cx + 1, cy + 2, 5, 11 - st * 2.5);
   ctx.fillStyle = '#18141f'; ctx.fillRect(cx - 6, cy + 11 + st * 2.5, 5, 2); ctx.fillRect(cx + 1, cy + 11 - st * 2.5, 5, 2);
   // backpack: behind the body from the front, on top of it from the back
-  const pack = () => { ctx.fillStyle = '#3a3350'; if (back) { ctx.fillRect(cx - 6, cy - 11, 12, 12); ctx.fillStyle = '#5fd4c466'; ctx.fillRect(cx - 4, cy - 8, 8, 2); } else ctx.fillRect(cx - face * 10 - 2, cy - 10, 6, 13); };
+  const pack = () => {
+    if (sty?.tank) {
+      // a skill tank: a glowing canister on the back
+      const c = sty.tank, x = back ? cx - 5 : cx - face * 10 - 3, w = back ? 10 : 7, pulse = .6 + .4 * Math.sin(performance.now() / 400);
+      ctx.fillStyle = '#2a2638'; ctx.beginPath(); ctx.roundRect(x - 1, cy - 14, w + 2, 18, 3); ctx.fill();
+      ctx.save(); ctx.shadowColor = c; ctx.shadowBlur = 10 * pulse; ctx.fillStyle = c; ctx.globalAlpha = .85; ctx.beginPath(); ctx.roundRect(x + 1, cy - 12, w - 2, 14, 2); ctx.fill(); ctx.restore();
+      ctx.fillStyle = '#ffffff66'; ctx.fillRect(x + 2, cy - 11, 1.5, 11); ctx.fillStyle = '#5a5470'; ctx.fillRect(x - 1, cy - 16, w + 2, 3);
+      return;
+    }
+    ctx.fillStyle = '#3a3350'; if (back) { ctx.fillRect(cx - 6, cy - 11, 12, 12); ctx.fillStyle = '#5fd4c466'; ctx.fillRect(cx - 4, cy - 8, 8, 2); } else ctx.fillRect(cx - face * 10 - 2, cy - 10, 6, 13);
+  };
   if (!back) pack();
   // arms swing opposite to the legs
   ctx.fillStyle = suit; ctx.save(); ctx.filter = 'brightness(.8)';
@@ -776,7 +793,7 @@ function drawPlayer(p: RPlayer, t: number, now: number) {
   if (p.ag) drawAura(cx, cy, p, t);
   const hopType = p.hop !== undefined && p.hop >= 0 ? S.world.objs[p.hop]?.type ?? null : null;
   drawHuman(cx, cy, ar ? ar.icon[1] : SUIT[lk[1]] ?? SUITS[0], ACCENT[lk[2]] ?? '#5fd4c4', face, p.walk, hopType ? null : tool, hm?.icon[1], lg?.icon[1], back, p.moving, w?.range ? 0 : lunge,
-    { skin: SKIN[lk[0]] ?? SKIN[0], head: lk[3], body: lk[4], accent: ACCENT[lk[2]] ?? '#5fd4c4', off: p.o ?? null, hop: hopType, offSwing: p.offAt && now >= p.offAt ? Math.max(0, 1 - (now - p.offAt) / 300) : 0 });
+    { tank: p.bk && ITEMS[p.bk] ? ITEMS[p.bk].icon[1] : undefined, skin: SKIN[lk[0]] ?? SKIN[0], head: lk[3], body: lk[4], accent: ACCENT[lk[2]] ?? '#5fd4c4', off: p.o ?? null, hop: hopType, offSwing: p.offAt && now >= p.offAt ? Math.max(0, 1 - (now - p.offAt) / 300) : 0 });
   if (p.anim && p.animAt >= 0) {
     const o = S.world.objs[p.animAt]; if (o) { const [tx, ty] = scr(o.x, o.y);
       for (let k = 0; k < 3; k++) { ctx.fillStyle = k % 2 ? '#ffd25a' : '#ff6b4a'; ctx.fillRect(tx - (tx - cx) * .35 + (Math.random() - .5) * 12, ty - (ty - cy) * .35 + (Math.random() - .5) * 12, 2, 2); } }

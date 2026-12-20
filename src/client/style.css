@@ -183,8 +183,8 @@ header p{margin:0;color:var(--dim);font-size:14px}
 .req{display:flex;align-items:center;gap:6px;padding:4px 0}.req .btn{padding:3px 8px;font-size:12px}
 .glyphs{display:flex;flex-wrap:wrap;gap:3px;margin:4px 0}.glyphs img{width:24px;height:24px;opacity:.25}.glyphs img.on{opacity:1}
 /* the gear panel, laid out like a body */
-.gear{grid-template-areas:". head neck" "weapon body off" "hands legs feet" !important}
-.gear [data-s=head]{grid-area:head}.gear [data-s=neck]{grid-area:neck}.gear [data-s=weapon]{grid-area:weapon}.gear [data-s=body]{grid-area:body}.gear [data-s=off]{grid-area:off}.gear [data-s=hands]{grid-area:hands}.gear [data-s=legs]{grid-area:legs}.gear [data-s=feet]{grid-area:feet}
+.gear{grid-template-areas:"back head neck" "weapon body off" "hands legs wrist" ". feet ." !important}
+.gear [data-s=head]{grid-area:head}.gear [data-s=neck]{grid-area:neck}.gear [data-s=weapon]{grid-area:weapon}.gear [data-s=body]{grid-area:body}.gear [data-s=off]{grid-area:off}.gear [data-s=hands]{grid-area:hands}.gear [data-s=legs]{grid-area:legs}.gear [data-s=feet]{grid-area:feet}.gear [data-s=back]{grid-area:back}.gear [data-s=wrist]{grid-area:wrist}
 
 #stars{display:none;position:absolute;inset:0;z-index:9;background:#05030ad0;flex-direction:column;align-items:center;justify-content:center;gap:8px;font:600 14px 'Chakra Petch',sans-serif;color:#cfefff}
 #stars canvas{border:2px solid #c89aff;border-radius:10px;box-shadow:0 0 30px #c89aff66;max-width:94%;cursor:crosshair;touch-action:none}

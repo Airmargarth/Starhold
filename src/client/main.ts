@@ -1,7 +1,7 @@
 // Starhold browser client: logs in, sends what the player clicks, and draws what the server says is happening.
 import './style.css';
 import {
-  ACCENT, BODIES, CRAFT, GEMS, PETS, isNote, unnote, BOUNTY_SHOP, CROPS, plotCount, GEM_TIERS, MAX_SOCKETS, MAX_UPGRADE, gemOf, mergeCost, parseItem, socketCost, upgradeCost, isOffWeapon, ENEMY, EQUIP_SLOTS, HEADS, INV_SIZE, ITEMS, SKIN, SUIT, isRanged, reqText, type Style, OBJ, SHOPS, SKILLS, SKILL_NAME, SLOT_NAME, STATION_SKILL, burnChance, combatLevel, combatStats, levelOf, maxLevel, moveSpeed, xpFor,
+  TANKS, ACCENT, BODIES, CRAFT, GEMS, PETS, isNote, unnote, BOUNTY_SHOP, CROPS, plotCount, GEM_TIERS, MAX_SOCKETS, MAX_UPGRADE, gemOf, mergeCost, parseItem, socketCost, upgradeCost, isOffWeapon, ENEMY, EQUIP_SLOTS, HEADS, INV_SIZE, ITEMS, SKIN, SUIT, isRanged, reqText, type Style, OBJ, SHOPS, SKILLS, SKILL_NAME, SLOT_NAME, STATION_SKILL, burnChance, combatLevel, combatStats, levelOf, maxLevel, moveSpeed, xpFor,
   type EquipSlot, type ItemId, type Job, type Look, type ObjType, type PlayerSave, type SkillId, type Station, type UiKind,
 } from '../shared/data.ts';
 import { COURSES, DUNGEONS, SHRINE_LVL, TICK_MS, W, WORLDS, WORLD_ORDER, World, dungeonOf, isArena, los, type MapId, type WorldId } from '../shared/world.ts';
@@ -223,7 +223,7 @@ function onTick(m: Extract<S2C, { t: 'tick' }>) {
       }
     }
     p.fx = far ? v.x : p.px; p.fy = far ? v.y : p.py; p.tx = v.x; p.ty = v.y; p.t0 = now;
-    Object.assign(p, { pet: v.pet, face: v.face, hp: v.hp, max: v.max, cb: v.cb, anim: v.anim, animAt: v.animAt, w: v.w, a: v.a, h: v.h, l: v.l, o: v.o, fight: v.fight, look: v.look, ag: v.ag, hop: v.hop, mate: !!party?.some(g => lc(g.name) === lc(v.name)) });
+    Object.assign(p, { bk: v.bk, pet: v.pet, face: v.face, hp: v.hp, max: v.max, cb: v.cb, anim: v.anim, animAt: v.animAt, w: v.w, a: v.a, h: v.h, l: v.l, o: v.o, fight: v.fight, look: v.look, ag: v.ag, hop: v.hop, mate: !!party?.some(g => lc(g.name) === lc(v.name)) });
     if (v.swing) p.swingAt = now;
     if (v.cleave) { p.cleave = v.cleave; p.cleaveAt = now; }
     if (v.shot >= 0 && isRanged(v.w)) shots.push([p, v.shot, ITEMS[v.w!].icon[1]]);
@@ -628,7 +628,7 @@ function unlocksFor(s: SkillId): { lvl: number; text: string; icon?: string }[] 
 function renderGear() {
   if (!save) return;
   const eq = save.eq, st = combatStats(save.xp, eq, lvl('agility'), save.agility), w = eq.weapon ? ITEMS[eq.weapon] : null, gun = st.ranged;
-  const note = (s: EquipSlot, id: ItemId) => { const it = ITEMS[id]; if (s === 'weapon') return gun ? `Range ${w!.range}` : it.twoHand ? 'Two-handed' : 'Melee'; if (s === 'neck') return `+${it.acc ?? 0} acc · +${it.pow ?? 0} pow`; if (s === 'off' && isOffWeapon(id)) return st.offhand?.active ? `Offhand strike, max ${st.offhand.maxHit}` : 'Inactive: needs a matching main weapon'; if (s === 'off' && it.acc) return `+${it.acc} acc`; return `+${it.def ?? 0} armour${it.weight ? ` · ${it.weight}` : ''}`; };
+  const note = (s: EquipSlot, id: ItemId) => { const it = ITEMS[id]; if (s === 'weapon') return gun ? `Range ${w!.range}` : it.twoHand ? 'Two-handed' : 'Melee'; if (s === 'neck') return `+${it.acc ?? 0} acc · +${it.pow ?? 0} pow`; if (s === 'back' || s === 'wrist') return [it.acc ? `+${it.acc} acc` : '', it.pow ? `+${it.pow} pow` : '', it.def ? `+${it.def} arm` : '', it.luck ? `+${it.luck}% luck` : '', it.xpPct ? `+${it.xpPct}% xp` : '', it.dmgPct ? `+${it.dmgPct}% dmg` : '', it.evaPct ? `+${it.evaPct}% eva` : '', it.regen ? 'regen' : ''].filter(Boolean).slice(0, 2).join(' · '); if (s === 'off' && isOffWeapon(id)) return st.offhand?.active ? `Offhand strike, max ${st.offhand.maxHit}` : 'Inactive: needs a matching main weapon'; if (s === 'off' && it.acc) return `+${it.acc} acc`; return `+${it.def ?? 0} armour${it.weight ? ` · ${it.weight}` : ''}`; };
   const slot = (s: EquipSlot) => { const id = eq[s], blocked = s === 'off' && w?.twoHand; return `<button data-s="${s}" class="${id ? 'full' : ''}" title="${id ? esc(reqText(id)) : blocked ? 'Your weapon needs both hands' : ''}">${id ? `<img src="${ICON[id].u}" alt=""><span>${esc(name(id))}</span><small>${esc(note(s, id))}</small>` : `<span>${SLOT_NAME[s]}</span><small>${blocked ? 'Two-handed' : 'Empty'}</small>`}</button>`; };
   const styles: [Style, string, string][] = gun
     ? [['attack', 'Accurate', 'Ranged + some Defence'], ['strength', 'Rapid', 'Ranged + some Defence'], ['defence', 'Longrange', 'Ranged + Defence']]
@@ -897,6 +897,7 @@ function drawWin() {
     const all = (Object.keys(PAD_NAMES) as PadId[]).filter(id => PAD_WORLD[id] === world.id), here = uiQuest as PadId;
     h = `<h2>Transit pad</h2><p>${esc(PAD_NAMES[here] ?? '')}. Each jump costs 15 credits. Use a pad once to link it.</p>${all.filter(id => id !== here).map(id => { const ok = save!.pads.includes(id); return `<div class="row ${ok ? '' : 'locked'}"><div class="t">${esc(PAD_NAMES[id])}<small>${ok ? 'Linked' : 'Not linked yet: visit this pad first'}</small></div><button class="btn ${ok && save!.credits >= 15 ? '' : 'off'}" data-go="${id}" ${ok ? '' : 'disabled'}>Travel</button></div>`; }).join('')}`;
   }
+  if (ui === 'tanks') h = `<h2>Hall of Tanks</h2><p>One tank for every mastery, and a few for great deeds. You can only wear a tank you have earned. Tanks go on your back.</p>${TANKS.map(t => { const ok = t.check(save!); return `<div class="row ${ok ? '' : 'locked'}"><img src="${ICON[t.id].u}" alt=""><div class="t"><span style="color:${t.color}">${esc(t.name)}</span><small>${esc(t.what)} ${esc(t.perk)}.</small></div><button class="btn ${ok && save!.credits >= t.price ? '' : 'off'}" data-tk="${t.id}">${ok ? `${t.price.toLocaleString()} cr` : 'Locked'}</button></div>`; }).join('')}`;
   if (ui === 'market') h = marketHtml();
   if (ui === 'bounty') h = bountyHtml();
   if (ui === 'hydro') h = hydroHtml();
@@ -950,6 +951,7 @@ function drawWin() {
   win.querySelector('#dialgo')?.addEventListener('click', () => { if (dialSel.length === 7) { send({ t: 'dial', glyphs: dialSel }); dialSel = []; } });
   win.querySelectorAll<HTMLButtonElement>('[data-go]').forEach(b => b.onclick = () => { send({ t: 'travel', to: b.dataset.go! }); sfx.level(); });
   win.querySelectorAll<HTMLButtonElement>('[data-m]').forEach(b => b.onclick = () => send({ t: 'craft', station: ui as Station, idx: Number(b.dataset.m), n: Number(b.dataset.n) }));
+  win.querySelectorAll<HTMLButtonElement>('[data-tk]').forEach(b => b.onclick = () => send({ t: 'tank', id: b.dataset.tk! }));
   win.querySelectorAll<HTMLButtonElement>('[data-mt]').forEach(b => b.onclick = () => { marketTab = b.dataset.mt as 'buy' | 'mine'; drawWin(); });
   win.querySelector<HTMLInputElement>('#mq')?.addEventListener('input', ev => { marketQ = (ev.target as HTMLInputElement).value; const pos = (ev.target as HTMLInputElement).selectionStart; drawWin(); const q = $<HTMLInputElement>('mq'); q.focus(); q.setSelectionRange(pos, pos); });
   win.querySelectorAll<HTMLButtonElement>('[data-mc]').forEach(b => b.onclick = () => send({ t: 'market', op: 'cancel', id: Number(b.dataset.mc) }));

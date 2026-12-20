@@ -12,15 +12,15 @@ export const SKILLS: [SkillId, string][] = [
 export const SKILL_NAME = Object.fromEntries(SKILLS) as Record<SkillId, string>;
 
 export type ArmorSlot = 'head' | 'body' | 'legs' | 'hands' | 'feet';
-export type EquipSlot = 'weapon' | ArmorSlot | 'neck' | 'off';
+export type EquipSlot = 'weapon' | ArmorSlot | 'neck' | 'off' | 'back' | 'wrist';
 export const ARMOR_SLOTS: ArmorSlot[] = ['head', 'body', 'legs', 'hands', 'feet'];
 // The order of the gear panel, laid out like a body: head and amulet on top, weapon-body-offhand in the middle.
-export const EQUIP_SLOTS: EquipSlot[] = ['head', 'neck', 'weapon', 'body', 'off', 'hands', 'legs', 'feet'];
-export const SLOT_NAME: Record<EquipSlot, string> = { weapon: 'Weapon', head: 'Head', body: 'Body', legs: 'Legs', hands: 'Hands', feet: 'Feet', neck: 'Amulet', off: 'Offhand' };
+export const EQUIP_SLOTS: EquipSlot[] = ['head', 'neck', 'back', 'weapon', 'body', 'off', 'hands', 'wrist', 'legs', 'feet'];
+export const SLOT_NAME: Record<EquipSlot, string> = { weapon: 'Weapon', head: 'Head', body: 'Body', legs: 'Legs', hands: 'Hands', feet: 'Feet', neck: 'Amulet', off: 'Offhand', back: 'Back', wrist: 'Wrist' };
 
 export type IconShape = 'gun' | 'ore' | 'crystal' | 'scrap' | 'chip' | 'ration' | 'gel' | 'blade' | 'lance' | 'cutter' | 'maul' | 'plate' | 'helmet' | 'legs' | 'gloves' | 'boots'
   | 'coin' | 'mushroom' | 'pod' | 'meat' | 'bowl' | 'pie' | 'burnt' | 'ingot' | 'spool' | 'fabric' | 'chitin' | 'cell' | 'weed'
-  | 'gem' | 'relic' | 'amulet' | 'core' | 'flower' | 'shield' | 'targe' | 'scope' | 'greatsword' | 'fibre' | 'dagger' | 'rifle' | 'flamer' | 'meteor' | 'carrot' | 'pet' | 'seed' | 'sigil' | 'scroll';
+  | 'gem' | 'relic' | 'amulet' | 'core' | 'flower' | 'shield' | 'targe' | 'scope' | 'greatsword' | 'fibre' | 'dagger' | 'rifle' | 'flamer' | 'meteor' | 'carrot' | 'pet' | 'seed' | 'sigil' | 'scroll' | 'tank' | 'band';
 export interface ItemDef {
   name: string;
   value: number;
@@ -38,6 +38,10 @@ export interface ItemDef {
   upg?: number; gems?: (ItemId | null)[]; base?: ItemId; // upgraded or socketed weapons (see the forge below)
   req?: [SkillId, number];
   rare?: boolean; // a rare find from gathering: shown in gold
+  /** Extra effects (tanks and bracelets): luck %, combat xp %, damage %, evasion %, health back every 5 ticks. */
+  luck?: number; xpPct?: number; dmgPct?: number; evaPct?: number; regen?: number;
+  /** Skill tanks: what you must have done to wear it (see TANKS). */
+  tank?: string;
   grade?: number;  // graded gear from the Heir of the First Forge: 1 Fine .. 4 Legendary
   noteOf?: ItemId; // a bank note: stands for a stack of this item and stacks in one cargo slot
   pet?: string;    // a pet: summon it to follow you around
@@ -314,6 +318,11 @@ for (const t of TIERS) {
   const pieces: ItemId[] = [];
   const value = BASE_ITEMS[t.mat].value;
   const weight = t.weight ?? (t.station === 'fab' ? 'heavy' : 'light');
+  // a plain metal bracelet for every metal
+  if (t.station === 'fab') {
+    BASE_ITEMS[`${t.id}_band`] = { name: `${t.name} band`, value: Math.round(value * 1.6), slot: 'wrist', acc: Math.max(1, Math.round(t.total * .04)), pow: Math.max(1, Math.round(t.total * .03)), def: Math.max(1, Math.round(t.total * .03)), req: ['defence', t.lvl], icon: ['band', t.color], examine: `A ${t.name.toLowerCase()} bracelet. A little accuracy, power and armour.` };
+    CRAFT.fab.push({ out: `${t.id}_band`, need: { [t.mat]: 1, ...(t.lvl >= 40 ? { circuit: 1 } : {}) }, lvl: Math.min(99, CL(t) + 2), xp: t.xpPer });
+  }
   if (t.weapon) {
     const w = t.weapon;
     BASE_ITEMS[w.id] = { name: w.name, value: Math.round(value * 2 * 1.8), slot: 'weapon', acc: w.acc, pow: w.pow, spd: w.spd, req: ['attack', t.lvl], icon: [w.icon, t.color], examine: w.examine };
@@ -384,6 +393,55 @@ export const GEM_TIERS = ['Chipped', 'Flawed', 'Clear', 'Flawless', 'Radiant'];
 for (const [t, g] of Object.entries(GEMS) as [GemType, (typeof GEMS)[GemType]][]) g.vals.forEach((v, i) => {
   BASE_ITEMS[`gem_${t}_${i + 1}`] = { name: `${GEM_TIERS[i]} ${g.name} gem`, value: 300 * 3 ** i, icon: ['gem', g.color], examine: `Socket it into a weapon at the fabricator: +${v}% ${g.stat}.${i < 4 ? ' Merge three into one of the next tier.' : ''}` };
 });
+// ---- Skill tanks: worn on the back. Earned at level 99 in a skill (or by a great deed), then bought at the Hall of Tanks ----
+export interface TankDef { id: ItemId; name: string; color: string; price: number; what: string; check: (s: PlayerSave) => boolean; perk: string }
+const SKILL_TANK_PERK: Partial<Record<SkillId, [Partial<ItemDef>, string]>> = {
+  attack: [{ acc: 10 }, 'Accuracy +10'], strength: [{ pow: 10 }, 'Power +10'], defence: [{ def: 14 }, 'Armour +14'], ranged: [{ acc: 8, pow: 4 }, 'Accuracy +8, power +4'],
+  hull: [{ regen: 1 }, 'Heals 1 health every 5 ticks'], agility: [{ evaPct: 3 }, 'Evasion +3%'],
+  mining: [{}, '10% chance of a second ore'], forage: [{}, '10% chance of a second harvest'], salvage: [{}, '10% chance of a second haul'],
+  refine: [{}, '10% chance to keep your materials'], fab: [{}, '10% chance to keep your materials'], tailor: [{}, '10% chance to keep your materials'], cook: [{}, '10% chance to keep your ingredients'],
+  bounty: [{}, '+3 points for every bounty'], hydro: [{}, '+1 crop from every harvest'],
+};
+const TANK_COLORS = ['#ff6b4a', '#ffb35a', '#6ab8ff', '#7dffb0', '#ff5a7a', '#8ad8ff', '#c06a3e', '#5fd4c4', '#9aa0ad', '#e8a050', '#ffd25a', '#e0c8ff', '#ff9a5a', '#ff4a6a', '#7dd87a', '#b48aff'];
+export const TANKS: TankDef[] = [];
+SKILLS.forEach(([k, n], i) => {
+  const [stats, perk] = SKILL_TANK_PERK[k] ?? [{}, ''];
+  TANKS.push({ id: `tank_${k}`, name: `${n} tank`, color: TANK_COLORS[i % TANK_COLORS.length], price: 99000, what: `Reach level 99 in ${n}.`, check: s => levelOf(s.xp[k], k) >= 99, perk: `Armour +6. ${perk}` });
+  BASE_ITEMS[`tank_${k}`] = { name: `${n} tank`, value: 99000, slot: 'back', def: 6 + (stats.def ?? 0), acc: stats.acc, pow: stats.pow, regen: stats.regen, evaPct: stats.evaPct, tank: `tank_${k}`, icon: ['tank', TANK_COLORS[i % TANK_COLORS.length]], examine: `Worn only by pilots who mastered ${n}. Armour +6. ${perk}.` };
+});
+const SPECIAL_TANKS: [string, string, string, number, string, Partial<ItemDef>, (s: PlayerSave) => boolean][] = [
+  ['tank_quest', 'Storyteller tank', '#e8dcb0', 250000, 'Complete every quest.', { def: 10, xpPct: 3 }, s => Object.keys(s.quests).length > 0 && STORY_QUESTS().every(q => s.quests[q]?.done)],
+  ['tank_collector', "Collector's tank", '#ffd25a', 500000, 'Fill 40 collection log slots.', { def: 8, luck: 6 }, s => Object.values(s.clog).filter(v => v > 0).length >= 40],
+  ['tank_max', 'Max tank', '#ffffff', 990000, 'Reach level 99 in every skill.', { def: 14, acc: 12, pow: 12, luck: 3, xpPct: 3 }, s => SKILLS.every(([k]) => levelOf(s.xp[k], k) >= 99)],
+  ['tank_legend', 'Legend tank', '#ff5a7a', 1500000, 'Reach level 150 in Attack, Strength, Defence, Ranged and Health.', { def: 20, acc: 20, pow: 20 }, s => (['attack', 'strength', 'defence', 'ranged', 'hull'] as SkillId[]).every(k => levelOf(s.xp[k], k) >= 150)],
+  ['tank_comp', 'Completionist tank', '#c89aff', 2500000, 'Earn every achievement.', { def: 18, acc: 15, pow: 15, luck: 5, xpPct: 5, regen: 1 }, s => s.ach.length >= ACH_COUNT()],
+];
+for (const [id, name, color, price, what, st, check] of SPECIAL_TANKS) {
+  const perk = [st.acc ? `accuracy +${st.acc}` : '', st.pow ? `power +${st.pow}` : '', `armour +${st.def}`, st.luck ? `luck +${st.luck}%` : '', st.xpPct ? `combat xp +${st.xpPct}%` : '', st.regen ? 'slow healing' : ''].filter(Boolean).join(', ');
+  TANKS.push({ id, name, color, price, what, check, perk: perk[0].toUpperCase() + perk.slice(1) + (id === 'tank_max' || id === 'tank_comp' ? '. Also every skill tank\'s bonus' : '') });
+  BASE_ITEMS[id] = { name, value: price, slot: 'back', ...st, tank: id, icon: ['tank', color], examine: `${what} ${perk[0].toUpperCase() + perk.slice(1)}.` };
+}
+/** Filled in by quests.ts and extras.ts, which load after this file. */
+let storyQuests: string[] = [], achCount = 999;
+const STORY_QUESTS = () => storyQuests, ACH_COUNT = () => achCount;
+export function setTankRefs(quests: string[], achievements: number) { storyQuests = quests; achCount = achievements; }
+export const tankOk = (s: PlayerSave, id: ItemId) => { const t = TANKS.find(x => x.id === ITEMS[id]?.tank); return !t || t.check(s); };
+/** Skill tank perks for skilling: your own tank, or a Max or Completionist tank. */
+export const hasTank = (s: PlayerSave, k: SkillId) => s.eq.back === `tank_${k}` || s.eq.back === 'tank_max' || s.eq.back === 'tank_comp';
+
+// ---- Bracelets: worn on the wrist ----
+const BANDS: [ItemId, string, string, number, Partial<ItemDef>, Record<ItemId, number>, string][] = [
+  ['band_fortune', 'Band of Fortune', '#7dffb0', 55, { luck: 6 }, { titan_ingot: 3, gem_luck_3: 1 }, 'Luck +6%'],
+  ['band_insight', 'Band of Insight', '#8ad8ff', 60, { xpPct: 5 }, { emberite_ingot: 3, gem_insight_3: 1 }, 'Combat xp +5%'],
+  ['band_swift', 'Band of the Wind', '#e0f0ff', 70, { evaPct: 4 }, { viridium_ingot: 3, gem_focus_3: 1 }, 'Evasion +4%'],
+  ['band_vigour', 'Band of Vigour', '#ff7a9a', 75, { regen: 1 }, { viridium_ingot: 3, gem_guard_3: 1 }, 'Heals 1 health every 5 ticks'],
+  ['band_wrath', 'Band of Wrath', '#ff5a4a', 85, { dmgPct: 5 }, { voidsteel_ingot: 3, gem_fury_3: 1 }, 'Damage +5%'],
+  ['band_eclipse', 'Eclipse band', '#ffd25a', 97, { dmgPct: 4, luck: 4, evaPct: 2 }, { umbrite_ingot: 3, gem_fury_4: 1, gem_luck_4: 1 }, 'Damage +4%, luck +4%, evasion +2%'],
+];
+for (const [id, name, color, lvl, st, need, perk] of BANDS) {
+  BASE_ITEMS[id] = { name, value: Math.round(Object.entries(need).reduce((a, [i, n]) => a + (BASE_ITEMS[i]?.value ?? 2000) * n, 0) * 1.3), slot: 'wrist', ...st, icon: ['band', color], examine: `A bracelet set with a gem. ${perk}.` };
+  CRAFT.fab.push({ out: id, need, lvl, xp: lvl * 12 });
+}
 // ---- Job scrolls: read one to claim a limited job, if a place is free ----
 for (const [id, name, col, epic] of [['scroll_bulwark', 'Bulwark', '#c89aff', 'Vanguard'], ['scroll_lifeweaver', 'Lifeweaver', '#c89aff', 'Medic'], ['scroll_artificer', 'Artificer', '#c89aff', 'Engineer'], ['scroll_pathfinder', 'Pathfinder', '#c89aff', 'Scout'], ['scroll_deadeye', 'Deadeye', '#c89aff', 'Marksman'], ['scroll_voidwalker', 'Void Walker', '#ffb35a', ''], ['scroll_lightwarden', 'Warden of Light', '#ffb35a', '']] as const)
   BASE_ITEMS[id] = { name: `${name} scroll`, value: epic ? 250000 : 1000000, rare: true, icon: ['scroll', col], examine: epic ? `An Epic job scroll. A ${epic} who reads it becomes a ${name}, if one of the 3 places is free.` : `A Legendary job scroll. Read it to become a ${name}, if a place is free.` };
@@ -521,8 +579,8 @@ export type ObjType = 'ferrite' | 'cobalt' | 'xenite' | 'titanium' | 'aurium' | 
   | 'glowcap' | 'sporepod' | 'silkweed' | 'emberroot' | 'frostberry' | 'lumen' | 'glowfruit' | 'starbloom'
   | 'locker' | 'fab' | 'refinery' | 'loom' | 'mesh' | 'med' | 'galley' | 'pad' | 'stargate' | 'supergate'
   | 'trader' | 'vale' | 'marrow' | 'kade' | 'rho' | 'fen' | 'tal' | 'iska' | 'oro' | 'lyss' | 'quill' | 'nyx'
-  | 'vexa' | 'vexa_v' | 'vexa_z' | 'market' | 'hydro' | 'kol' | 'kol_v' | 'kol_z' | 'kol_u' | 'sol' | 'brin' | 'void_tear' | 'light_altar' | 'vael_forge' | 'aetherium' | 'umbrite' | 'voidbloom' | 'relic' | 'derelict' | 'pip' | 'ilun' | 'sareth' | 'oma' | 'board' | 'debris' | 'lair' | 'exit' | 'shrine' | 'ag_log' | 'ag_gap' | 'ag_rope' | 'ag_wall' | 'ag_pipe';
-export type UiKind = 'market' | 'hydro' | 'bounty' | 'bank' | 'med' | 'shop' | 'quest' | 'trade' | 'pads' | 'gate' | 'jobs' | Station;
+  | 'vexa' | 'vexa_v' | 'vexa_z' | 'market' | 'hydro' | 'kol' | 'kol_v' | 'kol_z' | 'kol_u' | 'sol' | 'brin' | 'void_tear' | 'light_altar' | 'vael_forge' | 'tanks' | 'aetherium' | 'umbrite' | 'voidbloom' | 'relic' | 'derelict' | 'pip' | 'ilun' | 'sareth' | 'oma' | 'board' | 'debris' | 'lair' | 'exit' | 'shrine' | 'ag_log' | 'ag_gap' | 'ag_rope' | 'ag_wall' | 'ag_pipe';
+export type UiKind = 'tanks' | 'market' | 'hydro' | 'bounty' | 'bank' | 'med' | 'shop' | 'quest' | 'trade' | 'pads' | 'gate' | 'jobs' | Station;
 export interface ObjDef {
   name: string; act: string; examine: string;
   skill?: SkillId; lvl?: number; xp?: number; loot?: [ItemId, number][]; dep?: number; resp?: number;
@@ -583,6 +641,7 @@ export const OBJ: Record<ObjType, ObjDef> = {
   umbrite: { name: 'Umbrite rock', act: 'Mine', skill: 'mining', lvl: 97, xp: 430, loot: [['umbrite_ore', 1]], dep: .55, resp: 28, examine: 'A rock that is hard to look at.' },
   voidbloom: { name: 'Voidbloom', act: 'Forage', skill: 'forage', lvl: 92, xp: 330, loot: [['voidbloom', 1]], dep: .55, resp: 24, examine: 'It opens wider the darker it gets.' },
   relic: { name: 'Builder relic', act: 'Salvage', skill: 'salvage', lvl: 92, xp: 340, loot: [['circuit', 3], ['reactor_cell', 1], ['aetherium_ore', 1]], dep: .5, resp: 26, examine: 'Machinery older than the Veyl.' },
+  tanks: { name: 'Hall of Tanks', act: 'Browse', ui: 'tanks', examine: 'A rack of glowing tanks, one for every mastery. Each is worn only by those who earned it.' },
   void_tear: { name: 'Tear in the world', act: 'Reach-into', examine: 'The air is torn here. Something on the other side is watching.' },
   light_altar: { name: 'Old altar', act: 'Touch', examine: 'A cold stone altar with an empty lamp on it. Older than the Veyl.' },
   vael_forge: { name: 'Cold forge', act: 'Touch', examine: 'An anvil of black glass on a dead forge. Nobody has worked here for ten thousand years.' },
@@ -726,12 +785,15 @@ export function armourSet(eq: Record<EquipSlot, ItemId | null>): SetBonus {
 /** Everything that decides how a pilot fights, from their levels and gear. */
 export function combatStats(xp: Record<SkillId, number>, eq: Record<EquipSlot, ItemId | null>, agility = 0, agilityOn = false, bonus?: { acc: number; pow: number; def: number; dr: number; eva: number; dmgPct: number; rangedPct: number }) {
   const w = eq.weapon ? ITEMS[eq.weapon] : null, off = eq.off ? ITEMS[eq.off] : null, neck = eq.neck ? ITEMS[eq.neck] : null;
+  // tanks and bracelets add to everything
+  const ex = [eq.back, eq.wrist, eq.neck].map(i => i ? ITEMS[i] : null).filter((x): x is ItemDef => !!x);
+  const xs = (k: 'acc' | 'pow' | 'luck' | 'xpPct' | 'dmgPct' | 'evaPct' | 'regen') => ex.reduce((a, it) => a + (k === 'acc' || k === 'pow' ? (it === neck ? 0 : it[k] ?? 0) : it[k] ?? 0), 0);
   const ranged = !!w?.range, set = armourSet(eq);
   const L = levelOf(xp[ranged ? 'ranged' : 'strength'] || 0, ranged ? 'ranged' : 'strength'), La = levelOf(xp[ranged ? 'ranged' : 'attack'] || 0, ranged ? 'ranged' : 'attack');
   // a weapon in the offhand strikes on its own instead of adding its numbers to the main hand
   const offWeapon = !!off && isOffWeapon(eq.off!), offGear = offWeapon ? null : off;
-  const pow = (w?.pow ?? 0) + (neck?.pow ?? 0) + (offGear?.pow ?? 0) + set.pow + (ranged ? 0 : set.meleePow) + (bonus?.pow ?? 0);
-  const acc = (w?.acc ?? 0) + (neck?.acc ?? 0) + (offGear?.acc ?? 0) + set.acc + (ranged ? set.rangedAcc : 0) + (bonus?.acc ?? 0);
+  const pow = (w?.pow ?? 0) + (neck?.pow ?? 0) + (offGear?.pow ?? 0) + set.pow + (ranged ? 0 : set.meleePow) + (bonus?.pow ?? 0) + xs('pow');
+  const acc = (w?.acc ?? 0) + (neck?.acc ?? 0) + (offGear?.acc ?? 0) + set.acc + (ranged ? set.rangedAcc : 0) + (bonus?.acc ?? 0) + xs('acc');
   // dual wielding: the offhand weapon strikes too, weaker, as long as it matches the main hand (blade with blade, gun with gun)
   let offhand: { maxHit: number; accuracy: number; active: boolean; range: number } | null = null;
   if (offWeapon) {
@@ -739,17 +801,17 @@ export function combatStats(xp: Record<SkillId, number>, eq: Record<EquipSlot, I
     const opow = (off!.pow ?? 0) + (neck?.pow ?? 0) + set.pow + (ranged ? 0 : set.meleePow);
     offhand = { active, range: off!.range || 1, maxHit: Math.max(1, Math.floor((1 + Math.floor((L + 8 + opow * 2) / 7)) * mult)), accuracy: (La + 8) * (64 + (off!.acc ?? 0) + set.acc + (ranged ? set.rangedAcc : 0)) };
   }
-  let armour = bonus?.def ?? 0; for (const s of [...ARMOR_SLOTS, 'neck', 'off'] as EquipSlot[]) { const id = eq[s]; if (id && ITEMS[id]) armour += ITEMS[id].def || 0; }
-  const eva = Math.min(55, set.eva + (off?.eva ?? 0) + agilityEvasion(agility, agilityOn) + (bonus?.eva ?? 0));
+  let armour = bonus?.def ?? 0; for (const s of [...ARMOR_SLOTS, 'neck', 'off', 'back', 'wrist'] as EquipSlot[]) { const id = eq[s]; if (id && ITEMS[id]) armour += ITEMS[id].def || 0; }
+  const eva = Math.min(55, set.eva + (off?.eva ?? 0) + agilityEvasion(agility, agilityOn) + (bonus?.eva ?? 0) + xs('evaPct'));
   const gem = gemBonus(eq);
   if (offhand) { offhand.maxHit = Math.max(1, Math.floor(offhand.maxHit * (1 + gem.fury / 100))); offhand.accuracy = Math.round(offhand.accuracy * (1 + gem.focus / 100)); }
   return {
     // dual wielding swings a little slower; two-handers hit a tenth harder (and cleave)
     ranged, range: w?.range || 1, spd: (w?.spd ?? 4) + (offhand?.active ? 1 : 0), set,
-    maxHit: Math.floor((1 + Math.floor((L + 8 + pow * 2) / 7)) * (w?.twoHand ? 1.1 : 1) * (1 + gem.fury / 100) * (1 + ((bonus?.dmgPct ?? 0) + (ranged ? bonus?.rangedPct ?? 0 : 0)) / 100)),
+    maxHit: Math.floor((1 + Math.floor((L + 8 + pow * 2) / 7)) * (w?.twoHand ? 1.1 : 1) * (1 + gem.fury / 100) * (1 + ((bonus?.dmgPct ?? 0) + xs('dmgPct') + (ranged ? bonus?.rangedPct ?? 0 : 0)) / 100)),
     accuracy: Math.round((La + 8) * (64 + acc) * (1 + gem.focus / 100)),
     armour, evasion: eva, dr: Math.min(45, set.dr + gem.guard + (bonus?.dr ?? 0)), offhand, splash: !!w?.splash,
-    luck: gem.luck, xpBonus: gem.insight,
+    luck: gem.luck + xs('luck'), xpBonus: gem.insight + xs('xpPct'), regen: xs('regen'),
   };
 }
 /** Weapons that can go in the offhand: any one-handed weapon (dual wielding), and daggers. */
@@ -845,7 +907,7 @@ export function freshSave(): PlayerSave {
   return {
     xp: { attack: 0, strength: 0, defence: 0, ranged: 0, hull: xpFor(10), mining: 0, salvage: 0, forage: 0, agility: 0, refine: 0, fab: 0, tailor: 0, cook: 0, bounty: 0, hydro: 0 },
     inv: ['ration', 'ration', 'ration', ...Array(INV_SIZE - 3).fill(null)], bank: {},
-    eq: { weapon: null, head: null, body: null, legs: null, hands: null, feet: null, neck: null, off: null },
+    eq: { weapon: null, head: null, body: null, legs: null, hands: null, feet: null, neck: null, off: null, back: null, wrist: null },
     credits: 25, quests: {}, friends: [], friendReqs: [], pads: ['outpost'], world: 'kessra', gates: [], raised: [], addresses: [], glyphs: [], agility: false, debris: [],
     jobs: { day: '', daily: [], week: '', weekly: [] }, look: defaultLook(), style: 'attack', pos: [...START], hp: 10, storyV: STORY_VERSION,
     invQ: Array(INV_SIZE).fill(0), loadouts: [null, null, null, null], clog: {}, kc: {}, ach: [], stats: {}, pet: null,
