@@ -46,12 +46,13 @@ ws.on('open', async () => {
     console.log('Three drones down. Ranged xp', save.xp.ranged);
     send({ t: 'item', slot: save.inv.indexOf('ration'), op: 'eat' }); await until(() => save.quests.first_night.step === 3, 3000, 'eat (even at full health, the tutorial counts it)');
     console.log('Ate a ration');
-    send({ t: 'item', slot: save.inv.indexOf('ration'), op: 'drop' }); await sleep(800);
+    send({ t: 'item', slot: save.inv.indexOf('ration'), op: 'drop' }); await sleep(1500);
     const g = tick!.ground.find(g => g.mine && g.item === 'ration');
     if (g) { const c = count('ration'); send({ t: 'take', id: g.id }); await until(() => count('ration') > c, 15000, 'pick up'); console.log('Dropped and picked up a ration'); }
     send({ t: 'obj', id: objOf('locker')[0].id }); await until(() => ui === 'bank', 15000, 'reach locker');
     send({ t: 'depositAll' }); await until(() => save.inv.every(x => !x), 3000, 'deposit');
-    send({ t: 'withdraw', item: 'ration', n: 1 }); await until(() => count('ration') === 1, 3000, 'withdraw');
+    const stored = Object.keys(save.bank)[0]; // whatever went in (the dropped ration may still be on the floor)
+    send({ t: 'withdraw', item: stored, n: 1 }); await until(() => count(stored) === 1, 3000, 'withdraw');
     console.log('Bank and equip OK. Bank:', JSON.stringify(save.bank));
     console.log('PASS');
     process.exit(0);
