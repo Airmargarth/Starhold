@@ -12,25 +12,31 @@ const GEAR_SHAPES = new Set(['helmet', 'plate', 'legs', 'gloves', 'boots', 'blad
 const ITEM_SHAPES = new Set(['ore', 'crystal', 'scrap', 'chip', 'ration', 'gel', 'meteor', 'carrot', 'pet', 'seed', 'scroll', 'mushroom', 'pod', 'meat', 'bowl', 'pie', 'burnt', 'ingot', 'spool', 'fabric', 'chitin', 'cell', 'weed', 'coin', 'gem', 'core', 'relic', 'flower']);
 const gearImgs = new Map<string, HTMLImageElement>();
 const gearPending = new Map<string, (() => void)[]>();
-function gearImg(shape: string, onReady: () => void): HTMLImageElement | null {
-  let img = gearImgs.get(shape);
+// Full-colour item icons are not tinted; ingots and common ores have their own per-item art.
+const NO_TINT = new Set(['bowl', 'pie', 'meat', 'mushroom', 'carrot', 'ration', 'gel', 'spool', 'fabric', 'chitin', 'scrap', 'chip', 'cell', 'coin', 'scroll', 'seed', 'weed', 'pod', 'relic', 'flower', 'crystal', 'gem']);
+const ITEM_ART: Record<string, string> = { ferrite: 'item_ore_ferrite', cobalt: 'item_ore_cobalt', aurium: 'item_ore_aurium' };
+function gearImg(shape: string, onReady: () => void, file?: string): HTMLImageElement | null {
+  const key = file ?? shape;
+  let img = gearImgs.get(key);
   if (!img) {
-    img = new Image(); img.src = `icons/${ITEM_SHAPES.has(shape) ? 'item' : 'gear'}_${shape}.png`;
-    img.onload = () => { for (const f of gearPending.get(shape) ?? []) f(); gearPending.delete(shape); };
-    img.onerror = () => gearPending.delete(shape);
-    gearImgs.set(shape, img);
+    img = new Image(); img.src = `icons/${file ?? `${ITEM_SHAPES.has(shape) ? 'item' : 'gear'}_${shape}`}.png`;
+    img.onload = () => { for (const f of gearPending.get(key) ?? []) f(); gearPending.delete(key); };
+    img.onerror = () => gearPending.delete(key);
+    gearImgs.set(key, img);
   }
   if (img.complete && img.naturalWidth > 0) return img;
-  gearPending.set(shape, [...(gearPending.get(shape) ?? []), onReady]);
+  gearPending.set(key, [...(gearPending.get(key) ?? []), onReady]);
   return null;
 }
 /** Draw a pale gear sprite tinted to the item's colour (multiply keeps the shading). */
-function drawGear(g: CanvasRenderingContext2D, img: HTMLImageElement, col: string) {
+function drawGear(g: CanvasRenderingContext2D, img: HTMLImageElement, col: string, tint = true) {
   const t = document.createElement('canvas'); t.width = t.height = 64;
   const tg = t.getContext('2d')!;
   tg.drawImage(img, 2, 2, 60, 60);
-  tg.globalCompositeOperation = 'multiply'; tg.fillStyle = col; tg.fillRect(0, 0, 64, 64);
-  tg.globalCompositeOperation = 'destination-in'; tg.drawImage(img, 2, 2, 60, 60);
+  if (tint) {
+    tg.globalCompositeOperation = 'multiply'; tg.fillStyle = col; tg.fillRect(0, 0, 64, 64);
+    tg.globalCompositeOperation = 'destination-in'; tg.drawImage(img, 2, 2, 60, 60);
+  }
   g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(t, 0, 0); g.restore();
 }
 
@@ -47,17 +53,18 @@ function makeIcon(id: ItemId): Icon {
   let gearIcon: Icon | null = null;
   if (GEAR_SHAPES.has(sh) || ITEM_SHAPES.has(sh)) {
     gearIcon = { c, u: '' };
+    const artFile = sh === 'ingot' ? `ingot_${id}` : ITEM_ART[id];
     const paint = () => {
-      const img = gearImgs.get(sh); if (!img?.naturalWidth) return;
+      const img = gearImgs.get(artFile ?? sh); if (!img?.naturalWidth) return;
       g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, 64, 64); g.restore();
-      drawGear(g, img, col);
+      drawGear(g, img, col, !artFile && !NO_TINT.has(sh));
       const it = ITEMS[id];
       if (it.gems?.length) it.gems.forEach((gm, i) => { const o = gm ? gemOf(gm) : null; g.fillStyle = '#1a1420'; g.beginPath(); g.arc(-12 + i * 6, 12, 2.8, 0, 7); g.fill(); g.fillStyle = o ? GEMS[o.type].color : '#5a5468'; g.beginPath(); g.arc(-12 + i * 6, 12, 2, 0, 7); g.fill(); });
       if (it.upg) { g.font = '700 9px "Chakra Petch",sans-serif'; g.textAlign = 'right'; g.fillStyle = '#000'; g.fillText(`+${it.upg}`, 16, -8); g.fillStyle = '#ffd25a'; g.fillText(`+${it.upg}`, 15, -9); }
       if (it.grade) { const gc = ['', '#7dffb0', '#6ab8ff', '#c89aff', '#ffb35a'][it.grade]; g.strokeStyle = gc; g.lineWidth = 2; g.shadowColor = gc; g.shadowBlur = 6; g.strokeRect(-15, -15, 30, 30); g.shadowBlur = 0; }
       gearIcon!.u = c.toDataURL();
     };
-    if (gearImg(sh, paint)) { paint(); return gearIcon; }
+    if (gearImg(sh, paint, artFile)) { paint(); return gearIcon; }
     // fall through to the procedural icon until the sprite arrives, then repaint
   }
   const poly = (p: number[][], f: string) => { g.fillStyle = f; g.beginPath(); p.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath(); g.fill(); };

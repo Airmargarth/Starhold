@@ -57,9 +57,9 @@ export function drawFloor(x: number, y: number, cx: number, cy: number) {
   else ctx.fillStyle = '#26323a';
   diamond(cx, cy, TW / 2 + .6, TH / 2 + .4); ctx.fill();
   const TEX: Record<number, string> = { [GROUND]: 'ground', [CRATER]: 'crater', [FUNGAL]: 'fungal', [ICE]: 'ice', [MOSS]: 'moss', [GLASS]: 'glass', [WATER]: 'water', [PLASMA]: 'plasma', [LAVA]: 'lava', [DECK]: 'deck' };
-  // the texture at about two thirds over the tile's own colour, a random patch of it per tile
-  const tp = TEX[t] ? pat(TEX[t]) : null;
-  if (tp) fillTex(tp, cx - TW / 2, cy - TH / 2, TW / 110, TH / 110, hash(x * 7, y * 3) * 140, hash(y * 5, x * 11) * 140, .66);
+  // the texture over the tile's own colour: deck plating lines up tile to tile, natural ground takes a random patch per tile
+  const tp = TEX[t] ? pat(TEX[t]) : null, aligned = t === DECK;
+  if (tp) fillTex(tp, cx - TW / 2, cy - TH / 2, TW / 150, TH / 150, aligned ? 40 : hash(x * 7, y * 3) * 100, aligned ? 40 : hash(y * 5, x * 11) * 100, aligned ? .55 : .58);
   // light from the top-left: brighten the upper edges a touch
   ctx.strokeStyle = '#ffffff0c'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(cx - TW / 2, cy); ctx.lineTo(cx, cy - TH / 2); ctx.lineTo(cx + TW / 2, cy); ctx.stroke();
   const u = hash(x, y) - .5, v = hash(y, x) - .5, u2 = hash(x + 5, y) - .5, v2 = hash(y + 5, x) - .5;
@@ -92,13 +92,13 @@ export function drawFloor(x: number, y: number, cx: number, cy: number) {
   }
 }
 /** Fill a wall face polygon with the wall texture, darkened for the shaded side. */
-function wallFace(pts: [number, number][], x: number, y: number, dark: number) {
+function wallFace(pts: [number, number][], x: number, y: number, dark: number, texName = 'hull') {
   ctx.beginPath(); pts.forEach(([px, py], i) => i ? ctx.lineTo(px, py) : ctx.moveTo(px, py)); ctx.closePath();
-  const tp = pat('wall');
+  const tp = pat(texName);
   if (!tp) { ctx.fill(); return; }
   const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
   const x0 = Math.min(...xs), y0 = Math.min(...ys), w = Math.max(...xs) - x0, h = Math.max(...ys) - y0;
-  fillTex(tp, x0, y0, w / 120, h / 120, hash(x, y) * 120, hash(y, x) * 120, 1);
+  fillTex(tp, x0, y0, w / 150, h / 150, ((x + y) % 4) * 32, 30, 1);
   ctx.fillStyle = `rgba(10,14,24,${dark})`; ctx.fill();
 }
 export function drawWall(x: number, y: number, cx: number, cy: number, fade: boolean) {
@@ -107,8 +107,8 @@ export function drawWall(x: number, y: number, cx: number, cy: number, fade: boo
   if (fade) ctx.globalAlpha = .28;
   // left (south-west) face, right (south-east) face, then the top
   const [lx, ly] = frontOf(x, y, 'l'), [rx, ry] = frontOf(x, y, 'r'), leftOpen = at(lx, ly) !== WALL, rightOpen = at(rx, ry) !== WALL;
-  if (leftOpen) { ctx.fillStyle = '#1b252a'; wallFace([[cx - TW / 2, cy], [cx, cy + TH / 2], [cx, top + TH / 2], [cx - TW / 2, top]], x, y, .55); }
-  if (rightOpen) { ctx.fillStyle = '#2a3940'; wallFace([[cx, cy + TH / 2], [cx + TW / 2, cy], [cx + TW / 2, top], [cx, top + TH / 2]], x, y, .3); }
+  if (leftOpen) { ctx.fillStyle = '#1b252a'; wallFace([[cx - TW / 2, cy], [cx, cy + TH / 2], [cx, top + TH / 2], [cx - TW / 2, top]], x, y, .3); }
+  if (rightOpen) { ctx.fillStyle = '#2a3940'; wallFace([[cx, cy + TH / 2], [cx + TW / 2, cy], [cx + TW / 2, top], [cx, top + TH / 2]], x, y, .12); }
   if (leftOpen && (x + y) % 3 === 0) { ctx.fillStyle = '#5fd4c4aa'; ctx.beginPath(); ctx.moveTo(cx - TW / 2 + 10, cy - 12); ctx.lineTo(cx - 10, cy + TH / 2 - 7); ctx.lineTo(cx - 10, cy + TH / 2 - 10); ctx.lineTo(cx - TW / 2 + 10, cy - 15); ctx.fill(); }
   if (rightOpen && (x + y) % 3 === 1) { ctx.fillStyle = '#5fd4c4aa'; ctx.beginPath(); ctx.moveTo(cx + 10, cy + TH / 2 - 7); ctx.lineTo(cx + TW / 2 - 10, cy - 12); ctx.lineTo(cx + TW / 2 - 10, cy - 15); ctx.lineTo(cx + 10, cy + TH / 2 - 10); ctx.fill(); }
   ctx.fillStyle = '#4a636a'; diamond(cx, top, TW / 2 + .5, TH / 2 + .3); ctx.fill();
@@ -122,8 +122,8 @@ export function drawRuin(x: number, y: number, cx: number, cy: number, fade: boo
   if (fade) ctx.globalAlpha = .28;
   const [lx, ly] = frontOf(x, y, 'l'), [rx, ry] = frontOf(x, y, 'r');
   const lo = !S.world.ruinWall[ly * W + lx] || at(lx, ly) !== WALL, ro = !S.world.ruinWall[ry * W + rx] || at(rx, ry) !== WALL;
-  if (lo) { ctx.fillStyle = `hsl(${tone[0]},${tone[1]}%,20%)`; wallFace([[cx - TW / 2, cy], [cx, cy + TH / 2], [cx, top + TH / 2], [cx - TW / 2, top]], x, y, .5); }
-  if (ro) { ctx.fillStyle = `hsl(${tone[0]},${tone[1]}%,28%)`; wallFace([[cx, cy + TH / 2], [cx + TW / 2, cy], [cx + TW / 2, top], [cx, top + TH / 2]], x, y, .28); }
+  if (lo) { ctx.fillStyle = `hsl(${tone[0]},${tone[1]}%,20%)`; wallFace([[cx - TW / 2, cy], [cx, cy + TH / 2], [cx, top + TH / 2], [cx - TW / 2, top]], x, y, .5, 'wall'); }
+  if (ro) { ctx.fillStyle = `hsl(${tone[0]},${tone[1]}%,28%)`; wallFace([[cx, cy + TH / 2], [cx + TW / 2, cy], [cx + TW / 2, top], [cx, top + TH / 2]], x, y, .28, 'wall'); }
   // mortar lines
   ctx.strokeStyle = '#0000003a'; ctx.lineWidth = 1;
   for (let k = 8; k < hgt; k += 9) { ctx.beginPath(); ctx.moveTo(cx - TW / 2, cy - k); ctx.lineTo(cx, cy + TH / 2 - k); ctx.lineTo(cx + TW / 2, cy - k); ctx.stroke(); }

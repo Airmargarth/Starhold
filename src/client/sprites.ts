@@ -28,6 +28,15 @@ export interface SpriteOpts {
   /** CSS filter applied while drawing (tints for pilot customisation). */
   filter?: string;
   alpha?: number;
+  /** Draw the sprite's dark silhouette instead (an outline pass), cached once per sprite: far cheaper than a filter every frame. */
+  silhouette?: boolean;
+}
+const sils = new Map<string, HTMLCanvasElement>();
+function silhouetteOf(id: string, img: HTMLImageElement) {
+  let c = sils.get(id); if (c) return c;
+  c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight;
+  const g = c.getContext('2d')!; g.drawImage(img, 0, 0); g.globalCompositeOperation = 'source-in'; g.fillStyle = '#050308'; g.fillRect(0, 0, c.width, c.height);
+  sils.set(id, c); return c;
 }
 /** Draw a sprite standing on (cx, cy): feet at cy + 14, centred on cx. Returns false if not loaded yet. */
 export function drawSprite(ctx: CanvasRenderingContext2D, id: string, cx: number, cy: number, o: SpriteOpts): boolean {
@@ -41,7 +50,7 @@ export function drawSprite(ctx: CanvasRenderingContext2D, id: string, cx: number
   if (o.filter) ctx.filter = o.filter;
   if (o.alpha !== undefined) ctx.globalAlpha = o.alpha;
   ctx.imageSmoothingEnabled = true;
-  ctx.drawImage(img, -w / 2, -h, w, h);
+  ctx.drawImage(o.silhouette ? silhouetteOf(id, img) : img, -w / 2, -h, w, h);
   ctx.restore();
   return true;
 }

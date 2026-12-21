@@ -437,8 +437,10 @@ export function render(c: CanvasRenderingContext2D, scene: Scene, cw: number, ch
         const FLY = e.kind === 'drone' || e.kind === 'goldbot' || e.kind === 'stinger' || e.kind === 'seraph' || e.kind === 'shade' || e.kind === 'devourer' || e.kind === 'wraith';
         const h = bigE
           ? ENEMY[e.kind].world ? 148 : e.kind === 'empress' || e.kind === 'sovereign' || e.kind === 'colossus' ? 126 : e.kind.startsWith('overseer') ? 118 : e.kind === 'warden' || e.kind === 'hydra' || e.kind === 'guardian' ? 104 : 86
-          : ({ abyss_titan: 92, eclipse_knight: 68, golem: 66, brute: 62, sentinel: 62, stalker: 64, seraph: 62, shade: 58, devourer: 54, nightstalker: 40, hound: 44, crawler: 42, stinger: 44, voidling: 50, wraith: 56, drone: 38, goldbot: 42, rat: 34 } as Record<string, number>)[e.kind] ?? 52;
-        shadow(cx, cy + 15, h * .34);
+          : ({ abyss_titan: 110, eclipse_knight: 82, golem: 79, brute: 74, sentinel: 74, stalker: 77, seraph: 74, shade: 70, devourer: 65, nightstalker: 48, hound: 53, crawler: 50, stinger: 53, voidling: 60, wraith: 67, drone: 46, goldbot: 50, rat: 41 } as Record<string, number>)[e.kind] ?? 62;
+        shadow(cx, cy + 15, h * .38);
+        // dark outline pass so creatures read against any ground
+        if (e.kind !== 'queen_echo') drawSprite(ctx, e.kind, cx + (e.face || 1) * sw * 10, cy + 1, { h: h * 1.07, flip: (e.face || 1) < 0, alpha: .55, silhouette: true });
         drawSprite(ctx, e.kind, cx + (e.face || 1) * sw * 10, cy, {
           h, flip: (e.face || 1) < 0,
           bob: Math.sin(ph * (FLY ? 2.4 : 1)) * (FLY ? 5 : 3) - (FLY ? 10 : 0) - sw * 6,
