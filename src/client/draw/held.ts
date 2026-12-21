@@ -1,5 +1,6 @@
 // Weapons and offhands in a pilot's hands: the same art as the item icons, tinted to the tier's colour.
-import { ITEMS, type ItemId } from '../../shared/data.ts';
+import { ITEMS, type ItemId, type SkillId } from '../../shared/data.ts';
+import { sprite } from '../sprites.ts';
 
 /** size: drawn width of the 128px picture. gx, gy: where the hand grips it, in picture pixels. */
 interface Hold { size: number; gx: number; gy: number; gun?: boolean }
@@ -39,5 +40,25 @@ export function drawHeld(ctx: CanvasRenderingContext2D, id: ItemId, x: number, y
   if (h.gun) { ctx.translate(-swing * 3, 0); ctx.rotate(-swing * .3); }
   else if (!plain) ctx.rotate(.1 + swing * 1.3);
   ctx.drawImage(c, -h.gx * k, -h.gy * k, h.size, h.size);
+  ctx.restore(); return true;
+}
+
+/** Tools for skilling: which picture, its drawn width, where the hand grips it (as a share of the picture), its resting tilt, and how it moves. */
+const TOOL: Partial<Record<SkillId, { img: string; size: number; gx: number; gy: number; tilt: number; swing: number; rate: number }>> = {
+  mining: { img: 'tool_pick', size: 40, gx: .2, gy: .8, tilt: .35, swing: .55, rate: 9 },
+  salvage: { img: 'tool_cutter', size: 34, gx: .17, gy: .72, tilt: .6, swing: .07, rate: 24 },
+  forage: { img: 'tool_shears', size: 30, gx: .24, gy: .82, tilt: .75, swing: .16, rate: 6 },
+  arch: { img: 'tool_brush', size: 32, gx: .12, gy: .86, tilt: 1.15, swing: .32, rate: 7 },
+  hydro: { img: 'tool_wand', size: 34, gx: .16, gy: .66, tilt: .5, swing: .1, rate: 4 },
+  fab: { img: 'tool_cutter', size: 32, gx: .17, gy: .72, tilt: .7, swing: .08, rate: 20 },
+  refine: { img: 'tool_cutter', size: 32, gx: .17, gy: .72, tilt: .7, swing: .06, rate: 16 },
+};
+/** Draw the tool for a skill in hand. True if it was drawn, or if the skill needs no tool (cooking, tailoring); false until the picture loads. */
+export function drawTool(ctx: CanvasRenderingContext2D, skill: SkillId, x: number, y: number, face: number, t: number): boolean {
+  const T = TOOL[skill]; if (!T) return true;
+  const img = sprite(T.img); if (!img) return false;
+  const h = T.size * img.naturalHeight / img.naturalWidth;
+  ctx.save(); ctx.translate(x, y); ctx.scale(face < 0 ? -1 : 1, 1); ctx.rotate(T.tilt + Math.sin(t * T.rate) * T.swing);
+  ctx.drawImage(img, -T.gx * T.size, -T.gy * h, T.size, h);
   ctx.restore(); return true;
 }

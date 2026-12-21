@@ -14,7 +14,7 @@ const gearImgs = new Map<string, HTMLImageElement>();
 const gearPending = new Map<string, (() => void)[]>();
 // Full-colour item icons are not tinted; ingots and common ores have their own per-item art.
 const NO_TINT = new Set(['bowl', 'pie', 'meat', 'mushroom', 'carrot', 'ration', 'gel', 'spool', 'fabric', 'chitin', 'scrap', 'chip', 'cell', 'coin', 'scroll', 'seed', 'weed', 'pod', 'relic', 'flower', 'crystal', 'gem']);
-const ITEM_ART: Record<string, string> = { ferrite: 'item_ore_ferrite', cobalt: 'item_ore_cobalt', aurium: 'item_ore_aurium', crawler_meat: 'item_crawler_meat', crawler_steak: 'item_crawler_steak', brute_meat: 'item_brute_meat', brute_roast: 'item_brute_roast', emberroot: 'item_emberroot', roast_emberroot: 'item_roast_emberroot' };
+const ITEM_ART: Record<string, string> = { field_brush: 'item_field_brush', ferrite: 'item_ore_ferrite', cobalt: 'item_ore_cobalt', aurium: 'item_ore_aurium', crawler_meat: 'item_crawler_meat', crawler_steak: 'item_crawler_steak', brute_meat: 'item_brute_meat', brute_roast: 'item_brute_roast', emberroot: 'item_emberroot', roast_emberroot: 'item_roast_emberroot' };
 function gearImg(shape: string, onReady: () => void, file?: string): HTMLImageElement | null {
   const key = file ?? shape;
   let img = gearImgs.get(key);

@@ -8,7 +8,7 @@ import { ICON } from './icons.ts';
 import { drawLighting, drawParticles, fxImg, fxTinted, type Light } from './fx.ts';
 import { drawObj, VEYL, drawObstacle, drawGate, drawGateArt, drawTurret, drawEvent } from './draw/objects.ts';
 import { drawEnemy } from './draw/enemies.ts';
-import { drawHeld } from './draw/held.ts';
+import { drawHeld, drawTool } from './draw/held.ts';
 import { drawStars, drawFloor, drawWall, drawDecor, DECOR_LIGHT, TALL } from './draw/scenery.ts';
 import { drawSprite, sprite } from './sprites.ts';
 
@@ -265,6 +265,7 @@ function drawPlayer(p: RPlayer, t: number, now: number) {
     const swing = Math.max(0, 1 - (now - p.swingAt) / 300);
     if (w && !p.anim && drawHeld(ctx, p.w!, long ? cx + face * 5 : hx, long ? hy - 3 : hy, face, swing)) {
       if (off === 'scope') drawHeld(ctx, p.o!, hx + face * (9 - swing * 3), hy - 8 - swing * 3, face); // the sight sits on top of the gun
+    } else if (p.anim && drawTool(ctx, p.anim, hx, hy, face, t)) { /* the tool is in hand */
     } else if (tool) { ctx.save(); ctx.translate(cx + face * 11, cy - 16 + bob); ctx.rotate(face * tool.a); ctx.strokeStyle = tool.c; ctx.lineWidth = tool.w; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(face * tool.l, -4); ctx.stroke(); ctx.restore(); }
   } else {
     drawHuman(cx, cy, ar ? ar.icon[1] : SUIT[lk[1]] ?? SUITS[0], ACCENT[lk[2]] ?? '#5fd4c4', face, p.walk, hopType ? null : tool, hm?.icon[1], lg?.icon[1], back, p.moving, w?.range ? 0 : lunge,
