@@ -50,6 +50,7 @@ export function setMuted(name: string, on: boolean) {
 }
 
 /** The settings window. `eatAt` is read from the save; changing it calls `onEatAt`. */
+const esc = (s: string) => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 let activeGrab: ((e: KeyboardEvent) => void) | null = null;
 export function openSettings(el: HTMLElement, eatAt: number, onEatAt: (v: number) => void) {
   if (activeGrab) removeEventListener('keydown', activeGrab, true);
@@ -74,7 +75,7 @@ export function openSettings(el: HTMLElement, eatAt: number, onEatAt: (v: number
       ${row('Auto mode eats below', `<input type="range" id="s-eat" min="0" max="90" step="5" value="${eatAt}"><b>${eatAt ? eatAt + '% health' : 'never'}</b>`, 'Saved on your account')}
       <h3>Chat</h3>
       ${row('Timestamps', `<input type="checkbox" id="s-stamps" ${prefs.stamps ? 'checked' : ''}>`)}
-      <div class="setrow"><span>Muted pilots<small>Their chat and whispers are hidden. Also /mute name and /unmute name.</small></span><div class="mutes">${prefs.muted.length ? prefs.muted.map(m => `<button class="btn alt" data-unmute="${m}">${m} ✕</button>`).join('') : '<em>Nobody</em>'}</div></div>
+      <div class="setrow"><span>Muted pilots<small>Their chat and whispers are hidden. Also /mute name and /unmute name.</small></span><div class="mutes">${prefs.muted.length ? prefs.muted.map(m => `<button class="btn alt" data-unmute="${esc(m)}">${esc(m)} ✕</button>`).join('') : '<em>Nobody</em>'}</div></div>
       <h3>Keys</h3>
       <div class="keys">${ACTIONS.map(([a, n]) => `<div class="krow"><span>${n}</span><button class="kbtn ${waiting === a ? 'wait' : ''}" data-key="${a}">${waiting === a ? 'Press a key…' : keyName(prefs.keys[a])}</button></div>`).join('')}</div>
       <div class="two"><button class="btn alt" id="s-reset">Reset keys</button><button class="btn" id="s-done">Done</button></div></div>`;

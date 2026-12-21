@@ -52,7 +52,7 @@ export class Player {
   course: { id: string; next: number } | null = null;
   puzzle: Puzzle | null = null;
   dial: { at: number; to: WorldId; gate: WorldObj } | null = null;
-  auto = false; autoKind: { node?: ObjType; enemy?: EnemyKind } | null = null; autoLoot: number[] = [];
+  auto = false; autoKind: { node?: ObjType; enemy?: EnemyKind } | null = null; autoLoot: number[] = []; autoWait = false;
   confirm: { id: number; run: () => void } | null = null;
   groupInvite: { from: string; at: number } | null = null;
   achReady = false; ev: (EventView & { home: [number, number] }) | null = null; evAct = false; mini: number | null = null; active = 0;
@@ -218,7 +218,7 @@ export class Game {
       case 'quest': if (p.ui === 'quest' && typeof m.q === 'string' && QUESTS[m.q]) { if (m.op === 'kit') chooseKit(this, p, m.q, m.kit); else questOp(this, p, m.q, m.op); } break;
       case 'confirm': { const c = p.confirm; p.confirm = null; if (c && c.id === m.id && m.yes) c.run(); break; }
       case 'style': if (m.v === 'attack' || m.v === 'strength' || m.v === 'defence') { p.save.style = m.v; p.dirty = true; } break;
-      case 'auto': p.auto = !!m.on; if (!p.auto) p.autoLoot = []; else questEvent(this, p, { k: 'auto' }); this.send(p, { t: 'auto', on: p.auto }); this.msg(p, p.auto ? 'Auto mode on: you will keep gathering or fighting the same thing, and pick up your loot, until your cargo is full.' : 'Auto mode off.'); break;
+      case 'auto': p.auto = !!m.on; p.autoWait = false; if (!p.auto) p.autoLoot = []; else questEvent(this, p, { k: 'auto' }); this.send(p, { t: 'auto', on: p.auto }); this.msg(p, p.auto ? 'Auto mode on: you will keep gathering or fighting the same thing, and pick up your loot, until your cargo is full.' : 'Auto mode off.'); break;
       case 'look': if (m.look && typeof m.look === 'object') { p.save.look = cleanLook({ ...m.look, made: true }); p.dirty = true; } break;
       case 'chat': {
         // local testing only: "/event bunny" etc. when the server runs with DEV_EVENTS=1
@@ -750,6 +750,15 @@ export class Game {
       if (!g) continue;
       if (g.item !== 'credits' && this.free(p) < 0) { this.cargoFull(p); return; }
       this.take(p, g); return;
+    }
+    // gathering: when every node nearby was picked clean at once, keep checking until one grows back
+    const node = p.autoKind?.node;
+    if (node) {
+      const d = OBJ[node];
+      if (this.free(p) < 0 || (d.skill && p.lvl(d.skill) < (d.lvl ?? 1))) return;
+      if (this.autoNext(p)) { p.autoWait = false; return; }
+      if (!p.autoWait) { p.autoWait = true; this.msg(p, `Auto mode: waiting for the ${d.name.toLowerCase()} nearby to grow back.`); }
+      return;
     }
     const kind = p.autoKind?.enemy; if (!kind) return;
     const e = this.enemies.filter(x => !x.dead && !x.owner && x.kind === kind && (x.target === null || x.target === p.id) && cheb(x.x, x.y, p.x, p.y) <= 12).sort((a, b) => cheb(a.x, a.y, p.x, p.y) - cheb(b.x, b.y, p.x, p.y))[0];

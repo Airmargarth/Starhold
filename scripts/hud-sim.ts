@@ -69,4 +69,18 @@ check((last('Nova', 'market') as { sold?: Record<string, { price: number }> }).s
 // ---------- world boss timer ----------
 check(inbox.Nova.some(m => m.t === 'wboss' && 'next' in m), 'joining sends when the next world boss is due');
 
+// ---------- auto mode never stalls when every rock nearby is picked clean ----------
+pax.ui = null; pax.save.inv = Array(28).fill(null); pax.save.invQ.fill(0);
+const rocks = k.world.objs.filter(o => o.type === 'ferrite');
+const rock = rocks[0]; [pax.x, pax.y] = k.world.spotNear(rock); pax.path = [];
+u.handle(pax, { t: 'auto', on: true }); u.handle(pax, { t: 'obj', id: rock.id }); for (let i = 0; i < 3; i++) u.tick();
+// every ferrite rock on the map runs dry at the same moment, for 10 ticks
+for (const o of rocks) k.depleted.set(o.id, k.tk + 10);
+const have = () => pax.save.inv.filter(x => x === 'ferrite').length, before = have();
+for (let i = 0; i < 5; i++) u.tick();
+check(said('Pax', /waiting for the ferrite/), 'auto mode says it is waiting when every rock nearby is picked clean');
+for (let i = 0; i < 60 && have() === before; i++) u.tick();
+check(have() > before, `and starts mining again by itself when one grows back (${have() - before} more ore)`);
+u.handle(pax, { t: 'auto', on: false });
+
 console.log(ok ? 'PASS' : 'FAIL'); process.exit(ok ? 0 : 1);
