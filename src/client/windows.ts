@@ -1,7 +1,7 @@
 // The side window and the panels that open in it: lockers, shops, crafting, the forge, the market, bounties,
 // hydroponics, jobs, quests, trades, the collection log and hiscores.
 import { CAVES, CAVE_IDS, type CaveId } from '../shared/caves.ts';
-import { TANKS, CRAFT, GEMS, PETS, isNote, unnote, BOUNTY_SHOP, CROPS, plotCount, GEM_TIERS, MAX_SOCKETS, MAX_UPGRADE, gemOf, mergeCost, parseItem, socketCost, upgradeCost, ENEMY, EQUIP_SLOTS, ITEMS, reqText, OBJ, SHOPS, SKILLS, SKILL_NAME, SLOT_NAME, STATION_SKILL, burnChance, combatLevel, maxLevel, type ItemId, type Job, type ObjType, type SkillId, type Station } from '../shared/data.ts';
+import { TANKS, CRAFT, GEMS, PETS, stacks, unnote, BOUNTY_SHOP, CROPS, plotCount, GEM_TIERS, MAX_SOCKETS, MAX_UPGRADE, gemOf, mergeCost, parseItem, socketCost, upgradeCost, ENEMY, EQUIP_SLOTS, ITEMS, reqText, OBJ, SHOPS, SKILLS, SKILL_NAME, SLOT_NAME, STATION_SKILL, burnChance, combatLevel, maxLevel, type ItemId, type Job, type ObjType, type SkillId, type Station } from '../shared/data.ts';
 import { COURSES, SHRINE_LVL, WORLDS, type WorldId } from '../shared/world.ts';
 import { QUESTS, jobText, stepHint, stepNeed, stepText, type Step } from '../shared/quests.ts';
 import { ADDRESS, GLYPH_NAMES } from '../shared/glyphs.ts';
@@ -157,7 +157,7 @@ export function hydroHtml() {
     const c = CROPS.find(x => x.seed === pl.seed)!, end = pl.at + c.mins * 60000, f = Math.min(1, (now - pl.at) / (c.mins * 60000)), ready = now >= end;
     return `<div class="plot ${ready ? 'ready' : ''}"><img src="${ICON[c.crop].u}" alt=""><b>${esc(c.name)}</b><div class="jb"><i style="width:${f * 100}%;background:${c.color}"></i></div><small>${ready ? 'Ready!' : left(end - now)}</small>${ready ? `<button class="btn" data-hv="${k}">Harvest</button>` : ''}</div>`;
   }).join('')}</div>
-  ${seeds.length ? `<h3>Your seeds</h3><div class="bank">${seeds.map(([id, i]) => `<button data-pl="${i}" title="${esc(name(id!))}"><img src="${ICON[id!].u}" alt="${esc(name(id!))}">${isNote(id) ? `<b>${qtyAt(i)}</b>` : ''}</button>`).join('')}</div>` : ''}
+  ${seeds.length ? `<h3>Your seeds</h3><div class="bank">${seeds.map(([id, i]) => `<button data-pl="${i}" title="${esc(name(id!))}"><img src="${ICON[id!].u}" alt="${esc(name(id!))}">${stacks(id) ? `<b>${qtyAt(i)}</b>` : ''}</button>`).join('')}</div>` : ''}
   <h3>Crops</h3><table class="gt"><tr><th>Seed</th><th>Level</th><th>Grows</th><th>Yield</th></tr>${CROPS.map(c => `<tr class="${L >= c.lvl ? '' : 'dim'}"><td>${esc(c.name)}</td><td>${c.lvl}</td><td>${c.mins >= 60 ? `${c.mins / 60}h` : `${c.mins}m`}</td><td>${c.yield[0]}–${c.yield[1]}+</td></tr>`).join('')}</table>`;
 }
 export function offerList(o: { items: ItemId[]; qs?: number[]; credits: number }, mine: boolean) {

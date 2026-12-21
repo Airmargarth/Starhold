@@ -55,7 +55,7 @@ export type ItemId = string;
 const BASE_ITEMS: Record<string, ItemDef> = {
   // archaeology
   field_brush: { name: 'Field brush', value: 20, icon: ['cutter', '#c8a878'], examine: 'For digging at dig sites and sealed caves. Works from your cargo or your locker.' },
-  fragment: { name: 'Relic fragment', value: 15, icon: ['relic', '#c8b88a'], examine: 'A broken piece of something the Builders made. Collectors want these.' },
+  fragment: { name: 'Relic fragment', value: 15, icon: ['ore', '#e0c890'], examine: 'A broken piece of something the Builders made. Collectors want these.' },
   relic_seal: { name: 'Cracked Builder seal', value: 600, icon: ['sigil', '#8ad8ff'], examine: 'It held the door of the Cracked Hollow shut for longer than your species has had doors.' },
   builder_idol: { name: 'Builder idol', value: 2500, rare: true, icon: ['relic', '#ffd25a'], examine: 'Small, golden and smiling. It has been waiting a long time to be found. Fabricators can set it in an amulet.' },
   relic_compass: { name: "Pip's lucky compass", value: 1200, icon: ['coin', '#ffd25a'], examine: 'It does not point north. It points at snacks.' },
@@ -588,6 +588,8 @@ export const ITEMS: Record<ItemId, ItemDef> = new Proxy(BASE_ITEMS, {
   get(t, k) { if (typeof k !== 'string' || Object.prototype.hasOwnProperty.call(t, k)) return Reflect.get(t, k); return variant(k); },
 });
 export const isNote = (id: ItemId | null | undefined) => !!id && id.startsWith('n:');
+/** Items that share one cargo slot, with the count in invQ: locker notes and seeds. */
+export const stacks = (id: ItemId | null | undefined) => !!id && (isNote(id) || id.startsWith('seed_'));
 /** The item a note stands for (or the item itself). */
 export const unnote = (id: ItemId) => id.startsWith('n:') ? id.slice(2) : id;
 export const isItem = (id: unknown): id is ItemId => typeof id === 'string' && (Object.prototype.hasOwnProperty.call(BASE_ITEMS, id) || !!variant(id));

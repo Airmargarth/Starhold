@@ -8,7 +8,7 @@ import { open, rename, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { offsiteOn, putBackup } from './offsite.ts';
 import { JOBS } from '../shared/jobs.ts';
-import { CROPS, ENEMY, cleanLook, freshSave, INV_SIZE, isItem, isNote, PETS, START, STORY_VERSION, type ItemId, type PlayerSave } from '../shared/data.ts';
+import { CROPS, ENEMY, cleanLook, freshSave, INV_SIZE, isItem, stacks, PETS, START, STORY_VERSION, type ItemId, type PlayerSave } from '../shared/data.ts';
 
 const scrypt = promisify(scryptCb) as (pass: string, salt: Buffer, len: number) => Promise<Buffer>;
 // Saves go to DATA_DIR, or to a /data volume when one is mounted (Railway), or ./data when running locally.
@@ -188,7 +188,13 @@ export function repair(s: Partial<PlayerSave> & { quest?: unknown }): PlayerSave
   out.look = cleanLook(out.look);
   out.agility = !!out.agility;
   // stacks for noted items, loadouts, the collection log and achievements
-  out.invQ = out.inv.map((id, i) => isNote(id) ? Math.max(1, Math.floor(Number(Array.isArray(s.invQ) ? s.invQ[i] : 1)) || 1) : 0);
+  out.invQ = out.inv.map((id, i) => stacks(id) ? Math.max(1, Math.floor(Number(Array.isArray(s.invQ) ? s.invQ[i] : 1)) || 1) : 0);
+  // seeds used to take a slot each (or be noted): gather each kind into one stack
+  out.inv.forEach((id, i) => {
+    const seed = id?.startsWith('n:seed_') ? id.slice(2) : id; if (!seed?.startsWith('seed_')) return;
+    const at = out.inv.indexOf(seed);
+    if (at >= 0 && at < i) { out.invQ[at] += out.invQ[i]; out.inv[i] = null; out.invQ[i] = 0; } else out.inv[i] = seed;
+  });
   out.loadouts = Array.from({ length: 4 }, (_, i) => { const l = Array.isArray(s.loadouts) ? s.loadouts[i] : null; if (!l || typeof l !== 'object') return null; const eq = { ...f.eq }; for (const k of Object.keys(eq) as (keyof typeof eq)[]) eq[k] = isItem(l.eq?.[k]) ? l.eq[k] : null; return { name: String(l.name ?? `Set ${i + 1}`).slice(0, 16), eq }; });
   for (const k of ['clog', 'kc', 'stats'] as const) if (!out[k] || typeof out[k] !== 'object' || Array.isArray(out[k])) out[k] = {};
   if (!Array.isArray(out.ach)) out.ach = [];

@@ -21,6 +21,18 @@ const run = (n: number) => { for (let i = 0; i < n; i++) u.tick(); };
 const nova = u.join(fake('Nova'), 'Nova', freshSave()) as P, pax = u.join(fake('Pax'), 'Pax', freshSave()) as P;
 const clear = (p: P) => { p.save.inv.fill(null); p.save.invQ.fill(0); };
 
+// ---------- seeds stack ----------
+{
+  const { repair } = await import('../src/server/store.ts'), { freshSave } = await import('../src/shared/data.ts');
+  clear(nova); for (let i = 0; i < 40; i++) nova.game.addItem(nova, 'seed_glowcap'); nova.game.addItem(nova, 'seed_starbloom');
+  check(nova.save.inv.filter(Boolean).length === 2 && nova.game.count(nova, 'seed_glowcap') === 40, 'forty glowcap seeds share one cargo slot, and another kind takes its own');
+  nova.ui = 'hydro'; nova.save.plots[0] = null; u.handle(nova, { t: 'hydro', op: 'plant', plot: 0, slot: 0 }); check(nova.game.count(nova, 'seed_glowcap') === 39, 'planting takes one from the stack'); nova.save.plots[0] = null;
+  nova.ui = 'bank'; u.handle(nova, { t: 'item', slot: 0, op: 'deposit' }); check(nova.save.bank.seed_glowcap === 39 && !nova.save.inv[0], 'the whole stack goes into the locker');
+  u.handle(nova, { t: 'withdraw', item: 'seed_glowcap', n: 39, noted: true }); check(nova.save.inv.includes('seed_glowcap') && !nova.save.bank.seed_glowcap, 'and comes back out as one stack, with no notes needed'); nova.ui = null;
+  nova.save.inv = Array(28).fill('ferrite'); nova.save.inv[3] = 'seed_glowcap'; nova.save.invQ = Array(28).fill(0); nova.save.invQ[3] = 5; nova.game.giveOrBank(nova, 'seed_glowcap', 2); check(nova.save.invQ[3] === 7, 'with a full cargo, more seeds still join their stack');
+  const o = freshSave(); o.inv = Array(28).fill(null); o.inv[0] = 'seed_glowcap'; o.inv[4] = 'seed_glowcap'; o.inv[5] = 'n:seed_glowcap'; o.invQ[5] = 10; const r = repair(o);
+  check(r.inv.filter(Boolean).length === 1 && r.invQ[0] === 12, 'loose and noted seeds in older saves are gathered into one stack'); clear(nova); nova.save.bank = {};
+}
 // ---------- noted items ----------
 clear(nova); nova.save.bank = { ferrite: 500, titan_ingot: 40 }; nova.ui = 'bank';
 u.handle(nova, { t: 'withdraw', item: 'ferrite', n: 300, noted: true });

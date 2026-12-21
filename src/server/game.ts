@@ -1,7 +1,7 @@
 // The authoritative game simulation. Everything that matters happens here, one tick every 600 ms.
 // Browsers only send intentions ("walk there", "mine that"); the server decides what actually happens.
 import { WebSocket } from 'ws';
-import { CHARMS, TANKS, hasTank, tankOk, CROPS, WORLD_BOSS, CRAFT, ENEMY, EQUIP_SLOTS, PETS, isNote, unnote, SKILLS, INV_SIZE, ITEMS, isOffWeapon, OBJ, SHOPS, SKILL_NAME, STATION_SKILL, START, burnChance, cleanLook, combatLevel, combatStats, enemyXpMul, isItem, levelOf, maxLevel, moveSpeed, rollRare, type EnemyKind, type EquipSlot, type ItemId, type ObjType, type PlayerSave, type QuestState, type SkillId, type Station, type UiKind } from '../shared/data.ts';
+import { CHARMS, TANKS, hasTank, tankOk, CROPS, WORLD_BOSS, CRAFT, ENEMY, EQUIP_SLOTS, PETS, isNote, stacks, unnote, SKILLS, INV_SIZE, ITEMS, isOffWeapon, OBJ, SHOPS, SKILL_NAME, STATION_SKILL, START, burnChance, cleanLook, combatLevel, combatStats, enemyXpMul, isItem, levelOf, maxLevel, moveSpeed, rollRare, type EnemyKind, type EquipSlot, type ItemId, type ObjType, type PlayerSave, type QuestState, type SkillId, type Station, type UiKind } from '../shared/data.ts';
 import { DUNGEONS, dungeonOf, type DungeonTier, TICK_MS, ARENA_CENTER, COURSES, DIRS, SHRINE_LVL, WORLDS, WORLD_ORDER, World, caveOf, cheb, isArena, los, type MapId, type PadId, type WorldId, type WorldObj } from '../shared/world.ts';
 import { QUESTS, type Step } from '../shared/quests.ts';
 import type { C2S, EventView, GroundView, PlayerView, S2C, Splat, TeleView } from '../shared/protocol.ts';
@@ -311,13 +311,14 @@ export class Game {
   free(p: Player) { return p.save.inv.indexOf(null); }
   freeCount(p: Player) { return p.save.inv.filter(x => x === null).length; }
   /** How many items a cargo slot holds: notes stack, everything else is one per slot. */
-  qty(p: Player, i: number) { const id = p.save.inv[i]; return !id ? 0 : isNote(id) ? Math.max(1, p.save.invQ[i] || 1) : 1; }
+  qty(p: Player, i: number) { const id = p.save.inv[i]; return !id ? 0 : stacks(id) ? Math.max(1, p.save.invQ[i] || 1) : 1; }
   count(p: Player, id: ItemId) { let n = 0; p.save.inv.forEach((x, i) => { if (x === id) n += this.qty(p, i); }); return n; }
   /** Put items in the cargo hold. `log` is false for items that only changed hands (trades, the locker). */
   addItem(p: Player, id: ItemId, q = 1, log = true) {
     if (id === 'credits') { p.save.credits += q; p.dirty = true; return true; }
+    if (id.startsWith('n:seed_')) id = unnote(id); // seeds stack by themselves, so they never need notes
     if (log) logGet(this, p, id, q);
-    if (isNote(id)) {
+    if (stacks(id)) {
       let i = p.save.inv.indexOf(id);
       if (i < 0) { i = this.free(p); if (i < 0) return false; p.save.inv[i] = id; p.save.invQ[i] = 0; }
       p.save.invQ[i] = (p.save.invQ[i] || 0) + q; p.dirty = true; return true;
@@ -328,7 +329,7 @@ export class Game {
   /** Give an item, or put it in the locker if the cargo hold is full. */
   giveOrBank(p: Player, id: ItemId, q = 1) {
     logGet(this, p, id, q);
-    if (isNote(id)) { if (!this.addItem(p, id, q, false)) { p.save.bank[unnote(id)] = (p.save.bank[unnote(id)] || 0) + q; p.dirty = true; } return; }
+    if (stacks(id)) { if (!this.addItem(p, id, q, false)) { p.save.bank[unnote(id)] = (p.save.bank[unnote(id)] || 0) + q; p.dirty = true; } return; }
     for (let k = 0; k < q; k++) {
       if (this.addItem(p, id, 1, false)) continue;
       p.save.bank[id] = (p.save.bank[id] || 0) + 1; p.dirty = true;
@@ -339,7 +340,7 @@ export class Game {
     for (let i = 0; i < INV_SIZE && q > 0; i++) {
       if (p.save.inv[i] !== id) continue;
       const take = Math.min(q, this.qty(p, i)); q -= take;
-      if (isNote(id) && p.save.invQ[i] > take) p.save.invQ[i] -= take; else { p.save.inv[i] = null; p.save.invQ[i] = 0; }
+      if (stacks(id) && p.save.invQ[i] > take) p.save.invQ[i] -= take; else { p.save.inv[i] = null; p.save.invQ[i] = 0; }
     }
     p.dirty = true;
   }
@@ -420,7 +421,7 @@ export class Game {
       const q = this.qty(p, slot); p.save.inv[slot] = null; p.save.invQ[slot] = 0; p.dirty = true; this.dropGround(p.x, p.y, id, q, null);
     } else if (op === 'dropAll') {
       const n = this.count(p, id); this.removeItem(p, id, n);
-      if (isNote(id)) this.dropGround(p.x, p.y, id, n, null);
+      if (stacks(id)) this.dropGround(p.x, p.y, id, n, null);
       else for (let k = 0; k < n; k++) this.dropGround(p.x, p.y, id, 1, null);
     } else if (op === 'sellAll' && p.ui === 'shop') {
       if (!it.value) return this.msg(p, "They won't pay for that.");
@@ -432,7 +433,7 @@ export class Game {
     } else if (op === 'sell' && p.ui === 'shop') {
       if (!it.value) return this.msg(p, "They won't pay for that.");
       this.removeItem(p, id, 1); p.save.credits += it.value; p.dirty = true;
-      this.msg(p, `You sell ${isNote(id) ? `one ${ITEMS[unnote(id)].name.toLowerCase()}` : `the ${it.name.toLowerCase()}`} for ${it.value} credits.`);
+      this.msg(p, `You sell ${stacks(id) ? `one ${ITEMS[unnote(id)].name.toLowerCase()}` : `the ${it.name.toLowerCase()}`} for ${it.value} credits.`);
     }
   }
   unequip(p: Player, slot: EquipSlot) {
@@ -452,7 +453,8 @@ export class Game {
   withdraw(p: Player, id: ItemId, want: number, noted = false) {
     const have = p.save.bank[id] || 0; if (!have) return;
     let k = 0; const n = Math.min(want, have);
-    if (noted && isItem(`n:${id}`)) { if (this.addItem(p, `n:${id}`, n, false)) k = n; }
+    if (stacks(id)) { if (this.addItem(p, id, n, false)) k = n; }
+    else if (noted && isItem(`n:${id}`)) { if (this.addItem(p, `n:${id}`, n, false)) k = n; }
     else while (k < n && this.free(p) >= 0) { this.addItem(p, id, 1, false); k++; }
     if (!k) this.msg(p, 'Your cargo hold is full.', 'w');
     p.save.bank[id] = have - k; if (!p.save.bank[id]) delete p.save.bank[id]; p.dirty = true;
@@ -461,7 +463,7 @@ export class Game {
     const entry = SHOPS[p.uiQuest as ObjType]?.stock.find(s => s[0] === id); if (!entry) return;
     const price = entry[1];
     if (p.save.credits < price) return this.msg(p, "You can't afford that.", 'w');
-    if (this.free(p) < 0) return this.msg(p, 'Your cargo hold is full.', 'w');
+    if (this.free(p) < 0 && !(stacks(id) && p.save.inv.includes(id))) return this.msg(p, 'Your cargo hold is full.', 'w');
     p.save.credits -= price; this.addItem(p, id);
     this.msg(p, `You buy a ${ITEMS[id].name.toLowerCase()} for ${price} credits.`);
   }
@@ -593,7 +595,7 @@ export class Game {
       if (p.x !== g.x || p.y !== g.y || p.path.length) return;
       p.action = null;
       if (g.owner !== null && g.owner !== p.id && this.tk < g.publicAt) return this.msg(p, "That isn't yours yet.");
-      if (g.item !== 'credits' && this.free(p) < 0 && !(isNote(g.item) && p.save.inv.includes(g.item))) return this.cargoFull(p);
+      if (g.item !== 'credits' && this.free(p) < 0 && !(stacks(g.item) && p.save.inv.includes(g.item))) return this.cargoFull(p);
       this.addItem(p, g.item, g.q); this.ground.splice(this.ground.indexOf(g), 1);
       this.msg(p, g.item === 'credits' ? `You pick up ${g.q} credits.` : `You pick up the ${ITEMS[g.item].name.toLowerCase()}.`);
       return;

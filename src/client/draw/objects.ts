@@ -1,6 +1,7 @@
 // Drawing the things placed in the world: stations, nodes, NPCs, gates, shrines, lairs, turrets and event props.
 import { OBJ, type EnemyKind } from '../../shared/data.ts';
 import { drawGlyph } from '../glyph.ts';
+import { drawSprite, sprite } from '../sprites.ts';
 import { GLYPH_COUNT } from '../../shared/glyphs.ts';
 import { hash, type WorldObj } from '../../shared/world.ts';
 import { T, S, ctx, blob, shadow, drawHuman, scr, WALLH, TW, TH, diamond, rot, type Scene } from '../render.ts';
@@ -362,6 +363,32 @@ export function drawGate(o: WorldObj, cx: number, cy: number, t: number, now: nu
     ctx.beginPath(); ctx.moveTo(4 * k, 0); ctx.lineTo(-5 * k, -5 * k); ctx.lineTo(-5 * k, 5 * k); ctx.fill(); ctx.restore();
   }
   ctx.restore();
+}
+/** Where the ring sits in each gate's picture (384 px tall): its centre, and the radii of the band the chevrons light up on. */
+const GATE_ART = { stargate: { h: 150, cx: 186, cy: 183, rx: 113, ry: 132, c: '#5fe0e8' }, supergate: { h: 184, cx: 313, cy: 197, rx: 97, ry: 103, c: '#ffd25a' } } as const;
+/**
+ * A raised spacegate. Dark and empty until someone dials it; then the seven glyphs light up round the ring one at a time,
+ * and the wormhole opens. A wrong address flashes red and goes dark again. Returns false until the pictures have loaded.
+ */
+export function drawGateArt(o: WorldObj, cx: number, cy: number, t: number, now: number) {
+  const G = GATE_ART[o.type as 'stargate' | 'supergate'], id = 'obj_' + o.type, img = sprite(id + '_idle'); if (!img) return false;
+  const dl = S.dials.get(o.id), el = dl ? now - dl.t0 : 1e9, step = 600, openAt = 7 * step + 300, end = 11 * step + 1500;
+  const locked = dl && el < end ? Math.min(7, Math.floor(el / step + .35)) : 0, open = !!dl?.ok && el >= openAt && el < end, failed = !!dl && !dl.ok && el >= 7 * step;
+  if (dl) sprite(id); // have the open gate ready before the last glyph locks
+  drawSprite(ctx, id + '_idle', cx, cy, { h: G.h });
+  const k = G.h / 384, x0 = cx - img.naturalWidth * k / 2, y0 = cy + 14 - G.h, rx = x0 + G.cx * k, ry = y0 + G.cy * k;
+  if (open) {
+    const f = Math.min(1, (el - openAt) / 450) * Math.min(1, (end - el) / 500);
+    drawSprite(ctx, id, cx, cy, { h: G.h, alpha: f });
+    if (el - openAt < 700) { const b = (el - openAt) / 700; ctx.save(); ctx.globalAlpha = (1 - b) * .8; ctx.strokeStyle = '#e8d8ff'; ctx.lineWidth = 3; ctx.beginPath(); ctx.ellipse(rx, ry, G.rx * k * (.5 + b), G.ry * k * (.5 + b), 0, 0, 7); ctx.stroke(); ctx.restore(); }
+  } else if (locked && !(failed && el > 7 * step + 1500)) {
+    for (let c = 0; c < locked; c++) {
+      const a = -Math.PI / 2 + c / 7 * Math.PI * 2, x = rx + Math.cos(a) * G.rx * k, y = ry + Math.sin(a) * G.ry * k, col = failed ? (Math.floor(el / 150) % 2 ? '#ff4a4a' : '#5a2020') : G.c;
+      const fresh = Math.max(0, 1 - (el - (c + .65) * step) / 400);
+      ctx.save(); ctx.shadowColor = col; ctx.shadowBlur = 10 + fresh * 14; ctx.fillStyle = '#0a0812'; ctx.beginPath(); ctx.arc(x, y, 7 + fresh * 2, 0, 7); ctx.fill(); drawGlyph(ctx, dl!.glyphs[c], x, y, 10 + fresh * 4, col, 1.4); ctx.restore();
+    }
+  }
+  void t; return true;
 }
 /** An Engineer's turret. */
 export function drawTurret(cx: number, cy: number, t: number) {

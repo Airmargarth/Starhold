@@ -24,7 +24,7 @@ export type TeleColor = 'red' | 'amber' | 'magenta' | 'cyan';
 export const TELE_RGB: Record<TeleColor, [number, number, number]> = { red: [255, 60, 40], amber: [255, 176, 0], magenta: [255, 40, 220], cyan: [40, 220, 255] };
 export const prefs = {
   ui: 1, text: 13, particles: 'full' as 'full' | 'low' | 'off', flashes: true, tele: 'red' as TeleColor, stamps: false,
-  muted: [] as string[], keys: { ...DEFAULT_KEYS }, timers: true, tracker: true, track: '' as string,
+  muted: [] as string[], keys: { ...DEFAULT_KEYS }, timers: false, tracker: true, track: '' as string,
 };
 try { const s = JSON.parse(localStorage.getItem('starhold-prefs') || '{}'); Object.assign(prefs, s, { keys: { ...DEFAULT_KEYS, ...(s.keys || {}) } }); } catch { /* private mode */ }
 export function savePrefs() { try { localStorage.setItem('starhold-prefs', JSON.stringify(prefs)); } catch { /* */ } applyPrefs(); }

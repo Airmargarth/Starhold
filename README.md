@@ -110,6 +110,7 @@ Hidden jobs whisper to pilots who are ready. Limited places go back to the pool 
 
 ## Pilot tools
 
+- **Seeds stack.** Any number of one kind of seed takes a single cargo slot.
 - **Locker notes.** Toggle *Withdraw: notes* at a storage locker to take items out as notes: one cargo slot holds any amount, so you can sell, trade or drop big stacks at once. Deposit a note to turn it back into items.
 - **Locker search and tabs** (Gear, Materials, Food, Gems & rares, Other), and *Withdraw X* for an exact amount.
 - **Loadouts.** Save up to four gear sets in the Gear tab and swap with one click. At a locker they also pull gear from storage.

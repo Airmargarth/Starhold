@@ -14,7 +14,7 @@ const gearImgs = new Map<string, HTMLImageElement>();
 const gearPending = new Map<string, (() => void)[]>();
 // Full-colour item icons are not tinted; ingots and common ores have their own per-item art.
 const NO_TINT = new Set(['bowl', 'pie', 'meat', 'mushroom', 'carrot', 'ration', 'gel', 'spool', 'fabric', 'chitin', 'scrap', 'chip', 'cell', 'coin', 'scroll', 'seed', 'weed', 'pod', 'relic', 'flower', 'crystal', 'gem']);
-const ITEM_ART: Record<string, string> = { ferrite: 'item_ore_ferrite', cobalt: 'item_ore_cobalt', aurium: 'item_ore_aurium' };
+const ITEM_ART: Record<string, string> = { ferrite: 'item_ore_ferrite', cobalt: 'item_ore_cobalt', aurium: 'item_ore_aurium', crawler_meat: 'item_crawler_meat', crawler_steak: 'item_crawler_steak', brute_meat: 'item_brute_meat', brute_roast: 'item_brute_roast', emberroot: 'item_emberroot', roast_emberroot: 'item_roast_emberroot' };
 function gearImg(shape: string, onReady: () => void, file?: string): HTMLImageElement | null {
   const key = file ?? shape;
   let img = gearImgs.get(key);
@@ -27,6 +27,16 @@ function gearImg(shape: string, onReady: () => void, file?: string): HTMLImageEl
   if (img.complete && img.naturalWidth > 0) return img;
   gearPending.set(key, [...(gearPending.get(key) ?? []), onReady]);
   return null;
+}
+/** Warm the icon cache at startup, so cargo never flashes the drawn fallback while the pictures load. */
+export function preloadIcons() {
+  const seen = new Set<string>();
+  for (const [id, it] of Object.entries(ITEMS)) {
+    const sh = it.icon[0]; if (!GEAR_SHAPES.has(sh) && !ITEM_SHAPES.has(sh)) continue;
+    const file = sh === 'ingot' ? `ingot_${id}` : ITEM_ART[id], key = file ?? sh;
+    if (seen.has(key)) continue;
+    seen.add(key); gearImg(sh, () => { /* loaded */ }, file);
+  }
 }
 /** Draw a pale gear sprite tinted to the item's colour (multiply keeps the shading). */
 function drawGear(g: CanvasRenderingContext2D, img: HTMLImageElement, col: string, tint = true) {

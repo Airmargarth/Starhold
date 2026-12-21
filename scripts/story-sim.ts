@@ -60,7 +60,8 @@ check(qs(nova, 'first_glyph').step === 1, 'learning a glyph moves the quest on b
 // a wrong plate fails
 const sh2 = k.world.objs.find(o => o.type === 'shrine' && o.glyph === 1)!; L(nova, 'agility', 10);
 [nova.x, nova.y] = k.world.spotNear(sh2); u.handle(nova, { t: 'obj', id: sh2.id }); run(2);
-const z2 = nova.puzzle!; run(z2.goAt - k.tk); const wrong = (z2.seq[0] + 1) % 6; const [wx, wy] = sh2.plates![wrong];
+// not the second plate either: the walk may cross the first one
+const z2 = nova.puzzle!; run(z2.goAt - k.tk); const wrong = [0, 1, 2, 3, 4, 5].find(i => i !== z2.seq[0] && i !== z2.seq[1])!; const [wx, wy] = sh2.plates![wrong];
 nova.path = k.world.findPath(nova.x, nova.y, (a, b) => a === wx && b === wy, wx, wy)!; run(10, () => !nova.puzzle);
 check(!nova.save.glyphs.includes(1) && last('Nova', 'puzzle')?.end === 'fail', 'a wrong plate fails the puzzle');
 check(Math.abs(moveSpeed(99, true) - 10) < 1e-9 && moveSpeed(1, true) === 2 && moveSpeed(50, false) === 2, 'walking speed: 2 tiles a tick, 10 at Agility 99, and only once unlocked');

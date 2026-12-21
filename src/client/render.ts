@@ -6,7 +6,7 @@ import { CRATER, DECK, DECOR, FUNGAL, GLASS, GROUND, H, ICE, LAVA, MOSS, PLASMA,
 import type { GroundView } from '../shared/protocol.ts';
 import { ICON } from './icons.ts';
 import { drawLighting, drawParticles, fxImg, fxTinted, type Light } from './fx.ts';
-import { drawObj, VEYL, drawObstacle, drawGate, drawTurret, drawEvent } from './draw/objects.ts';
+import { drawObj, VEYL, drawObstacle, drawGate, drawGateArt, drawTurret, drawEvent } from './draw/objects.ts';
 import { drawEnemy } from './draw/enemies.ts';
 import { drawHeld } from './draw/held.ts';
 import { drawStars, drawFloor, drawWall, drawDecor, DECOR_LIGHT, TALL } from './draw/scenery.ts';
@@ -412,7 +412,7 @@ export function render(c: CanvasRenderingContext2D, scene: Scene, cw: number, ch
       if (o.type.startsWith('ag_')) items.push([d + 1.01, () => drawObstacle(o, cx, cy, t)]);
       else if (o.type === 'stargate' || o.type === 'supergate') items.push([d + 1.01, () => {
         const up = o.type === 'supergate' ? S.superUp : S.ringUp || S.world.id !== 'kessra';
-        if (!up || S.dials.has(o.id) || !drawSprite(ctx, `obj_${o.type}_idle`, cx, cy, { h: o.type === 'supergate' ? 176 : 132 })) drawGate(o, cx, cy, t, now);
+        if (!up || !drawGateArt(o, cx, cy, t, now)) drawGate(o, cx, cy, t, now);
       }]);
       else if (OBJ[o.type].npc) items.push([d + 1.01, () => { shadow(cx, cy + 14, 13); if (!drawSprite(ctx, o.type, cx, cy, { h: VEYL.has(o.type) ? 66 : 58 })) big(cx, cy, () => drawObj(o, cx - T / 2, cy - T / 2 + 2, t)); }]);
       else items.push([d + 1.01, () => {

@@ -1,7 +1,7 @@
 // Starhold browser client: logs in, sends what the player clicks, and draws what the server says is happening.
 import './style.css';
 import {
-  TANKS, ACCENT, BODIES, PACKS, CRAFT, GEMS, PETS, isNote, unnote, BOUNTY_SHOP, CROPS, plotCount, GEM_TIERS, MAX_SOCKETS, MAX_UPGRADE, gemOf, mergeCost, parseItem, socketCost, upgradeCost, isOffWeapon, ENEMY, EQUIP_SLOTS, HEADS, INV_SIZE, ITEMS, SKIN, SUIT, isRanged, reqText, type Style, OBJ, SHOPS, SKILLS, SKILL_NAME, SLOT_NAME, STATION_SKILL, burnChance, combatLevel, combatStats, levelOf, maxLevel, moveSpeed, xpFor,
+  TANKS, ACCENT, BODIES, PACKS, CRAFT, GEMS, PETS, isNote, stacks, unnote, BOUNTY_SHOP, CROPS, plotCount, GEM_TIERS, MAX_SOCKETS, MAX_UPGRADE, gemOf, mergeCost, parseItem, socketCost, upgradeCost, isOffWeapon, ENEMY, EQUIP_SLOTS, HEADS, INV_SIZE, ITEMS, SKIN, SUIT, isRanged, reqText, type Style, OBJ, SHOPS, SKILLS, SKILL_NAME, SLOT_NAME, STATION_SKILL, burnChance, combatLevel, combatStats, levelOf, maxLevel, moveSpeed, xpFor,
   type EquipSlot, type ItemId, type Job, type Look, type ObjType, type PlayerSave, type SkillId, type Station, type UiKind,
 } from '../shared/data.ts';
 import { COURSES, DUNGEONS, SHRINE_LVL, TICK_MS, W, WORLDS, WORLD_ORDER, World, caveOf, dungeonOf, isArena, isInstance, los, type MapId, type WorldId } from '../shared/world.ts';
@@ -9,7 +9,7 @@ import { QUESTS, jobText, questFor, stepHint, stepNeed, stepText, type Step } fr
 import { ADDRESS, GLYPH_NAMES, GLYPH_WORLD } from '../shared/glyphs.ts';
 import { glyphImg } from './glyph.ts';
 import type { C2S, GroundView, GroupMember, ItemOp, S2C, TradeView } from '../shared/protocol.ts';
-import { ICON } from './icons.ts';
+import { ICON, preloadIcons } from './icons.ts';
 import { ACHIEVEMENTS, BANK_TABS, COLLECTION, bankTab, collected, totalLevel, type BankTab } from '../shared/extras.ts';
 import type { HiscoreRow, MarketListing } from '../shared/protocol.ts';
 import { COMMON_JOBS, JOBS, JOB_PICK_LEVEL, JOB_SWITCH_COST, RARITY_COLOR, RARITY_NAME, SCROLLS, abilitiesOf, jobBonus, jobLevel, type JobId } from '../shared/jobs.ts';
@@ -23,6 +23,7 @@ import { initTooltips, showInfo } from './tooltip.ts';
 import { actionFor, isMuted, openSettings, prefs, setMuted, type Action } from './settings.ts';
 import { currentStep, lowHealth, renderTarget, renderTimers, renderTracker, setTracked, stepGoal, toast, toggleHelp, trackedQuest, whatNext } from './hud.ts';
 
+preloadIcons();
 export const $ = <E extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as E;
 const cv = $<HTMLCanvasElement>('c'), ctx = cv.getContext('2d')!, view = $('view'), logEl = $('log');
 const mini = $<HTMLCanvasElement>('mini'), mctx = mini.getContext('2d')!;
@@ -625,7 +626,7 @@ export function invOptions(i: number): Opt[] {
   if (ui === 'market' && !ITEMS[id].pet) o.push({ v: 'List for sale', n: it.name, f: () => listForSale(i) });
   if (ui === 'hydro' && CROPS.some(c => c.seed === unnote(id))) o.push({ v: 'Plant', n: it.name, f: () => { const k = save!.plots.findIndex((pl, j) => !pl && j < plotCount(lvl('hydro'))); if (k < 0) msg('All your planters are in use.'); else send({ t: 'hydro', op: 'plant', plot: k, slot: i }); } });
   const n = count(id), locked = !!save?.locked?.includes(unnote(id));
-  if (ui === 'shop' && !locked) { o.push(op(isNote(id) ? 'Sell 1' : 'Sell', `${it.name} (${it.value} cr)`, 'sell')); if (n > 1) o.push(op('Sell all', `${n} × ${it.name} (${(it.value * n).toLocaleString()} cr)`, 'sellAll')); }
+  if (ui === 'shop' && !locked) { o.push(op(stacks(id) ? 'Sell 1' : 'Sell', `${it.name} (${it.value} cr)`, 'sell')); if (n > 1) o.push(op('Sell all', `${n} × ${it.name} (${(it.value * n).toLocaleString()} cr)`, 'sellAll')); }
   if (ITEMS[id].pet) o.push(op('Summon', it.name, 'summon'));
   if (SCROLLS[id]) o.push(op('Read', it.name, 'read'));
   if (it.heal) o.push(op('Eat', it.name, 'eat'));
@@ -634,7 +635,7 @@ export function invOptions(i: number): Opt[] {
   o.push({ v: locked ? 'Unlock' : 'Lock', n: it.name, f: () => send({ t: 'lock', slot: i }) });
   if (!locked) o.push(op('Drop', it.name, 'drop'));
   if (n > 1 && !locked) o.push(op('Drop all', `${n} × ${it.name}`, 'dropAll'));
-  o.push({ v: 'Info', n: `${it.name}: stats, compare, where from`, f: () => { const r = $('inv').children[i]?.getBoundingClientRect(); showInfo(id, isNote(id) ? qtyAt(i) : count(id), r ? r.left + r.width / 2 : innerWidth / 2, r ? r.top : innerHeight / 2); } });
+  o.push({ v: 'Info', n: `${it.name}: stats, compare, where from`, f: () => { const r = $('inv').children[i]?.getBoundingClientRect(); showInfo(id, stacks(id) ? qtyAt(i) : count(id), r ? r.left + r.width / 2 : innerWidth / 2, r ? r.top : innerHeight / 2); } });
   o.push({ v: 'Examine', n: it.name, f: () => msg(it.examine + (ITEMS[id].req ? ` ${reqText(id)}.` : '')) });
   return o;
 }
@@ -645,9 +646,9 @@ function renderInv() {
   if (!save) return; const el = $('inv'); el.innerHTML = '';
   for (let i = 0; i < INV_SIZE; i++) {
     const id = save.inv[i], b = document.createElement('button');
-    if (id) { const im = new Image(); im.src = ICON[id].u; im.alt = name(id); b.append(im); b.dataset.item = id; b.dataset.qty = String(isNote(id) ? qtyAt(i) : count(id)); if (save.locked?.includes(unnote(id))) b.classList.add('locked'); if (invQ && !name(id).toLowerCase().includes(invQ)) b.classList.add('dim'); }
+    if (id) { const im = new Image(); im.src = ICON[id].u; im.alt = name(id); b.append(im); b.dataset.item = id; b.dataset.qty = String(stacks(id) ? qtyAt(i) : count(id)); if (save.locked?.includes(unnote(id))) b.classList.add('locked'); if (invQ && !name(id).toLowerCase().includes(invQ)) b.classList.add('dim'); }
     else b.setAttribute('aria-label', 'Empty slot');
-    if (id && isNote(id)) { const q = document.createElement('b'); q.className = 'q'; const n = qtyAt(i); q.textContent = n >= 1e7 ? `${Math.floor(n / 1e6)}M` : n >= 1e5 ? `${Math.floor(n / 1e3)}K` : String(n); b.append(q); }
+    if (id && stacks(id)) { const q = document.createElement('b'); q.className = 'q'; const n = qtyAt(i); q.textContent = n >= 1e7 ? `${Math.floor(n / 1e6)}M` : n >= 1e5 ? `${Math.floor(n / 1e3)}K` : String(n); b.append(q); }
     if (id && ITEMS[id].rare) b.classList.add('rare');
     if (ui === 'trade' && trade?.mySlots.includes(i)) b.classList.add('offered');
     b.onclick = () => { const o = invOptions(i); if (o.length) o[0].f(); };
@@ -708,7 +709,7 @@ function renderGear() {
     b.oncontextmenu = e => { e.preventDefault(); menuFor(e); };
   });
 }
-export function qtyAt(i: number) { const id = save?.inv[i]; return !id ? 0 : isNote(id) ? Math.max(1, save!.invQ[i] || 1) : 1; }
+export function qtyAt(i: number) { const id = save?.inv[i]; return !id ? 0 : stacks(id) ? Math.max(1, save!.invQ[i] || 1) : 1; }
 export function count(id: ItemId) { if (!save) return 0; let n = 0; save.inv.forEach((x, i) => { if (x === id) n += qtyAt(i); }); return n; }
 function renderQuest() {
   if (!save) return;
