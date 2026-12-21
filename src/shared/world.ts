@@ -1,5 +1,6 @@
 // The maps. Each world is generated from a fixed seed, so the server and every client build the same one.
 import type { EnemyKind, ObjType } from './data.ts';
+import type { CaveId } from './caves.ts';
 
 export const W = 150, H = 110, TICK_MS = 600;
 export const VOID = 0, GROUND = 1, DECK = 2, WALL = 3, CRATER = 4, FUNGAL = 5, LAVA = 6, ICE = 7, MOSS = 8, WATER = 9, GLASS = 10, PLASMA = 11;
@@ -23,8 +24,11 @@ export const DUNGEONS: Record<DungeonTier, { name: string; boss: EnemyKind; rec:
 export const dungeonOf = (boss: string) => (Object.keys(DUNGEONS) as DungeonTier[]).find(t => DUNGEONS[t].boss === boss) ?? null;
 /** Boss fights happen in their own small maps, one per group: 'arena_queen', 'arena_sovereign' and so on. */
 export type ArenaId = `arena_${EnemyKind}`;
-export type MapId = WorldId | ArenaId;
+export type MapId = WorldId | ArenaId | `cave_${CaveId}`;
 export const isArena = (id: string): id is ArenaId => id.startsWith('arena_');
+export const caveOf = (id: string) => id.startsWith('cave_') ? id.slice(5) as CaveId : null;
+/** A private map: a boss arena, the Derelict or a cave. */
+export const isInstance = (id: string) => isArena(id) || !!caveOf(id);
 export const ARENA_CENTER: [number, number] = [75, 55], ARENA_R = 11;
 /** Agility courses: a row of platforms joined by obstacles. A lap is every obstacle, in order. */
 export const COURSES: Record<string, { name: string; world: WorldId; lvl: number; xp: number; lap: number; near: string }> = {
@@ -61,6 +65,7 @@ export interface WorldObj {
   glyph?: number; plates?: [number, number][];       // glyph shrines
   course?: string; idx?: number; to?: [number, number]; from?: [number, number]; // agility obstacles
   debris?: number;                                   // space debris
+  cave?: CaveId; risk?: number; hidden?: boolean;    // cave entrances and what is inside; extra slip chance; sites that no map shows
   tier?: DungeonTier;                                // dungeon hatches
 }
 export interface EnemySpawn { id: number; kind: EnemyKind; x: number; y: number; room?: number }
@@ -99,6 +104,7 @@ export class World {
 
   constructor(public id: MapId = 'kessra') {
     if (isArena(id)) { const b = id.slice(6) as EnemyKind, t = dungeonOf(b); if (t) this.dungeon(t); else this.arena(b); return; }
+    const cv = caveOf(id); if (cv) { this.cave(cv); return; }
     if (id === 'vesper') { this.seed = 9137; this.vesper(); }
     else if (id === 'zenith') { this.seed = 31337; this.zenith(); }
     else if (id === 'umbra') { this.seed = 77777; this.umbra(); }
@@ -115,6 +121,43 @@ export class World {
     if (edge) for (let y = cy - 14; y <= cy + 14; y++) for (let x = cx - 14; x <= cx + 14; x++) { const d = Math.hypot(x - cx, y - cy); if (d > ARENA_R + .5 && d < ARENA_R + 3) this.map[y * W + x] = edge === ICE ? WALL : edge; }
     this.addObj('exit', cx, cy + ARENA_R);
     this.spawns.push({ id: 0, kind: boss, x: cx, y: cy - 3 });
+  }
+
+  /** A cave: chambers in a row going east, joined by obstacles, with the tablet and the cache in the last one. */
+  private cave(id: CaveId) {
+    for (let i = 0; i < W * H; i++) this.shade[i] = hash(i % W * 3 + 1, ((i / W) | 0) * 5 + 2);
+    const [widths, kinds]: [number[], ObjType[]] = id === 'hollow' ? [[7, 7, 11], ['ag_pipe', 'ag_gap']] : [[7, 9, 7, 11], ['ag_rope', 'ag_log', 'ag_wall']];
+    const cy = 55, r = 3, set = (x: number, y: number, t: number) => { this.map[y * W + x] = t; if (t === WALL) this.ruinWall[y * W + x] = 1; };
+    let x = 50; const mids: number[] = [];
+    this.start = [x + 2, cy];
+    widths.forEach((w, i) => {
+      const last = i === widths.length - 1, floor = last ? DECK : i % 2 ? GROUND : CRATER;
+      for (let yy = cy - r - 1; yy <= cy + r + 1; yy++) for (let xx = x - 1; xx <= x + w; xx++) if (this.map[yy * W + xx] === VOID) set(xx, yy, Math.abs(yy - cy) > r || (i === 0 && xx < x) || (last && xx === x + w) ? WALL : xx >= x && xx < x + w ? floor : VOID);
+      mids.push(x + (w >> 1));
+      if (!last) {
+        const px = x + w - 1, k = kinds[i], solid = k === 'ag_wall' || k === 'ag_pipe';
+        for (let yy = cy - r; yy <= cy + r; yy++) for (let xx = px + 1; xx <= px + 2; xx++) set(xx, yy, solid ? WALL : VOID);
+        this.caveHop(k, id, [px, cy], [px + 3, cy], [px + 1, cy]);
+      }
+      x += w + 2;
+    });
+    const end = mids[mids.length - 1];
+    this.addObj('exit', 51, cy - 2); this.addObj('exit', end + 4, cy + 2);
+    this.addObj('tablet', end - 1, cy - 2); this.addObj('cave_vault', end + 3, cy - 2);
+    for (const o of this.objs) o.cave = id;
+    if (id === 'cache') {
+      // a ledge to the north, for pilots who trust their legs
+      const bx = mids[1], y0 = cy - r;
+      for (let yy = y0 - 6; yy <= y0 - 3; yy++) for (let xx = bx - 2; xx <= bx + 2; xx++) set(xx, yy, CRATER);
+      for (let xx = bx - 1; xx <= bx + 1; xx++) for (let yy = y0 - 2; yy <= y0 - 1; yy++) { set(xx, yy, VOID); this.ruinWall[yy * W + xx] = 0; }
+      this.caveHop('ag_gap', id, [bx, y0], [bx, y0 - 3], [bx, y0 - 1], .22);
+      this.addObj('cave_bonus', bx, y0 - 5); this.objs[this.objs.length - 1].cave = id;
+    }
+  }
+  private caveHop(kind: ObjType, cave: CaveId, from: [number, number], to: [number, number], at: [number, number], risk?: number) {
+    this.addObj(kind, at[0], at[1]); const o = this.objs[this.objs.length - 1];
+    o.cave = cave; o.from = from; o.to = to; o.risk = risk;
+    this.map[at[1] * W + at[0]] = VOID; this.ruinWall[at[1] * W + at[0]] = 0;
   }
 
   /** The Derelict: a start room, four rooms of enemies and the Overseer's core, joined by doors that open as each room is cleared. */
@@ -274,6 +317,11 @@ export class World {
     this.lair('queen', 11, 51); this.lair('warden', 139, 100);
     // five tumbled cargo pods
     [[46, 40], [100, 70], [128, 64], [20, 86], [110, 10]].forEach(([x, y], i) => { const o = this.placeNear('debris', x, y); o.debris = i; });
+    // ---- Archaeology: dig sites and sealed caves. Added last, so nothing above moves ----
+    this.placeNear('cave', 32, 57).cave = 'hollow'; this.placeNear('cave', 47, 21).cave = 'cache';
+    for (const [x, y] of [[35, 65], [41, 66], [31, 61], [46, 33], [18, 76]]) this.placeNear('dig_mound', x, y);
+    for (const [x, y] of [[50, 24], [60, 46], [74, 40], [30, 92]]) this.placeNear('dig_rubble', x, y);
+    this.placeNear('dig_mound', 6, 70).hidden = true; this.placeNear('dig_rubble', 94, 14).hidden = true;
   }
 
   // ======================================================================== Vesper (mid game)

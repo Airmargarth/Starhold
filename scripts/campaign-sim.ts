@@ -124,7 +124,24 @@ check(qs('first_glyph')?.done === true, 'The First Glyph done');
 check(lv('mining') >= 15 && lv('refine') >= 15 && lv('fab') >= 17, `the Veyl's gift opens cobalt with no grind: Mining ${lv('mining')}, Refining ${lv('refine')}, Fabrication ${lv('fab')}`);
 chapter('first_glyph', t0);
 
-// ================= Chapters 6 and 7: cobalt, the scripted rare find, the forge =================
+// ================= Chapter 6: The Cracked Hollow (Archaeology, and the first cave) =================
+t0 = ticks; accept('ilun', 'cracked_hollow');
+check(nova.save.inv.includes('field_brush'), 'Ilun hands over a field brush');
+gather('dig_mound', () => step('cracked_hollow') !== 'gather'); u.handle(nova, { t: 'auto', on: false });
+check(lv('arch') >= 5, `three fragments and a new site are enough for the seal (Archaeology ${lv('arch')}, Agility ${lv('agility')})`);
+u.handle(nova, { t: 'obj', id: near(nova, 'cave').id }); run(120, () => step('cracked_hollow') !== 'unseal');
+check(step('cracked_hollow') === 'cave', 'the seal is dug away');
+u.handle(nova, { t: 'obj', id: near(nova, 'cave').id }); run(2);
+u.handle(nova, { t: 'confirm', id: Number(last('Nova', 'confirm')!.id), yes: true }); run(1);
+check(nova.game.mapId === 'cave_hollow', 'into the cave');
+for (const hop of nova.game.world.objs.filter(o => o.from)) for (let i = 0; i < 40 && nova.x < hop.to![0]; i++) { u.handle(nova, { t: 'obj', id: hop.id }); run(12, () => !nova.hop && !nova.action); }
+for (const what of ['tablet', 'cave_vault', 'exit']) { const list = nova.game.world.objs.filter(o => o.type === what); u.handle(nova, { t: 'obj', id: list[list.length - 1].id }); run(20, () => !nova.action); }
+check(nova.game === k && nova.save.inv.includes('relic_seal'), 'out again with the relic');
+cont('ilun', 'cracked_hollow');
+check(qs('cracked_hollow')?.done === true, `The Cracked Hollow done (Archaeology ${lv('arch')}, Agility ${lv('agility')})`);
+chapter('cracked_hollow', t0);
+
+// ================= Chapters 7 and 8: cobalt, the scripted rare find, the forge =================
 t0 = ticks; accept('vale', 'cobalt');
 gather('cobalt', () => step('cobalt') !== 'gather'); u.handle(nova, { t: 'auto', on: false });
 check(nova.save.inv.includes('void_opal') && said('Nova', /Rare find!/) && nova.save.stats.firstRare === 1, 'the second cobalt holds a guaranteed rare find, announced to everyone');
@@ -171,6 +188,8 @@ use(nova, 'market'); const sell = nova.save.inv.findIndex(x => x === 'chitin' ||
 u.handle(nova, { t: 'market', op: 'list', slot: sell >= 0 ? sell : nova.save.inv.findIndex(x => x && !ITEMS[x].slot), qty: 1, price: 50 });
 check(step('world_opens') === 'use', 'an item listed on the market board');
 use(nova, 'board'); check(step('world_opens') === 'plant', 'the job board read');
+if (!nova.save.inv.includes('seed_glowcap')) { // a full cargo sends the seed to the locker: fetch it, as a person would
+  use(nova, 'locker'); u.handle(nova, { t: 'depositAll' }); u.handle(nova, { t: 'withdraw', item: 'seed_glowcap', n: 1 }); }
 use(nova, 'hydro'); u.handle(nova, { t: 'hydro', op: 'plant', plot: 0, slot: nova.save.inv.indexOf('seed_glowcap') });
 check(step('world_opens') === 'use', 'a seed planted');
 use(nova, 'tanks'); check(step('world_opens') === 'visit', 'the Hall of Tanks seen');

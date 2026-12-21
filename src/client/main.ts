@@ -4,7 +4,7 @@ import {
   TANKS, ACCENT, BODIES, PACKS, CRAFT, GEMS, PETS, isNote, unnote, BOUNTY_SHOP, CROPS, plotCount, GEM_TIERS, MAX_SOCKETS, MAX_UPGRADE, gemOf, mergeCost, parseItem, socketCost, upgradeCost, isOffWeapon, ENEMY, EQUIP_SLOTS, HEADS, INV_SIZE, ITEMS, SKIN, SUIT, isRanged, reqText, type Style, OBJ, SHOPS, SKILLS, SKILL_NAME, SLOT_NAME, STATION_SKILL, burnChance, combatLevel, combatStats, levelOf, maxLevel, moveSpeed, xpFor,
   type EquipSlot, type ItemId, type Job, type Look, type ObjType, type PlayerSave, type SkillId, type Station, type UiKind,
 } from '../shared/data.ts';
-import { COURSES, DUNGEONS, SHRINE_LVL, TICK_MS, W, WORLDS, WORLD_ORDER, World, dungeonOf, isArena, los, type MapId, type WorldId } from '../shared/world.ts';
+import { COURSES, DUNGEONS, SHRINE_LVL, TICK_MS, W, WORLDS, WORLD_ORDER, World, caveOf, dungeonOf, isArena, isInstance, los, type MapId, type WorldId } from '../shared/world.ts';
 import { QUESTS, jobText, questFor, stepHint, stepNeed, stepText, type Step } from '../shared/quests.ts';
 import { ADDRESS, GLYPH_NAMES, GLYPH_WORLD } from '../shared/glyphs.ts';
 import { glyphImg } from './glyph.ts';
@@ -13,6 +13,7 @@ import { ICON } from './icons.ts';
 import { ACHIEVEMENTS, BANK_TABS, COLLECTION, bankTab, collected, totalLevel, type BankTab } from '../shared/extras.ts';
 import type { HiscoreRow, MarketListing } from '../shared/protocol.ts';
 import { COMMON_JOBS, JOBS, JOB_PICK_LEVEL, JOB_SWITCH_COST, RARITY_COLOR, RARITY_NAME, SCROLLS, abilitiesOf, jobBonus, jobLevel, type JobId } from '../shared/jobs.ts';
+import { CAVES } from '../shared/caves.ts';
 import { fx, updateParticles, nightness, timeLabel } from './fx.ts';
 import { audioSettings, initAudio, setMood, setMusic, setSfx, sfx } from './audio.ts';
 import { CRATER, DECOR, FUNGAL, H, PAD_NAMES, PAD_WORLD, type PadId } from '../shared/world.ts';
@@ -28,7 +29,7 @@ const mini = $<HTMLCanvasElement>('mini'), mctx = mini.getContext('2d')!;
 export let world = new World('kessra');
 const worldCache: Partial<Record<MapId, World>> = { kessra: world };
 /** The world you are really on: for a boss arena, the world outside it. */
-const homeWorld = (): WorldId => isArena(world.id) ? (save?.world ?? 'kessra') : world.id as WorldId;
+const homeWorld = (): WorldId => isInstance(world.id) ? (save?.world ?? 'kessra') : world.id as WorldId;
 /** Switch the map we draw and predict on. Worlds are built once and kept. */
 /** The server's world and this page's world must match exactly, or clicks land on the wrong things: reload to get the new version. */
 function staleCheck(sig?: string) {
@@ -44,8 +45,9 @@ function enterWorld(id: MapId) {
   players.clear(); enemies.clear(); ground = []; dep = new Set(); pred = null; teles = []; dials.clear(); puzzle = null; resetMini();
   const e = $('lvl'); e.classList.remove('rare');
   if (isArena(id) && dungeonOf(id.slice(6))) { const t = dungeonOf(id.slice(6))!; e.textContent = DUNGEONS[t].name; const sm = document.createElement('small'); sm.textContent = 'Clear each room to open the next door.'; e.append(sm); }
+  else if (caveOf(id)) { const C = CAVES[caveOf(id)!]; e.textContent = C.name; const sm = document.createElement('small'); sm.textContent = 'Click an obstacle to cross it. Read the tablet, then open the cache.'; e.append(sm); }
   else if (isArena(id)) { const b = ENEMY[id.slice(6) as keyof typeof ENEMY]; e.textContent = b.name; const sm = document.createElement('small'); sm.textContent = 'Boss arena. Watch for red tiles and get off them!'; e.append(sm); }
-  else { e.textContent = WORLDS[id].name; const sm = document.createElement('small'); sm.textContent = WORLDS[id].blurb; e.append(sm); }
+  else { const w = WORLDS[id as WorldId]; e.textContent = w.name; const sm = document.createElement('small'); sm.textContent = w.blurb; e.append(sm); }
   e.classList.add('on'); clearTimeout(lvlTimer); lvlTimer = window.setTimeout(() => e.classList.remove('on'), 3500);
   renderQuest();
 }
@@ -73,7 +75,7 @@ let evv: Scene['ev'] = null, meteorFall: Scene['meteorFall'] = null;
 export const pane = {
   fabTab: 'make' as 'make' | 'forge' | 'gems',
   forgeSel: null as number | null,
-  local: null as { kind: 'job' } | { kind: 'unlocks'; skill: SkillId } | { kind: 'inspect'; data: Extract<S2C, { t: 'inspect' }> } | { kind: 'log'; tab: 'col' | 'ach' } | { kind: 'hiscores'; rows: HiscoreRow[] | null; skill: string } | null,
+  local: null as { kind: 'job' } | { kind: 'unlocks'; skill: SkillId } | { kind: 'inspect'; data: Extract<S2C, { t: 'inspect' }> } | { kind: 'log'; tab: 'col' | 'ach' | 'jour' } | { kind: 'hiscores'; rows: HiscoreRow[] | null; skill: string } | null,
   bankQ: '',
   bankT: 'all' as BankTab,
   bankNoted: false,
@@ -212,6 +214,7 @@ function onMessage(m: S2C) {
       d.append(a, ' ', n); addLog(d); sfx.open(); renderFriends(); break;
     }
     case 'friendReq': msg(`${m.from} wants to be friends. Open the Friends tab to accept.`, 'y'); sfx.open(); break;
+    case 'tablet': pane.local = { kind: 'log', tab: 'jour' }; if (!ui) drawWin(); break;
     case 'inspect': pane.local = { kind: 'inspect', data: m }; if (!ui) drawWin(); break;
     case 'cds': cds = m.cds; cdTk = m.tk; renderAbil(); break;
     case 'jobs': jobHolders = m.holders; if (pane.local?.kind === 'job' && !ui) drawWin(); break;
@@ -244,7 +247,7 @@ function onTick(m: Extract<S2C, { t: 'tick' }>) {
     seenP.add(v.id);
     let p = players.get(v.id);
     if (!p) { p = { id: v.id, name: v.name, px: v.x, py: v.y, fx: v.x, fy: v.y, tx: v.x, ty: v.y, t0: now, face: v.face, moving: false, walk: 0, hp: v.hp, max: v.max, anim: null, animAt: -1, w: null, a: null, h: null, l: null, swingAt: 0, fight: false, me: v.id === myId, hop: -1 }; players.set(v.id, p); }
-    if (v.hop >= 0 && p.hop !== v.hop) p.hopAt = now;
+    if (v.hop >= 0 && p.hop !== v.hop) { p.hopAt = now; const ho = world.objs[v.hop]; p.hopRev = !!ho?.cave && !!ho.to && v.x === ho.to[0] && v.y === ho.to[1]; }
     if (v.hop < 0 && (p.hop ?? -1) >= 0) { p.fx = p.px; p.fy = p.py; }
     const far = Math.abs(v.x - p.px) > 4 || Math.abs(v.y - p.py) > 4; // teleport (death/respawn)
     if (far && v.id === myId && p.hp > v.hp) { if (prefs.flashes) flash = now; sfx.death(); }
@@ -283,6 +286,7 @@ function onTick(m: Extract<S2C, { t: 'tick' }>) {
       case 'mining': fx.sparks(o.x, o.y, ({ viridium: '#7dffb0', solarite: '#ffd25a', voidsteel: '#b8a8ff', starcore: '#ff9ad8', cobalt: '#9cc0ff', xenite: '#6ff0c8', titanium: '#eef2ff', aurium: '#ffe08a', iridium: '#d8ccff', emberite: '#ff7a3a', cryonite: '#dff6ff' } as Record<string, string>)[o.type] ?? '#ffb35a', 5); if (mine) sfx.mine(); break;
       case 'salvage': fx.sparks(o.x, o.y, Math.random() < .5 ? '#ff6b4a' : '#9cc0ff', 6); if (mine) sfx.salvage(); break;
       case 'forage': fx.motes(o.x, o.y, ({ lumen: '#a8fff0', glowfruit: '#7dffb0', starbloom: '#ff9ad8', sporepod: '#c89aff', silkweed: '#f4ead0', emberroot: '#ff8f3a', frostberry: '#dff6ff' } as Record<string, string>)[o.type] ?? '#5fd4c4', 3); if (mine) sfx.forage(); break;
+      case 'arch': fx.steam(o.x, o.y, 1); fx.sparks(o.x, o.y, '#c8b88a', 3, 12); if (mine) sfx.forage(); break;
       case 'cook': fx.steam(o.x, o.y, 2); if (mine) sfx.cook(); break;
       case 'refine': fx.sparks(o.x, o.y, '#ff8f3a', 4, 24); fx.steam(o.x, o.y, 1); if (mine) sfx.refine(); break;
       default: fx.sparks(o.x, o.y, '#ffd25a', 3, 18); if (mine) sfx.craft();
@@ -359,7 +363,8 @@ function frame(now: number) {
   // how dark it is: the time of day, plus extra gloom in the caverns and the Queen's hollow
   const mp = me(), tile = mp ? world.tile(Math.round(mp.px), Math.round(mp.py)) : 0;
   const cavern = world.id === 'kessra' && (tile === FUNGAL || (tile === CRATER && mp && Math.hypot(mp.px - 11, mp.py - 51) < 7)) ? .32 : world.id === 'vesper' && tile === FUNGAL ? .2 : 0;
-  const target = Math.min(.88, (world.id === 'umbra' ? .52 : world.id === 'zenith' ? .3 : world.id === 'vesper' ? .14 : .06) + .58 * nightness() + cavern);
+  let target = Math.min(.88, (world.id === 'umbra' ? .52 : world.id === 'zenith' ? .3 : world.id === 'vesper' ? .14 : .06) + .58 * nightness() + cavern);
+  if (caveOf(world.id)) target = .62; // no daylight underground: lamps, tablets and the way out do the lighting
   dark += (target - dark) * Math.min(1, dt * 1.5);
   setMood(target > .4 ? 1 : 0);
   // scenery comes alive a little: steam from vents, fireflies in the jungle at night, glints off crystal, drifting snow
@@ -382,7 +387,7 @@ function frame(now: number) {
   ctx.save(); ctx.scale(zoom, zoom);
   render(ctx, {
     world, camX, camY, players: [...players.values()], enemies: [...enemies.values()], ground, dep, hover, marker, splats, bolts, flash, dark,
-    ringUp: !!save?.raised.includes('kessra'), superUp: !!save?.raised.includes('vesper'), glyphs: new Set(save?.glyphs ?? []), debris: new Set(save?.debris ?? []),
+    ringUp: !!save?.raised.includes('kessra'), superUp: !!save?.raised.includes('vesper'), caves: new Set(Object.entries(save?.caves ?? {}).filter(([, c]) => c.open).map(([k]) => k)), glyphs: new Set(save?.glyphs ?? []), debris: new Set(save?.debris ?? []),
     teles, dials, puzzle, goal: questGoal(), ev: evv, meteorFall, turrets,
   }, cw, ch, now / 1000);
   if (puzzle && now - lastPuzzleDraw > 100) renderPuzzle();
@@ -404,7 +409,8 @@ function optionsAt(x: number, y: number): Opt[] {
     const ob = world.objs[k], d = OBJ[ob.type], go = (alt: boolean) => () => { send({ t: 'obj', id: ob.id, alt }); predict(adj(ob.x, ob.y), ob.x, ob.y); };
     o.push({ v: d.act, n: objName(ob), f: go(false) });
     if (d.alt) o.push({ v: d.alt.act, n: d.name, f: go(true) });
-    if (ob.from) o[o.length - 1 - (d.alt ? 1 : 0)].f = () => { send({ t: 'obj', id: ob.id }); predict((a, b) => a === ob.from![0] && b === ob.from![1], ob.from![0], ob.from![1]); };
+    if (ob.from && ob.cave) o[o.length - 1].f = () => { send({ t: 'obj', id: ob.id }); const at = (e: [number, number]) => (a: number, b: number) => a === e[0] && b === e[1]; predict((a, b) => at(ob.from!)(a, b) || at(ob.to!)(a, b), ob.x, ob.y); };
+    else if (ob.from) o[o.length - 1 - (d.alt ? 1 : 0)].f = () => { send({ t: 'obj', id: ob.id }); predict((a, b) => a === ob.from![0] && b === ob.from![1], ob.from![0], ob.from![1]); };
   }
   for (const g of ground) if (g.x === x && g.y === y) o.push({ v: 'Take', n: g.item === 'credits' ? `${g.q} credits` : name(g.item), f: () => { send({ t: 'take', id: g.id }); predict((a, b) => a === g.x && b === g.y, g.x, g.y); } });
   o.push({ v: 'Walk here', n: '', f: () => { send({ t: 'walk', x, y }); marker = { x, y, t: performance.now() }; if (world.passable(x, y)) predict((a, b) => a === x && b === y, x, y); else pred = null; } });
@@ -569,6 +575,8 @@ function drawMap() {
     else if (o.type === 'pad') { txt = 'Transit pad'; col = '#5fd4c4'; }
     else if (o.type === 'locker' || o.type === 'fab' || o.type === 'refinery' || o.type === 'loom' || o.type === 'mesh' || o.type === 'galley' || o.type === 'med' || o.type === 'board' || o.type === 'market' || o.type === 'hydro') { const k = `${o.type}${Math.round(o.x / 12)},${Math.round(o.y / 12)}`; if (seen.has(k)) continue; seen.add(k); txt = d.name; col = '#e8dcb0'; }
     else if (o.type === 'shrine' && o.glyph !== undefined) { txt = save.glyphs.includes(o.glyph) ? '' : `Shrine (Agility ${SHRINE_LVL[o.glyph]})`; col = '#8ad8ff'; if (!txt) continue; }
+    else if (o.type === 'cave') { const C = CAVES[o.cave!]; if (levelOf(save.xp.arch, 'arch') < C.arch) continue; txt = `${C.name} (${C.arch}/${C.agil})`; col = '#c8b88a'; }
+    else if (o.type.startsWith('dig_')) { if (o.hidden || levelOf(save.xp.arch, 'arch') < d.lvl!) continue; txt = 'Dig site'; col = '#c8b88a'; }
     // debris pods are left off the map on purpose: finding them is the fun
     else continue;
     label(o.x, o.y, txt, col, 3);
@@ -577,7 +585,7 @@ function drawMap() {
   if (wboss && wboss.world === world.id) label(wboss.x, wboss.y, `WORLD BOSS: ${ENEMY[wboss.kind].name.replace(/^The /, '')}`, '#ff4a4a', 8);
   for (const p of players.values()) if (!p.me) label(Math.round(p.px), Math.round(p.py), p.name, p.mate ? '#7dffb0' : '#ffffff', 3);
   const mm = me(); if (mm) label(Math.round(mm.px), Math.round(mm.py), 'You', '#ffffff', 6);
-  el.querySelector('h2')!.textContent = `${WORLDS[world.id as WorldId]?.name ?? 'Arena'} · world map`;
+  el.querySelector('h2')!.textContent = `${WORLDS[world.id as WorldId]?.name ?? (caveOf(world.id) ? CAVES[caveOf(world.id)!].name : 'Arena')} · world map`;
 }
 // ---------- zoom ----------
 let zoom = 1;
@@ -729,7 +737,7 @@ function renderFriends() {
   if (!save) return; const el = $('friends');
   const list = [...save.friends].sort((a, b) => Number(online.includes(b)) - Number(online.includes(a)) || a.localeCompare(b));
   const reqs = save.friendReqs ?? [];
-  const groupHtml = party ? `<h3>Your group</h3>${party.map(g => `<div class="fr"><i class="on"></i><span>${g.leader ? '★ ' : ''}${esc(g.name)}<small>${g.hp}/${g.max} health · ${esc(isArena(g.world) ? 'in a boss arena' : WORLDS[g.world as WorldId].name)}</small></span>${party!.find(x => x.leader)?.name === myName && g.name !== myName ? `<button class="btn alt" data-kick="${esc(g.name)}">Remove</button>` : ''}</div>`).join('')}<button class="btn alt" id="gleave">Leave group</button>`
+  const groupHtml = party ? `<h3>Your group</h3>${party.map(g => `<div class="fr"><i class="on"></i><span>${g.leader ? '★ ' : ''}${esc(g.name)}<small>${g.hp}/${g.max} health · ${esc(caveOf(g.world) ? 'in a cave' : isArena(g.world) ? 'in a boss arena' : WORLDS[g.world as WorldId].name)}</small></span>${party!.find(x => x.leader)?.name === myName && g.name !== myName ? `<button class="btn alt" data-kick="${esc(g.name)}">Remove</button>` : ''}</div>`).join('')}<button class="btn alt" id="gleave">Leave group</button>`
     : `<h3>Group</h3><p class="cap">Group up to share quest kills and fight bosses together (up to five pilots). Only the leader can start a boss fight.</p>`;
   el.innerHTML = `${groupHtml}<form id="ginv" class="addf"><input id="gname" maxlength="12" placeholder="Pilot to invite" autocomplete="off" aria-label="Pilot to invite to your group"><button class="btn">Invite</button></form>
   ${reqs.length ? `<h3>Friend requests</h3>${reqs.map(r => `<div class="req"><span>${esc(r)}</span><button class="btn" data-acc="${esc(r)}">Accept</button><button class="btn alt" data-dec="${esc(r)}">Decline</button></div>`).join('')}` : ''}
@@ -747,7 +755,7 @@ function renderFriends() {
 }
 function renderParty() {
   const el = $('party');
-  el.innerHTML = party ? party.map(g => `<div class="pm ${g.leader ? 'lead' : ''} ${g.hp / g.max < .3 ? 'low' : ''}"><div class="n"><b>${esc(g.name)}</b><small>${esc(isArena(g.world) ? 'Arena' : WORLDS[g.world as WorldId].name)}</small></div><div class="hb"><i style="width:${Math.max(0, Math.min(100, g.hp / g.max * 100))}%"></i></div></div>`).join('') : '';
+  el.innerHTML = party ? party.map(g => `<div class="pm ${g.leader ? 'lead' : ''} ${g.hp / g.max < .3 ? 'low' : ''}"><div class="n"><b>${esc(g.name)}</b><small>${esc(caveOf(g.world) ? 'Cave' : isArena(g.world) ? 'Arena' : WORLDS[g.world as WorldId].name)}</small></div><div class="hb"><i style="width:${Math.max(0, Math.min(100, g.hp / g.max * 100))}%"></i></div></div>`).join('') : '';
 }
 function renderPuzzle() {
   const el = $('puzzle'), z = puzzle; lastPuzzleDraw = performance.now();

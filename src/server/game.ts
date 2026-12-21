@@ -2,7 +2,7 @@
 // Browsers only send intentions ("walk there", "mine that"); the server decides what actually happens.
 import { WebSocket } from 'ws';
 import { CHARMS, TANKS, hasTank, tankOk, CROPS, WORLD_BOSS, CRAFT, ENEMY, EQUIP_SLOTS, PETS, isNote, unnote, SKILLS, INV_SIZE, ITEMS, isOffWeapon, OBJ, SHOPS, SKILL_NAME, STATION_SKILL, START, burnChance, cleanLook, combatLevel, combatStats, enemyXpMul, isItem, levelOf, maxLevel, moveSpeed, rollRare, type EnemyKind, type EquipSlot, type ItemId, type ObjType, type PlayerSave, type QuestState, type SkillId, type Station, type UiKind } from '../shared/data.ts';
-import { DUNGEONS, dungeonOf, type DungeonTier, TICK_MS, ARENA_CENTER, COURSES, DIRS, SHRINE_LVL, WORLDS, WORLD_ORDER, World, cheb, isArena, los, type MapId, type PadId, type WorldId, type WorldObj } from '../shared/world.ts';
+import { DUNGEONS, dungeonOf, type DungeonTier, TICK_MS, ARENA_CENTER, COURSES, DIRS, SHRINE_LVL, WORLDS, WORLD_ORDER, World, caveOf, cheb, isArena, los, type MapId, type PadId, type WorldId, type WorldObj } from '../shared/world.ts';
 import { QUESTS, type Step } from '../shared/quests.ts';
 import type { C2S, EventView, GroundView, PlayerView, S2C, Splat, TeleView } from '../shared/protocol.ts';
 import { allSaves, mail, meta, store, takeMail, touchMeta, updateOffline } from './store.ts';
@@ -15,6 +15,8 @@ import { forge, gemFor } from './systems/forge.ts';
 import { jobXp, jobOp, readScroll, secret, ability, jobTick, jobShield, stabilise, heirGrade } from './systems/jobs.ts';
 import { logGet, rollScroll, rollPet, loadout, achTick } from './systems/progress.ts';
 import { chooseKit, questEvent, talk, questOp, checkVisits, ensureJobs, jobEvent } from './systems/questing.ts';
+import { CaveRun, canDig, caveLand, entrance, openBonus, openVault, readTablet, siteFound } from './systems/caves.ts';
+import { CAVES, type CaveId } from '../shared/caves.ts';
 import { chat, pm, friend, inspect, tradeMsg, tradeOffer, sendTrade, cancelTrade } from './systems/social.ts';
 import { useGate, dial, openPads, travel, gateTravel, obstacle, land, shrine, onStep, puzzleDone, debris } from './systems/travel.ts';
 
@@ -28,7 +30,7 @@ export type Action =
   | { type: 'craft'; station: Station; idx: number; left: number; obj: WorldObj; next: number };
 export interface Trade { a: Player; b: Player; offer: Map<number, { slots: number[]; credits: number }>; ok: Set<number>; stage: 1 | 2 }
 export interface Puzzle { shrine: WorldObj; seq: number[]; idx: number; goAt: number; until: number }
-export interface Arena { boss: EnemyKind; origin: Game; exit: [number, number]; won: number }
+export interface Arena { boss: EnemyKind | null; origin: Game; exit: [number, number]; won: number }
 
 export const TRADE_RANGE = 6;    // tiles
 export const MAX_FRIENDS = 50;
@@ -48,7 +50,7 @@ export class Player {
   moveAcc = 0;
   // job abilities: when each is ready again, and what is active until when (ticks)
   cds: Partial<Record<AbilityId, number>> = {}; tauntUntil = 0; aegisUntil = 0; phaseUntil = 0; hasteUntil = 0; shatterUntil = 0; armoryUntil = 0; stabiliseAt = 0;
-  hop: { obj: WorldObj; at: number } | null = null;
+  hop: { obj: WorldObj; at: number; rev?: boolean } | null = null;
   course: { id: string; next: number } | null = null;
   puzzle: Puzzle | null = null;
   dial: { at: number; to: WorldId; gate: WorldObj } | null = null;
@@ -73,6 +75,7 @@ export interface Hub {
   transfer(p: Player, to: WorldId): void;
   startArena(leader: Player, boss: EnemyKind, from: Game, exit: [number, number]): void;
   leaveArena(p: Player, knockedOut: boolean): void;
+  startCave(crew: Player[], id: CaveId, from: Game, exit: [number, number]): void;
   groupMates(p: Player): Player[];
   isLeader(p: Player): boolean;
   groupOp(p: Player, op: string, name: string): void;
@@ -109,11 +112,12 @@ export class Game {
 
   constructor(public mapId: MapId = 'kessra', hub?: Hub, public arena: Arena | null = null) {
     this.world = new World(mapId);
+    if (caveOf(mapId)) this.cave = new CaveRun();
     this.dtier = isArena(mapId) ? dungeonOf(mapId.slice(6)) : null;
     // on its own (as in some tests) a Game is its own little universe
     this.hub = hub ?? {
       all: () => this.players.values(), broadcastAll: m => this.broadcast(m), sendOnline: () => this.broadcast({ t: 'online', names: [...this.players.values()].map(p => p.name) }),
-      transfer: () => {}, startArena: () => {}, leaveArena: () => {}, groupMates: () => [], isLeader: () => true, groupOp: () => {},
+      transfer: () => {}, startArena: () => {}, startCave: () => {}, leaveArena: () => {}, groupMates: () => [], isLeader: () => true, groupOp: () => {},
       byName: n => [...this.players.values()].find(p => p.name.toLowerCase() === n.toLowerCase()), bountyKinds: () => [...new Set(this.world.spawns.map(s => s.kind))],
       sendMarket: () => { for (const p of this.players.values()) if (p.ui === 'market') marketView(this, p); }, wbossView: () => null, nextBoss: () => 0,
     };
@@ -163,6 +167,8 @@ export class Game {
     if (note) this.msg(p, note, 'y');
     if (this.dtier && this.openDoors.length) this.send(p, { t: 'doors', open: this.openDoors });
   }
+  /** This run of a cave, when this game is one. */
+  cave: CaveRun | null = null;
   // ---------- the Derelict: a group dungeon ----------
   dtier: DungeonTier | null = null; droom = 1; dscaled = false; openDoors: number[] = [];
   leave(p: Player) {
@@ -275,6 +281,12 @@ export class Game {
     this.stop(p); p.action = { type: 'obj', obj: o, started: false, alt };
     const d = OBJ[o.type]; if (d.skill && d.loot) p.autoKind = { node: o.type };
     // agility obstacles are only used from the start side
+    if (o.from && o.cave) {
+      // cave obstacles work from either side, so nobody is ever stuck beyond one
+      const ends = [o.from, o.to!]; if (ends.some(([x, y]) => p.x === x && p.y === y)) { p.path = []; return; }
+      for (const [x, y] of ends) { const path = this.world.findPath(p.x, p.y, (a, b) => a === x && b === y, x, y); if (path) { p.path = path; return; } }
+      this.msg(p, "You can't reach that from here."); p.action = null; return;
+    }
     if (o.from) { if (p.x === o.from[0] && p.y === o.from[1]) { p.path = []; return; } const path = this.world.findPath(p.x, p.y, (a, b) => a === o.from![0] && b === o.from![1], o.from[0], o.from[1]); if (!path) { this.msg(p, 'You need to start from the other side.'); p.action = null; return; } p.path = path; return; }
     this.pathAdj(p, o.x, o.y);
   }
@@ -599,11 +611,19 @@ export class Game {
     if (a.type === 'obj') {
       const o = a.obj, d = OBJ[o.type];
       if (p.path.length) return;
+      if (o.from && o.cave) {
+        p.action = null; const rev = p.x === o.to![0] && p.y === o.to![1]; if (!rev && (p.x !== o.from[0] || p.y !== o.from[1])) return;
+        p.hop = { obj: o, at: this.tk + 2, rev }; p.path = []; p.anim = 'agility'; p.animAt = o.id; p.face = Math.sign((o.to![0] - o.from[0]) * (rev ? -1 : 1)) || p.face; return;
+      }
       if (o.from) { p.action = null; if (p.x === o.from[0] && p.y === o.from[1]) obstacle(this, p, o); return; }
       if (cheb(p.x, p.y, o.x, o.y) !== 1) { this.pathAdj(p, o.x, o.y); return; }
       p.face = Math.sign(o.x - p.x) || p.face;
       switch (o.type) {
         case 'shrine': p.action = null; return shrine(this, p, o);
+        case 'cave': if (entrance(this, p, o, a.started)) a.started = true; else { p.action = null; p.anim = null; } return;
+        case 'tablet': p.action = null; return readTablet(this, p, o);
+        case 'cave_vault': p.action = null; return openVault(this, p, o);
+        case 'cave_bonus': p.action = null; return openBonus(this, p, o);
         case 'debris': p.action = null; return debris(this, p, o);
         case 'lair': p.action = null; return lair(this, p, o);
         case 'derelict': p.action = null; return derelict(this, p, o);
@@ -627,9 +647,10 @@ export class Game {
       if (!d.skill || !d.loot) { p.action = null; return; }
       if (this.depleted.has(o.id)) { p.action = null; p.anim = null; if (!p.auto || !this.autoNext(p)) this.msg(p, `The ${d.name.toLowerCase()} has been picked clean.`); return; }
       if (p.lvl(d.skill) < d.lvl!) { this.msg(p, `You need ${SKILL_NAME[d.skill]} level ${d.lvl} to ${d.act.toLowerCase()} this.`, 'w'); p.action = null; return; }
+      if (d.skill === 'arch' && !canDig(this, p)) { p.action = null; p.anim = null; if (p.auto) p.autoKind = null; return; }
       if (this.free(p) < 0) { p.action = null; p.anim = null; return this.cargoFull(p); }
-      const verb = d.skill === 'mining' ? 'mine' : d.skill === 'salvage' ? 'salvage' : 'pick';
-      if (!a.started) { a.started = true; this.msg(p, d.skill === 'mining' ? 'You start the drill...' : d.skill === 'salvage' ? 'You start cutting into the wreck...' : 'You start searching the patch...'); }
+      const verb = d.skill === 'arch' ? 'dig up' : d.skill === 'mining' ? 'mine' : d.skill === 'salvage' ? 'salvage' : 'pick';
+      if (!a.started) { a.started = true; this.msg(p, d.skill === 'arch' ? 'You kneel and start brushing the dust away...' : d.skill === 'mining' ? 'You start the drill...' : d.skill === 'salvage' ? 'You start cutting into the wreck...' : 'You start searching the patch...'); }
       p.anim = d.skill; p.animAt = o.id;
       const chance = Math.min(.9, Math.max(.25, .32 + (p.lvl(d.skill) - d.lvl!) * .025)) + p.stats().gatherPct / 100;
       if (Math.random() < chance) {
@@ -637,6 +658,7 @@ export class Game {
         this.addItem(p, it); this.gainXp(p, d.skill, d.xp!);
         if (hasTank(p.save, d.skill) && Math.random() < .1 && this.free(p) >= 0) { this.addItem(p, it); this.msg(p, 'Your tank hums: you get a second one!'); }
         this.msg(p, `You ${verb} some ${ITEMS[it].name.toLowerCase()}.`);
+        if (d.skill === 'arch') siteFound(this, p, o, d.lvl!);
         questEvent(this, p, { k: 'gather', item: it });
         jobEvent(this, p, 'gather', o.type);
         const lk = 1 + p.stats().luck / 100, rare = rollRare(d.skill, d.lvl!, p.lvl(d.skill), Math.random() / lk, Math.random() / lk);
@@ -771,7 +793,7 @@ export class Game {
     const name = ITEMS[id].name, a = /^[AEIOU]/.test(name) ? 'an' : 'a';
     this.send(p, { t: 'rare', item: id });
     this.msg(p, `Rare find! You found ${a} ${name.toLowerCase()}!`, 'r');
-    this.hub.broadcastAll({ t: 'msg', text: `★ ${p.name} found ${a} ${name} while ${skill === 'mining' ? 'mining' : skill === 'salvage' ? 'salvaging' : 'foraging'} on ${WORLDS[this.home].name}!`, c: 'r' });
+    this.hub.broadcastAll({ t: 'msg', text: `★ ${p.name} found ${a} ${name} while ${skill === 'mining' ? 'mining' : skill === 'salvage' ? 'salvaging' : skill === 'arch' ? 'digging' : 'foraging'} on ${WORLDS[this.home].name}!`, c: 'r' });
   }
 
   kill(e: Enemy, killer: Player) {
@@ -959,8 +981,10 @@ export function unlockText(s: SkillId, L: number) {
   if (s === 'agility') {
     const c = Object.values(COURSES).find(c => c.lvl === L); if (c) return `You can now run the ${c.name}.`;
     const g = SHRINE_LVL.indexOf(L); if (g >= 0) return `A new glyph shrine is within your reach.`;
+    const cv = Object.values(CAVES).find(c => c.agil === L); if (cv) return `You are agile enough for ${cv.name}.`;
     return `You move a little faster now.`;
   }
+  if (s === 'arch') { const cv = Object.values(CAVES).find(c => c.arch === L); if (cv) return `You can now unseal ${cv.name} (it needs Agility ${cv.agil} to get through), near ${cv.near}.`; }
   for (const o of Object.values(OBJ)) if (o.skill === s && o.lvl === L) return `You can now ${o.act.toLowerCase()} ${o.name.toLowerCase()}s.`;
   for (const [st, list] of Object.entries(CRAFT) as [Station, (typeof CRAFT)[Station]][]) {
     if (STATION_SKILL[st] !== s) continue;
@@ -1019,12 +1043,16 @@ export class Universe implements Hub {
       arena.receive(q, st ? [st[0] - 2 + (i % 5), st[1]] : [cx - 2 + (i % 5), cy + 8], st ? (q === leader ? 'You climb through the hatch into the Derelict.' : `${leader.name} leads your group into the Derelict.`) : q === leader ? `You enter the arena. ${ENEMY[boss].name} wakes!` : `${leader.name} leads your group into the arena. ${ENEMY[boss].name} wakes!`);
     });
   }
+  startCave(crew: Player[], id: CaveId, from: Game, exit: [number, number]) {
+    const g = new Game(`cave_${id}`, this, { boss: null, origin: from, exit, won: 0 }); this.arenas.add(g);
+    crew.forEach((q, i) => { from.release(q); g.receive(q, [g.world.start![0], g.world.start![1] - 1 + (i % 3)], i ? `You squeeze into ${CAVES[id].name} behind ${crew[0].name}.` : `You breathe out and squeeze into ${CAVES[id].name}.`); });
+  }
   leaveArena(p: Player, knockedOut: boolean) {
     const arena = p.game; if (!arena.arena) return;
     const back = arena.arena.origin;
     arena.release(p);
     if (!arena.players.size) this.arenas.delete(arena);
-    back.receive(p, knockedOut ? back.respawnPoint() : arena.arena.exit, knockedOut ? 'You were knocked out in the arena. Your suit beacon pulls you back to base.' : 'You leave the arena.');
+    back.receive(p, knockedOut ? back.respawnPoint() : arena.arena.exit, knockedOut ? 'You were knocked out. Your suit beacon pulls you back to base.' : arena.cave ? 'You squeeze back out into the open.' : 'You leave the arena.');
   }
   // ---------- groups ----------
   groupOf(p: Player) { const n = p.name.toLowerCase(); return this.groups.find(g => g.members.some(m => m.toLowerCase() === n)); }

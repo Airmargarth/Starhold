@@ -1,5 +1,6 @@
 // Accounts and saves, kept in one JSON file. Plenty for a group of friends; swap for a database later if you grow.
 // Writes are atomic (temp file, fsync, rename) and, while the game runs, off the tick thread's way (flushStoreAsync).
+import { CAVE_IDS, type CaveSave } from '../shared/caves.ts';
 import { createHash, randomBytes, scrypt as scryptCb, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { copyFileSync, statSync, mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync, existsSync } from 'node:fs';
@@ -197,6 +198,10 @@ export function repair(s: Partial<PlayerSave> & { quest?: unknown }): PlayerSave
   if (out.job && !(out.job in JOBS)) out.job = null;
   out.jxp = Math.max(0, Number(out.jxp) || 0); out.seen = Number(out.seen) || 0;
   out.eatAt = Number.isFinite(Number(s.eatAt)) ? Math.max(0, Math.min(90, Math.round(Number(s.eatAt)))) : 40;
+  const cv = (s.caves && typeof s.caves === 'object' ? s.caves : {}) as Record<string, Partial<CaveSave>>; out.caves = {};
+  for (const c of CAVE_IDS) if (cv[c]) out.caves[c] = { dig: Math.max(0, Number(cv[c].dig) || 0), open: !!cv[c].open, clears: Math.max(0, Number(cv[c].clears) || 0), week: String(cv[c].week ?? ''), flawless: !!cv[c].flawless };
+  out.tablets = Array.isArray(s.tablets) ? CAVE_IDS.filter(c => s.tablets!.includes(c)) : [];
+  out.digs = Array.isArray(s.digs) ? [...new Set(s.digs.filter(d => typeof d === 'string'))].slice(0, 500) : [];
   out.locked = Array.isArray(s.locked) ? [...new Set(s.locked.filter(isItem))].slice(0, 200) : [];
   const h = (s.heir ?? {}) as Partial<PlayerSave['heir']>; out.heir = { acc: Number(h.acc) || 0, pow: Number(h.pow) || 0, def: Number(h.def) || 0, g: Array.from({ length: 5 }, (_, i) => Number(h.g?.[i]) || 0) };
   out.plots = Array.from({ length: 6 }, (_, i) => { const pl = Array.isArray(s.plots) ? s.plots[i] : null; return pl && CROPS.some(c => c.seed === pl.seed) && Number.isFinite(pl.at) ? { seed: pl.seed, at: pl.at } : null; });

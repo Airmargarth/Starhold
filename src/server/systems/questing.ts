@@ -3,16 +3,18 @@
 import { ITEMS, OBJ, SHOPS, SKILL_NAME, plotCount, type EnemyKind, type ItemId, type Job, type ObjType, type SkillId } from '../../shared/data.ts';
 import { WORLDS, cheb } from '../../shared/world.ts';
 import { QUESTS, dayKey, jobText, lastDoneFor, makeJobs, questFor, stepNeed, stepText, weekKey } from '../../shared/quests.ts';
+import type { CaveId } from '../../shared/caves.ts';
 import { GLYPH_WORLD } from '../../shared/glyphs.ts';
 import { type Game, type Player, the, lcFirst, MARKET_MAX } from '../game.ts';
 import { meta } from '../store.ts';
 /** Something happened that a quest step might be waiting for. */
-export function questEvent(game: Game, p: Player, ev: { k: 'gather' | 'make'; item: ItemId } | { k: 'kill' | 'boss'; enemy: EnemyKind } | { k: 'lap'; course: string } | { k: 'equip' | 'eat' | 'bank' | 'auto' | 'list' | 'plant' } | { k: 'forge'; op: string } | { k: 'use'; obj: ObjType }) {
+export function questEvent(game: Game, p: Player, ev: { k: 'gather' | 'make'; item: ItemId } | { k: 'kill' | 'boss'; enemy: EnemyKind } | { k: 'lap'; course: string } | { k: 'equip' | 'eat' | 'bank' | 'auto' | 'list' | 'plant' } | { k: 'forge'; op: string } | { k: 'use'; obj: ObjType } | { k: 'unseal' | 'cave'; cave: CaveId }) {
   // wearing five pieces of one armour type finishes a 'set' step, whatever was equipped last
   if (ev.k === 'equip') for (const [id, , s] of [...game.active(p)]) if (s.k === 'set' && fullSet(p)) advance(game, p, id);
   for (const [id, st, s] of [...game.active(p)]) {
     const hit = s.k === ev.k && (
       ev.k === 'forge' ? (s as { op: string }).op === ev.op :
+      ev.k === 'unseal' || ev.k === 'cave' ? (s as { cave: CaveId }).cave === ev.cave :
       ev.k === 'use' ? (s as { obj: ObjType }).obj === ev.obj : true) && (
       ev.k === 'gather' || ev.k === 'make' ? (s as { item: ItemId }).item === ev.item
         : ev.k === 'kill' || ev.k === 'boss' ? (s as { enemy: EnemyKind }).enemy === ev.enemy
@@ -51,6 +53,8 @@ export function autoSteps(game: Game, p: Player, id: string) {
   const s = d.steps[st.step]; if (!s) return;
   if (s.k === 'glyph' && p.save.glyphs.length >= s.n) advance(game, p, id);
   else if (s.k === 'glyphs' && GLYPH_WORLD[s.world].every(g => p.save.glyphs.includes(g))) advance(game, p, id);
+  else if (s.k === 'unseal' && p.save.caves[s.cave]?.open) advance(game, p, id);
+  else if (s.k === 'cave' && p.save.caves[s.cave]?.clears) advance(game, p, id);
   else if (s.k === 'set' && fullSet(p)) advance(game, p, id);
   else if (s.k === 'auto' && p.auto) advance(game, p, id);
   // returning pilots may already have every planter busy or a full set of listings: those count, so the story never stalls
@@ -84,6 +88,7 @@ export function startQuest(game: Game, p: Player, id: string) {
     p.save.agility = true;
     game.msg(p, 'Ilun touches your shoulder, and a faint light settles around you. You can now train Agility.', 'y');
   }
+  for (const it of d.gift ?? []) if (!p.save.inv.includes(it) && !p.save.bank[it]) { game.giveOrBank(p, it); game.msg(p, `You receive a ${ITEMS[it].name.toLowerCase()}.`, 'g'); }
   autoSteps(game, p, id);
 }
 

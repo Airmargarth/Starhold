@@ -1,13 +1,15 @@
 // Game content shared by the server and the client.
 // Add new items, objects, enemies and recipes here; both sides read the same tables.
 
+import type { CaveSave } from './caves.ts';
+
 // 'hull' is the Health skill: the id stays 'hull' so older saves keep working.
-export type SkillId = 'attack' | 'strength' | 'defence' | 'ranged' | 'hull' | 'mining' | 'salvage' | 'forage' | 'agility' | 'refine' | 'fab' | 'tailor' | 'cook' | 'bounty' | 'hydro';
+export type SkillId = 'attack' | 'strength' | 'defence' | 'ranged' | 'hull' | 'mining' | 'salvage' | 'forage' | 'agility' | 'refine' | 'fab' | 'tailor' | 'cook' | 'bounty' | 'hydro' | 'arch';
 export const SKILLS: [SkillId, string][] = [
   ['attack', 'Attack'], ['strength', 'Strength'], ['defence', 'Defence'], ['ranged', 'Ranged'], ['hull', 'Health'],
   ['mining', 'Mining'], ['salvage', 'Salvage'], ['forage', 'Foraging'], ['agility', 'Agility'],
   ['refine', 'Refining'], ['fab', 'Fabrication'], ['tailor', 'Tailoring'], ['cook', 'Cooking'],
-  ['bounty', 'Bounty'], ['hydro', 'Hydroponics'],
+  ['bounty', 'Bounty'], ['hydro', 'Hydroponics'], ['arch', 'Archaeology'],
 ];
 export const SKILL_NAME = Object.fromEntries(SKILLS) as Record<SkillId, string>;
 
@@ -51,6 +53,12 @@ export interface ItemDef {
 export type ItemId = string;
 
 const BASE_ITEMS: Record<string, ItemDef> = {
+  // archaeology
+  field_brush: { name: 'Field brush', value: 20, icon: ['cutter', '#c8a878'], examine: 'For digging at dig sites and sealed caves. Works from your cargo or your locker.' },
+  fragment: { name: 'Relic fragment', value: 15, icon: ['relic', '#c8b88a'], examine: 'A broken piece of something the Builders made. Collectors want these.' },
+  relic_seal: { name: 'Cracked Builder seal', value: 600, icon: ['sigil', '#8ad8ff'], examine: 'It held the door of the Cracked Hollow shut for longer than your species has had doors.' },
+  builder_idol: { name: 'Builder idol', value: 2500, rare: true, icon: ['relic', '#ffd25a'], examine: 'Small, golden and smiling. It has been waiting a long time to be found. Fabricators can set it in an amulet.' },
+  relic_compass: { name: "Pip's lucky compass", value: 1200, icon: ['coin', '#ffd25a'], examine: 'It does not point north. It points at snacks.' },
   // raw materials
   ferrite: { name: 'Ferrite ore', value: 6, icon: ['ore', '#c06a3e'], examine: 'Iron-rich ore. Refine it into ingots.' },
   cobalt: { name: 'Cobalt ore', value: 22, icon: ['ore', '#5584dc'], examine: 'Dense, blue and worth a fair bit.' },
@@ -139,6 +147,7 @@ const BASE_ITEMS: Record<string, ItemDef> = {
   phoenix_curry: { name: 'Phoenix curry', value: 7500, heal: 60, icon: ['bowl', '#ff4a2a'], examine: 'Restores 60 health. Breathe out carefully.' },
   moonpetal_elixir: { name: 'Moonpetal elixir', value: 20000, heal: 99, icon: ['gel', '#e8e0ff'], examine: 'Restores 99 health. Tastes like a quiet night.' },
   // amulets, cut from rare finds at the fabricator
+  delver_amulet: { name: "Delver's amulet", value: 3400, slot: 'neck', evaPct: 2, gatherPct: 5, def: 4, icon: ['amulet', '#e8c25a'], examine: 'A smiling idol hung in a ring of old stone. Gathering success +5%, evasion +2%, armour +4.' },
   opal_amulet: { name: 'Opal amulet', value: 3200, slot: 'neck', acc: 6, pow: 3, def: 4, req: ['defence', 15], icon: ['amulet', '#c89aff'], examine: 'Accuracy +6, power +3, armour +4.' },
   sunstone_amulet: { name: 'Sunstone amulet', value: 9500, slot: 'neck', acc: 14, pow: 7, def: 10, req: ['defence', 40], icon: ['amulet', '#ffb347'], examine: 'Accuracy +14, power +7, armour +10.' },
   emerald_amulet: { name: 'Emerald amulet', value: 24000, slot: 'neck', acc: 24, pow: 12, def: 18, req: ['defence', 60], icon: ['amulet', '#4fe08a'], examine: 'Accuracy +24, power +12, armour +18.' },
@@ -176,7 +185,9 @@ export const CRAFT: Record<Station, Recipe[]> = {
     { out: 'umbrite_ingot', need: { umbrite_ore: 2, reactor_cell: 1 }, lvl: 97, xp: 560 },
   ],
   fab: [
+    { out: 'field_brush', need: { ferrite_ingot: 1, silkweed: 1 }, lvl: 1, xp: 20 },
     { out: 'medgel', need: { scrap: 2, circuit: 1 }, lvl: 10, xp: 32 },
+    { out: 'delver_amulet', need: { builder_idol: 1, fragment: 12 }, lvl: 15, xp: 300 },
     { out: 'opal_amulet', need: { void_opal: 1, aurium_ingot: 2 }, lvl: 20, xp: 400 },
     { out: 'sunstone_amulet', need: { sunstone: 1, titan_ingot: 2, data_core: 1 }, lvl: 45, xp: 1200 },
     { out: 'emerald_amulet', need: { verdant_emerald: 1, viridium_ingot: 2, ai_core: 1 }, lvl: 65, xp: 2800 },
@@ -403,7 +414,7 @@ const SKILL_TANK_PERK: Partial<Record<SkillId, [Partial<ItemDef>, string]>> = {
   hull: [{ regen: 1 }, 'Heals 1 health every 5 ticks'], agility: [{ evaPct: 3 }, 'Evasion +3%'],
   mining: [{}, '10% chance of a second ore'], forage: [{}, '10% chance of a second harvest'], salvage: [{}, '10% chance of a second haul'],
   refine: [{}, '10% chance to keep your materials'], fab: [{}, '10% chance to keep your materials'], tailor: [{}, '10% chance to keep your materials'], cook: [{}, '10% chance to keep your ingredients'],
-  bounty: [{}, '+3 points for every bounty'], hydro: [{}, '+1 crop from every harvest'],
+  bounty: [{}, '+3 points for every bounty'], hydro: [{}, '+1 crop from every harvest'], arch: [{}, '10% chance of a second find'],
 };
 const TANK_COLORS = ['#ff6b4a', '#ffb35a', '#6ab8ff', '#7dffb0', '#ff5a7a', '#8ad8ff', '#c06a3e', '#5fd4c4', '#9aa0ad', '#e8a050', '#ffd25a', '#e0c8ff', '#ff9a5a', '#ff4a6a', '#7dd87a', '#b48aff'];
 export const TANKS: TankDef[] = [];
@@ -609,7 +620,7 @@ export type ObjType = 'ferrite' | 'cobalt' | 'xenite' | 'titanium' | 'aurium' | 
   | 'glowcap' | 'sporepod' | 'silkweed' | 'emberroot' | 'frostberry' | 'lumen' | 'glowfruit' | 'starbloom'
   | 'locker' | 'fab' | 'refinery' | 'loom' | 'mesh' | 'med' | 'galley' | 'pad' | 'stargate' | 'supergate'
   | 'trader' | 'vale' | 'marrow' | 'kade' | 'rho' | 'fen' | 'tal' | 'iska' | 'oro' | 'lyss' | 'quill' | 'nyx'
-  | 'vexa' | 'vexa_v' | 'vexa_z' | 'market' | 'hydro' | 'kol' | 'kol_v' | 'kol_z' | 'kol_u' | 'sol' | 'brin' | 'void_tear' | 'light_altar' | 'vael_forge' | 'tanks' | 'aetherium' | 'umbrite' | 'voidbloom' | 'relic' | 'derelict' | 'pip' | 'ilun' | 'sareth' | 'oma' | 'board' | 'debris' | 'lair' | 'exit' | 'shrine' | 'ag_log' | 'ag_gap' | 'ag_rope' | 'ag_wall' | 'ag_pipe';
+  | 'vexa' | 'vexa_v' | 'vexa_z' | 'market' | 'hydro' | 'kol' | 'kol_v' | 'kol_z' | 'kol_u' | 'sol' | 'brin' | 'void_tear' | 'light_altar' | 'vael_forge' | 'tanks' | 'aetherium' | 'umbrite' | 'voidbloom' | 'relic' | 'derelict' | 'pip' | 'ilun' | 'sareth' | 'oma' | 'board' | 'debris' | 'lair' | 'dig_mound' | 'dig_rubble' | 'cave' | 'tablet' | 'cave_vault' | 'cave_bonus' | 'exit' | 'shrine' | 'ag_log' | 'ag_gap' | 'ag_rope' | 'ag_wall' | 'ag_pipe';
 export type UiKind = 'tanks' | 'market' | 'hydro' | 'bounty' | 'bank' | 'med' | 'shop' | 'quest' | 'trade' | 'pads' | 'gate' | 'jobs' | Station;
 export interface ObjDef {
   name: string; act: string; examine: string;
@@ -691,6 +702,12 @@ export const OBJ: Record<ObjType, ObjDef> = {
   board: { name: 'Job board', act: 'Read', ui: 'jobs', examine: 'Daily and weekly jobs for anyone who wants credits.' },
   debris: { name: 'Space debris', act: 'Search', examine: 'A tumbled cargo pod from some lost ship. There may be supplies inside.' },
   lair: { name: 'Lair', act: 'Enter', examine: 'Something big lives in there. You will face it in its own arena.' },
+  dig_mound: { name: 'Suspicious mound', act: 'Dig', skill: 'arch', lvl: 1, xp: 18, loot: [['fragment', .7], ['scrap', .15], ['ferrite', .15]], dep: .3, resp: 25, examine: 'The dust lies wrong here. Someone buried something.' },
+  dig_rubble: { name: 'Builder rubble', act: 'Dig', skill: 'arch', lvl: 8, xp: 34, loot: [['fragment', .75], ['aurium', .15], ['circuit', .1]], dep: .3, resp: 30, examine: 'Cut stone, fallen in. The corners are too straight for nature.' },
+  cave: { name: 'Sealed cave', act: 'Explore', examine: 'A crack in the rock, packed with old stone.' },
+  tablet: { name: 'Lore tablet', act: 'Read', examine: 'Builder writing, cut deep so it would last.' },
+  cave_vault: { name: 'Builder cache', act: 'Open', examine: 'A sealed Builder chest. The glyphs on the lid match the tablet.' },
+  cave_bonus: { name: 'Ledge cache', act: 'Open', examine: 'Somebody really did not want this to be easy to reach.' },
   exit: { name: 'Way out', act: 'Leave', examine: 'The path back out of the arena.' },
   shrine: { name: 'Glyph shrine', act: 'Study', skill: 'agility', examine: 'A Builder shrine. Pressure plates ring it; light them in the right order to learn its glyph.' },
   ag_log: { name: 'Balance beam', act: 'Balance', skill: 'agility', examine: 'A narrow beam across the drop.' },
@@ -871,6 +888,7 @@ export const RARES: { skill: SkillId; upTo: number; item: ItemId; where: string 
   { skill: 'salvage', upTo: 99, item: 'ai_core', where: 'Salvaging hulks, cruisers and arks' },
   { skill: 'forage', upTo: 29, item: 'golden_glowcap', where: 'Foraging low-level plants' },
   { skill: 'forage', upTo: 59, item: 'phoenix_pepper', where: 'Foraging plants of level 30 to 59' },
+  { skill: 'arch', upTo: 99, item: 'builder_idol', where: 'Digging at dig sites' },
   { skill: 'forage', upTo: 99, item: 'moonpetal', where: 'Foraging on Vesper and Zenith' },
 ];
 /** Roll for a rare find after a successful gather. r1 and r2 are random numbers in [0,1). */
@@ -935,6 +953,9 @@ export interface PlayerSave {
   heir: { acc: number; pow: number; def: number; g: number[] }; // the Heir's growth, and how many items of each grade they forged
   seen: number;                           // last time this pilot played (ms): limited jobs go back to the pool after 30 days away
   eatAt: number;                          // auto mode eats below this % of health (0 = never)
+  caves: Record<string, CaveSave>;        // what you have done at each sealed cave
+  tablets: string[];                      // lore tablets read, by cave
+  digs: string[];                         // dig sites found, as world:x:y
   locked: ItemId[];                       // items that selling and dropping will never touch
 }
 export const STORY_VERSION = 3;
@@ -942,13 +963,13 @@ export const INV_SIZE = 28;
 export const START: [number, number] = [14, 30];
 export function freshSave(): PlayerSave {
   return {
-    xp: { attack: 0, strength: 0, defence: 0, ranged: 0, hull: xpFor(10), mining: 0, salvage: 0, forage: 0, agility: 0, refine: 0, fab: 0, tailor: 0, cook: 0, bounty: 0, hydro: 0 },
+    xp: { attack: 0, strength: 0, defence: 0, ranged: 0, hull: xpFor(10), mining: 0, salvage: 0, forage: 0, agility: 0, refine: 0, fab: 0, tailor: 0, cook: 0, bounty: 0, hydro: 0, arch: 0 },
     inv: ['ration', 'ration', 'ration', ...Array(INV_SIZE - 3).fill(null)], bank: {},
     eq: { weapon: null, head: null, body: null, legs: null, hands: null, feet: null, neck: null, off: null, back: null, wrist: null },
     credits: 25, quests: {}, friends: [], friendReqs: [], pads: ['outpost'], world: 'kessra', gates: [], raised: [], addresses: [], glyphs: [], agility: false, debris: [],
     jobs: { day: '', daily: [], week: '', weekly: [] }, look: defaultLook(), style: 'attack', pos: [...START], hp: 10, storyV: STORY_VERSION,
     invQ: Array(INV_SIZE).fill(0), loadouts: [null, null, null, null], clog: {}, kc: {}, ach: [], stats: {}, pet: null,
     bounty: null, bpts: 0, bstreak: 0, plots: [null, null, null, null, null, null],
-    job: null, jxp: 0, heir: { acc: 0, pow: 0, def: 0, g: [0, 0, 0, 0, 0] }, seen: 0, eatAt: 40, locked: [],
+    job: null, jxp: 0, heir: { acc: 0, pow: 0, def: 0, g: [0, 0, 0, 0, 0] }, seen: 0, eatAt: 40, locked: [], caves: {}, tablets: [], digs: [],
   };
 }

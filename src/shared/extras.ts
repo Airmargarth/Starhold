@@ -1,6 +1,7 @@
 // The collection log, achievements and item categories (for bank tabs).
 import { CHARMS, setTankRefs, ENEMY, ITEMS, PETS, SKILLS, combatLevel, gemOf, levelOf, maxLevel, type ItemId, type PlayerSave, type SkillId } from './data.ts';
 import { QUESTS } from './quests.ts';
+import { CAVES, CAVE_IDS } from './caves.ts';
 
 // ---- Collection log ----
 const bossDrops: ItemId[] = [];
@@ -17,6 +18,7 @@ export const COLLECTION: { title: string; items: ItemId[] }[] = [
   { title: 'Umbra', items: ['eclipse_crown', 'umbrite_ore', 'aetherium_ore'] },
   { title: 'Events', items: ['space_carrot', 'meteorite'] },
   { title: 'Hydroponics', items: ['seed_moonpetal'] },
+  { title: 'The Deep Places', items: ['fragment', ...Object.values(CAVES).map(c => c.relic)] },
 ];
 export const COLLECTABLE = new Set(COLLECTION.flatMap(c => c.items));
 export const collected = (s: PlayerSave) => [...COLLECTABLE].filter(id => (s.clog[id] ?? 0) > 0).length;
@@ -68,6 +70,9 @@ export const ACHIEVEMENTS: Achievement[] = [
   A('harvest100', 'Green thumb', 'Harvest 100 crops.', 3000, s => [Math.min(100, s.stats.harvests ?? 0), 100]),
   A('harvest1000', 'Space farmer', 'Harvest 1,000 crops.', 25000, s => [Math.min(1000, s.stats.harvests ?? 0), 1000]),
   A('market', 'Merchant', 'Sell something on the market board.', 500, s => [Math.min(1, s.stats.sold ?? 0), 1]),
+  A('delve', 'Into the deep', 'Clear a sealed cave.', 1000, s => [CAVE_IDS.some(c => s.caves[c]?.clears) ? 1 : 0, 1]),
+  A('flawless', 'Sure-footed', "Clear a cave of Agility 12 or more without a single slip.", 5000, s => [CAVE_IDS.some(c => CAVES[c].agil >= 12 && s.caves[c]?.flawless) ? 1 : 0, 1]),
+  A('digs8', 'Field notes', 'Make a find at 8 different dig sites.', 3000, s => [Math.min(8, s.digs.length), 8]),
   A('debris', 'Scavenger', 'Find all five space debris pods.', 5000, s => [s.debris.length, 5]),
 ];
 

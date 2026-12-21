@@ -4,11 +4,12 @@ A sci-fi, tick-based multiplayer RPG that runs in the browser. It's built for a 
 
 ## What's in the game
 
-- **Fifteen skills:** Attack, Strength, Defence, Ranged, Health, Mining, Salvage, Foraging, Agility, Refining, Fabrication, Tailoring, Cooking, Bounty and Hydroponics. Combat skills go to 150; the rest stop at 99. Click a skill to see everything it unlocks.
+- **Sixteen skills:** Attack, Strength, Defence, Ranged, Health, Mining, Salvage, Foraging, Agility, Refining, Fabrication, Tailoring, Cooking, Bounty, Hydroponics and Archaeology. Combat skills go to 150; the rest stop at 99. Click a skill to see everything it unlocks.
 - **Your own pilot:** pick a helmet, suit, colours and skin when you first log in, and change it any time from the Gear tab.
 - **The story:** a linear main story across four worlds. It opens with **First Night on Kessra**, an authored campaign of about three hours that carries you with no grind walls (see below). Then it continues with the Veyl, a friendly alien people who have walked these moons for a long time: they read the Builder glyphs and help you raise the old spacegates. Side quests come from the vendors.
 - **Agility:** taught by Pathfinder Ilun in *The Veyl Way*. Each level makes you walk faster (five times as fast at 99) and dodge a little more often, and an aura around your pilot grows as you level. Train it on agility courses: the Lantern Run and Rift Run on Kessra, the Canopy Run on Vesper and the Prism Run on Zenith.
 - **Glyphs and spacegates:** 26 Builder glyphs are hidden in agility shrines (Kessra 9, Vesper 9, Zenith 8), each gated by Agility level. The shrine lights its plates in order; step on them in the same order before time runs out. A spacegate needs a seven-glyph address. Learning all of a world's glyphs unlocks its final mission.
+- **Archaeology and the Deep Places:** dig sites (little flags) dot Kessra. Digging needs a field brush (Ilun gives you one, or fabricate it) and turns up relic fragments. Most of the xp is in discovery: the first find at each site, unsealing a cave, reading its tablet and clearing it. Sealed caves list two requirements: Archaeology to dig the entrance open, Agility to squeeze through. Inside, cross the obstacles (a slip costs a little health and puts you back where you started), read the lore tablet and open the cache. One pilot can unseal a cave for the whole group, but everyone has to fit through the crack themselves. The first clear gives a relic and full credits; after that half the credits come back each week, and fragments every time. Tablets are kept in the Journal (Log button). Digging can also turn up a rare Builder idol, which goes into a Delver's amulet with 12 fragments. So far: The Cracked Hollow (5/5) and Pip's Lost Cache (10/12).
 - **Boss arenas:** every boss fights in its own private arena. The group leader starts the fight and brings the group along, after a warning. Bosses telegraph their big attacks with red tiles, giving you 1.8 seconds to get clear. The later bosses are built so that only fast pilots, with high Agility, can escape.
 - **Gear:** ten slots (head, amulet, back, weapon, body, offhand, hands, wrist, legs, feet). Every metal tier has a one-handed weapon, a **two-handed greatsword** that also hits the enemies beside and in front of you, a **shield**, a **dagger**, a gun and an offhand **sight** for gunners. **Dual wield** by putting any one-handed weapon or a dagger in your offhand (right-click it, then *Equip offhand*): it strikes right after your main hand, as long as both are blades or both are guns. The three melee styles balance out: a shield gives the most defence, dual wielding the most damage to one target, and a greatsword hits hard and cleaves groups. Armour comes in three types with their own bonuses: **heavy** (fabricated metal: damage reduction and melee power), **light** (woven cloth: evasion and Ranged accuracy) and **medium** (woven metal fibre, Tailoring 15 and up: a little of both, plus **targes**). Wear all five pieces of a type for a set bonus.
 - **Combat:** Attack decides how often you hit, Strength how hard. Guns use Ranged for both and also train Defence. Tougher enemies give more combat xp.
@@ -20,7 +21,7 @@ A sci-fi, tick-based multiplayer RPG that runs in the browser. It's built for a 
 
 ## First Night on Kessra
 
-The opening campaign. Ten chapters, each one a new thing to do, with quest rewards doing the levelling: by the end a pilot is around combat 30 with Mining, Refining and Fabrication past 15, without grinding.
+The opening campaign. Eleven chapters, each one a new thing to do, with quest rewards doing the levelling: by the end a pilot is around combat 30 with Mining, Refining and Fabrication past 15, without grinding.
 
 | Chapter | What happens |
 |---|---|
@@ -29,6 +30,7 @@ The opening campaign. Ten chapters, each one a new thing to do, with quest rewar
 | A Strange Signal | Find the lights at Lantern Hollow and meet Pathfinder Ilun |
 | The Veyl Way | Agility: run the Lantern Run and feel faster straight away |
 | The First Glyph | Solve a glyph shrine. The Veyl's gift takes Mining, Refining and Fabrication to 15+ |
+| The Cracked Hollow | Archaeology: dig up three relic fragments, unseal a cave, squeeze in, cross it, read the tablet and take the cache |
 | Blue in the Rock | Mine cobalt. The second ore always holds a rare find, and everyone online hears about it. Make a cobalt helmet |
 | Edge and Socket | Upgrade your weapon, drill a socket, set your first gem |
 | Echo of the Hollow | Your first boss: an echo of the Hollow Queen with slow warnings and soft hits, solo-friendly, with a signature locket |
@@ -217,6 +219,7 @@ The offline sims in `scripts/`:
 | `hud` | item locks, cargo sorting, auto-eat threshold, target ids, market last-sold prices |
 | `saves` | background saves never go backwards, off-site upload signing, the sign-in throttle |
 | `story` | tutorial, Veyl, Agility, shrines, arenas, dialling, groups, friends, two-handers |
+| `caves` | Archaeology and the caves: both gates, group rules, slips, rewards, the weekly reset, old saves |
 | `boss` | crews fight every boss arena, dodging red tiles, with and without Agility |
 | `jobs` | occupations, abilities, scroll caps, hidden jobs, the Heir's crafting, the 30-day release |
 | `umbra` | Umbra's layout, gate and gear, and bots clearing every Derelict tier |

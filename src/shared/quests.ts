@@ -3,6 +3,7 @@
 import { ENEMY, ITEMS, OBJ, CRAFT, STATION_SKILL, combatLevel, levelOf, type EnemyKind, type ItemId, type Job, type ObjType, type PlayerSave, type SkillId } from './data.ts';
 import { COURSES, WORLDS, type WorldId } from './world.ts';
 import { GLYPH_WORLD } from './glyphs.ts';
+import { CAVES, type CaveId } from './caves.ts';
 
 export type Step =
   | { k: 'talk'; npc: ObjType; say: string }
@@ -16,6 +17,8 @@ export type Step =
   | { k: 'lap'; course: string; n: number }
   | { k: 'glyph'; n: number; hint: string }
   | { k: 'glyphs'; world: WorldId }
+  | { k: 'unseal'; cave: CaveId; hint: string }                // dig a cave's entrance open
+  | { k: 'cave'; cave: CaveId; hint: string }                  // reach the cache at the end of a cave
   | { k: 'kit'; hint: string }                                // choose a starting kit
   | { k: 'set'; hint: string }                                // wear five armour pieces of one type
   | { k: 'auto'; hint: string }                               // switch on Auto mode
@@ -27,6 +30,8 @@ export interface QuestDef {
   name: string; chain: 'main' | 'side'; world: WorldId; giver: ObjType; requires: string[]; rec: string;
   intro: string; outro: string; summary: string;
   steps: Step[];
+  /** Handed over when the quest is accepted. */
+  gift?: ItemId[];
   reward: { credits: number; xp: [SkillId, number][]; items: ItemId[] };
   /** What finishing (or, for agility, accepting) the quest opens up. */
   unlock?: { agility?: boolean; gate?: WorldId; raise?: WorldId; address?: WorldId[] };
@@ -106,8 +111,22 @@ export const QUESTS: Record<string, QuestDef> = {
     // the Veyl's gift: enough Mining, Refining and Fabrication to work cobalt straight away, no grind wall
     reward: { credits: 800, xp: [['mining', 6500], ['refine', 6500], ['fab', 9000], ['attack', 2500], ['strength', 2500], ['defence', 4500], ['ranged', 2500], ['hull', 1500]], items: ['glowcap_stew', 'glowcap_stew'] },
   },
+  cracked_hollow: {
+    name: 'The Cracked Hollow', chain: M, world: 'kessra', giver: 'ilun', requires: ['first_glyph'], rec: 'Chapter 6: Archaeology',
+    intro: "Before you go back to your commander, take this brush. The Builders did not only write on shrines. They buried things, and they sealed the doors. Dig where the dust lies wrong, and you will learn to see it. There is a sealed crack just west of my camp. I can feel the air moving behind it.",
+    outro: 'You read it. A door for whoever looks. There are more of these under every world the Builders touched, and each asks for the same two things: hands that dig, and feet that do not slip.',
+    summary: 'You learned Archaeology, and opened the first of the Deep Places.',
+    steps: [
+      { k: 'gather', item: 'fragment', n: 3, hint: 'Suspicious mounds lie south of Lantern Hollow. Click one to dig. The first find at every new site is worth far more xp than the rest.' },
+      { k: 'unseal', cave: 'hollow', hint: 'The sealed crack is just west of Lantern Hollow. Keep digging until it opens (Archaeology 5).' },
+      { k: 'cave', cave: 'hollow', hint: 'Squeeze inside (Agility 5), cross to the far chamber, read the tablet, then open the cache. If you slip, just try again.' },
+      { k: 'talk', npc: 'ilun', say: 'I heard the stone breathe out. What did the tablet say?' },
+    ],
+    gift: ['field_brush'],
+    reward: { credits: 500, xp: [['agility', 700]], items: ['glowcap_stew'] },
+  },
   cobalt: {
-    name: 'Blue in the Rock', chain: M, world: 'kessra', giver: 'vale', requires: ['first_glyph'], rec: 'Chapter 6',
+    name: 'Blue in the Rock', chain: M, world: 'kessra', giver: 'vale', requires: ['cracked_hollow'], rec: 'Chapter 7',
     intro: "Ilun says you can find cobalt by ear now. I don't understand it and I don't need to. The rocks are north-east of the outpost. Bring some back as a helmet on your head; that's the kind of delivery I like.",
     outro: "Cobalt, and you found something else up there. Everyone on the moon heard about it. Hang on to that kind of luck.",
     summary: 'You mined cobalt, struck it lucky, and made your first cobalt armour.',
@@ -121,7 +140,7 @@ export const QUESTS: Record<string, QuestDef> = {
     reward: { credits: 600, xp: [['defence', 3000], ['mining', 500]], items: ['ferrite_ingot', 'meteorite', 'gem_fury_1'] },
   },
   sharpened: {
-    name: 'Edge and Socket', chain: M, world: 'kessra', giver: 'vale', requires: ['cobalt'], rec: 'Chapter 7',
+    name: 'Edge and Socket', chain: M, world: 'kessra', giver: 'vale', requires: ['cobalt'], rec: 'Chapter 8',
     intro: "Weapons can be made better without being made new. At the fabricator, upgrade yours once, drill it a socket with that meteorite, and set the gem I gave you. Fury gems hit harder. Then go and find Ilun: the Veyl have been asking for you.",
     outro: 'Now it bites.',
     summary: 'You upgraded your weapon and set your first gem.',
@@ -133,7 +152,7 @@ export const QUESTS: Record<string, QuestDef> = {
     reward: { credits: 500, xp: [['attack', 3000], ['strength', 3000], ['ranged', 3000], ['fab', 1000]], items: [] },
   },
   echo: {
-    name: 'Echo of the Hollow', chain: M, world: 'kessra', giver: 'ilun', requires: ['sharpened'], rec: 'Chapter 8: your first boss (solo is fine)',
+    name: 'Echo of the Hollow', chain: M, world: 'kessra', giver: 'ilun', requires: ['sharpened'], rec: 'Chapter 9: your first boss (solo is fine)',
     intro: "There is a queen in the south-west hollow, a fungus that ate a Builder tablet long ago. You are not ready for her. But her lair is full of echoes: memories of her, slower and weaker. Fight an echo first. When she swells, red tiles will show where her spores will land. Step off them. That is all there is to it, and it is everything.",
     outro: 'You stepped off the red. Good. Now you know her dance.',
     summary: "You beat an echo of the Hollow Queen and learned to read a boss's warnings.",
@@ -144,7 +163,7 @@ export const QUESTS: Record<string, QuestDef> = {
     reward: { credits: 1500, xp: [['attack', 5000], ['strength', 5000], ['defence', 5000], ['ranged', 5000], ['hull', 3000]], items: ['seed_glowcap', 'seed_glowcap'] },
   },
   world_opens: {
-    name: 'The Outpost Wakes', chain: M, world: 'kessra', giver: 'vale', requires: ['echo'], rec: 'Chapter 9: everything the outpost offers',
+    name: 'The Outpost Wakes', chain: M, world: 'kessra', giver: 'vale', requires: ['echo'], rec: 'Chapter 10: everything the outpost offers',
     intro: "You've earned the tour. Sell something on the market board: other pilots can buy it while you sleep. Read the job board, plant a seed, and walk the Hall of Tanks so you know what masters wear. Then go and stand by the old ring south-east of here. Ilun asked me to send you there.",
     outro: 'Things you start now keep going while you are gone: crops grow, listings sell, jobs wait for you.',
     summary: 'You saw everything Haven Outpost has to offer.',
@@ -158,7 +177,7 @@ export const QUESTS: Record<string, QuestDef> = {
     reward: { credits: 2000, xp: [['attack', 6000], ['strength', 6000], ['defence', 6000], ['ranged', 6000], ['hull', 4000]], items: [] },
   },
   hollow: {
-    name: 'Queen of the Hollow', chain: M, world: 'kessra', giver: 'ilun', requires: ['world_opens'], rec: 'Chapter 10, the finale: bring friends if you have them',
+    name: 'Queen of the Hollow', chain: M, world: 'kessra', giver: 'ilun', requires: ['world_opens'], rec: 'Chapter 11, the finale: bring friends if you have them',
     intro: "The ring is old, and it is not a ruin. The Queen swallowed the tablet that tells us how to wake it. She is real this time, but she is still weak from the long dark: her spores come slowly, and she hits softly. Bring friends if you have them. When she falls, meet me at the ring.",
     outro: "Sareth. Vesper. The ring heard you before we woke it. Whatever is happening on the other side, they are out of time, and so are we.",
     summary: 'You defeated the Hollow Queen, and through the ring a voice called for help.',
@@ -423,6 +442,8 @@ export function stepText(s: Step, save: PlayerSave): string {
     case 'use': return `Visit the ${OBJ[s.obj].name.toLowerCase()}`;
     case 'plant': return 'Plant a seed at the hydroponics bay';
     case 'lap': return `Run ${s.n} lap${s.n === 1 ? '' : 's'} of the ${COURSES[s.course].name}`;
+    case 'unseal': return `Unseal ${CAVES[s.cave].name}`;
+    case 'cave': return `Reach the cache in ${CAVES[s.cave].name}`;
     case 'glyph': return `Learn ${s.n} glyph${s.n === 1 ? '' : 's'}`;
     case 'glyphs': { const all = GLYPH_WORLD[s.world], have = all.filter(g => save.glyphs.includes(g)).length; return `Learn all ${all.length} glyphs of ${WORLDS[s.world].name} (${have}/${all.length})`; }
   }

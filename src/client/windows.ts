@@ -1,5 +1,6 @@
 // The side window and the panels that open in it: lockers, shops, crafting, the forge, the market, bounties,
 // hydroponics, jobs, quests, trades, the collection log and hiscores.
+import { CAVES, CAVE_IDS, type CaveId } from '../shared/caves.ts';
 import { TANKS, CRAFT, GEMS, PETS, isNote, unnote, BOUNTY_SHOP, CROPS, plotCount, GEM_TIERS, MAX_SOCKETS, MAX_UPGRADE, gemOf, mergeCost, parseItem, socketCost, upgradeCost, ENEMY, EQUIP_SLOTS, ITEMS, reqText, OBJ, SHOPS, SKILLS, SKILL_NAME, SLOT_NAME, STATION_SKILL, burnChance, combatLevel, maxLevel, type ItemId, type Job, type ObjType, type SkillId, type Station } from '../shared/data.ts';
 import { COURSES, SHRINE_LVL, WORLDS, type WorldId } from '../shared/world.ts';
 import { QUESTS, jobText, stepHint, stepNeed, stepText, type Step } from '../shared/quests.ts';
@@ -49,6 +50,8 @@ export function unlocksFor(s: SkillId): { lvl: number; text: string; icon?: stri
     SHRINE_LVL.forEach((L, g) => out.push({ lvl: L, text: `Glyph shrine: ${GLYPH_NAMES[g]} (${WORLDS[g < 9 ? 'kessra' : g < 18 ? 'vesper' : 'zenith'].name})`, icon: glyphImg(g, '#8ad8ff', 28) }));
     out.push({ lvl: 1, text: 'Every level: walk a little faster (5× at 99) and dodge a little more often' });
   }
+  if (s === 'agility' || s === 'arch') for (const c of Object.values(CAVES)) out.push({ lvl: s === 'arch' ? c.arch : c.agil, text: s === 'arch' ? `Unseal ${c.name} (needs Agility ${c.agil} too), near ${c.near}` : `Squeeze into ${c.name}, near ${c.near}` });
+  if (s === 'arch') out.push({ lvl: 1, text: 'The first find at each new dig site is worth far more than the rest' });
   if (s === 'hull') out.push({ lvl: 1, text: 'Every level: one more point of health' });
   if (s === 'hydro') { for (const c of CROPS) out.push({ lvl: c.lvl, text: `Grow ${c.name.toLowerCase()} (${c.mins >= 60 ? `${c.mins / 60} h` : `${c.mins} min`})`, icon: ICON[c.seed].u }); out.push({ lvl: 30, text: 'A fifth planter' }, { lvl: 60, text: 'A sixth planter' }); }
   if (s === 'bounty') { out.push({ lvl: 1, text: 'Bounties from Kol, matched to your combat level' }, { lvl: 60, text: 'Boss bounties (bosses you have beaten before)' }); out.push({ lvl: 1, text: 'Every 10 levels: more points per bounty' }); }
@@ -72,7 +75,8 @@ export function questBox(id: string) {
   return `<div class="q"><h3>${esc(d.name)}${st?.done ? ' ✓' : ''}${trk}</h3>${body}</div>`;
 }
 /** Names for objects that depend on what they hold: lairs, shrines, obstacles, debris. */
-export function objName(o: { type: ObjType; boss?: string; glyph?: number; course?: string; debris?: number }) {
+export function objName(o: { type: ObjType; cave?: CaveId; risk?: number; boss?: string; glyph?: number; course?: string; debris?: number }) {
+  if (o.type === 'cave' && o.cave) { const C = CAVES[o.cave]; return `${C.name} (Archaeology ${C.arch} · Agility ${C.agil})`; }
   if (o.type === 'lair' && o.boss) return `Lair of ${ENEMY[o.boss as keyof typeof ENEMY].name}`;
   if (o.type === 'shrine') return `Glyph shrine (Agility ${SHRINE_LVL[o.glyph!]})`;
   if (o.course) return `${OBJ[o.type].name} (${COURSES[o.course].name}, Agility ${COURSES[o.course].lvl})`;
@@ -80,8 +84,10 @@ export function objName(o: { type: ObjType; boss?: string; glyph?: number; cours
   if (o.type === 'supergate' && !save?.raised.includes('vesper')) return 'Buried Super Spacegate';
   return OBJ[o.type].name;
 }
-export function objExamine(o: { type: ObjType; glyph?: number; debris?: number }) {
+export function objExamine(o: { type: ObjType; cave?: CaveId; risk?: number; glyph?: number; debris?: number }) {
   if (o.type === 'shrine') return save?.glyphs.includes(o.glyph!) ? `The glyph ${GLYPH_NAMES[o.glyph!]}. You know this one.` : OBJ.shrine.examine;
+  if (o.type === 'cave' && o.cave) { const s = save?.caves[o.cave], C = CAVES[o.cave]; return s?.open ? `${C.blurb} You have cleared it ${s.clears} time${s.clears === 1 ? '' : 's'}.` : `A crack packed with old stone${s?.dig ? ` (${s.dig}/${C.digs} cleared)` : ''}. Unsealing it takes Archaeology ${C.arch}; squeezing through takes Agility ${C.agil}.`; }
+  if (o.risk) return 'A long jump to a ledge. You are more likely to slip here, but there is something on the other side.';
   if (o.type === 'debris') return save?.debris.includes(o.debris!) ? 'You already emptied this pod.' : OBJ.debris.examine;
   return OBJ[o.type].examine;
 }
@@ -293,7 +299,9 @@ export function drawLocal() {
     h = jobHtml();
   } else if (pane.local.kind === 'log') {
     const tab = pane.local.tab, n = collected(save), tot = COLLECTION.reduce((a, c) => a + c.items.length, 0);
-    h = `<h2>Pilot log</h2><div class="tabs2"><button data-lt="col" class="${tab === 'col' ? 'on' : ''}">Collection log (${n}/${tot})</button><button data-lt="ach" class="${tab === 'ach' ? 'on' : ''}">Achievements (${save.ach.length}/${ACHIEVEMENTS.length})</button></div>`;
+    h = `<h2>Pilot log</h2><div class="tabs2"><button data-lt="col" class="${tab === 'col' ? 'on' : ''}">Collection log (${n}/${tot})</button><button data-lt="ach" class="${tab === 'ach' ? 'on' : ''}">Achievements (${save.ach.length}/${ACHIEVEMENTS.length})</button><button data-lt="jour" class="${tab === 'jour' ? 'on' : ''}">Journal (${save.tablets.length}/${CAVE_IDS.length})</button></div>`;
+    if (tab === 'jour') h += `<p class="cap">Lore tablets from the Deep Places. Each sealed cave holds one.</p>` + CAVE_IDS.map(c => { const C = CAVES[c], got = save!.tablets.includes(c), sv = save!.caves[c]; return `<h3>${got ? esc(C.tablet.title) : 'Not found yet'} <small>${esc(C.name)} · Archaeology ${C.arch} · Agility ${C.agil}${sv?.clears ? ` · cleared ${sv.clears}×${sv.flawless ? ', once without a slip' : ''}` : ''}</small></h3>${got ? C.tablet.text.map(t => `<p>${esc(t)}</p>`).join('') : `<p class="cap">${esc(C.name)} is near ${esc(C.near)}.</p>`}`; }).join('');
+    else
     if (tab === 'col') {
       const kc = Object.entries(save.kc).filter(([, v]) => v > 0);
       h += COLLECTION.map(c => `<h3>${c.title} <small>${c.items.filter(i => save!.clog[i]).length}/${c.items.length}</small></h3><div class="bank clog">${c.items.map(i => { const got = save!.clog[i] ?? 0; return `<button disabled class="${got ? '' : 'miss'}" title="${esc(name(i))}${got ? ` × ${got}` : ' (not found yet)'}${ITEMS[i].pet ? `\nFrom: ${esc(PETS[i].from)}` : ''}"><img src="${ICON[i].u}" alt="${esc(name(i))}">${got > 1 ? `<b>${got}</b>` : ''}</button>`; }).join('')}</div>`).join('')
@@ -317,7 +325,7 @@ export function drawLocal() {
   win.querySelector<HTMLButtonElement>('.x')!.onclick = () => { pane.local = null; win.style.display = 'none'; };
   win.querySelectorAll<HTMLButtonElement>('[data-jp]').forEach(b => b.onclick = () => { const k = b.dataset.jp!; if (save?.job && !confirm(`Change to ${JOBS[k as JobId].name} for ${JOB_SWITCH_COST.toLocaleString()} credits?`)) return; send({ t: 'job', op: 'pick', id: k }); });
   win.querySelector('#jab')?.addEventListener('click', () => { if (confirm('Really give up your job? Someone else may take the place.')) send({ t: 'job', op: 'abandon' }); });
-  win.querySelectorAll<HTMLButtonElement>('[data-lt]').forEach(b => b.onclick = () => { pane.local = { kind: 'log', tab: b.dataset.lt as 'col' | 'ach' }; drawWin(); });
+  win.querySelectorAll<HTMLButtonElement>('[data-lt]').forEach(b => b.onclick = () => { pane.local = { kind: 'log', tab: b.dataset.lt as 'col' | 'ach' | 'jour' }; drawWin(); });
   const hs = win.querySelector<HTMLSelectElement>('#hssk'); if (hs && pane.local.kind === 'hiscores') { hs.value = pane.local.skill; hs.onchange = () => { if (pane.local?.kind === 'hiscores') { pane.local.skill = hs.value; drawWin(); } }; }
   if (pane.local.kind === 'inspect') { const n = pane.local.data.name; win.querySelector('#insinv')?.addEventListener('click', () => send({ t: 'group', op: 'invite', name: n })); win.querySelector('#insfr')?.addEventListener('click', () => send({ t: 'friend', op: 'add', name: n })); }
 }

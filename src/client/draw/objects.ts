@@ -38,6 +38,35 @@ export function drawObj(o: WorldObj, sx: number, sy: number, t: number) {
     if (Math.sin(t * 4 + o.x) > .3) { ctx.fillStyle = blink; ctx.shadowColor = blink; ctx.shadowBlur = 8; ctx.fillRect(-12 * k, -4 * k, 3, 3); }
     ctx.restore(); return;
   }
+  if (o.type === 'dig_mound' || o.type === 'dig_rubble') {
+    const rub = o.type === 'dig_rubble';
+    ctx.fillStyle = '#1c1624'; ctx.beginPath(); ctx.ellipse(cx, cy + 7, 16, 7, 0, 0, 7); ctx.fill(); // the pit
+    if (dep) { ctx.fillStyle = '#4a4054'; for (let k = 0; k < 5; k++) { blob(cx - 14 + k * 7, cy + 10 + (k % 2) * 3, 3, k + o.x, 6); ctx.fill(); } return; }
+    for (const [ox, oy, r, c] of [[0, 3, 13, '#5c4a4e'], [-5, 0, 8, '#77605c'], [6, -1, 7, '#8a7066']] as [number, number, number, string][]) { ctx.fillStyle = c; blob(cx + ox, cy + oy, r, o.x * 3 + r, 8); ctx.fill(); }
+    if (rub) for (const [ox, oy, a] of [[-8, -4, -.4], [3, -8, .3], [9, 2, -.15]]) { ctx.save(); ctx.translate(cx + ox, cy + oy); ctx.rotate(a); ctx.fillStyle = '#4e4860'; ctx.fillRect(-6, -4, 12, 9); ctx.fillStyle = '#8a82a0'; ctx.fillRect(-6, -4, 12, 3); ctx.restore(); }
+    // a marker flag, and a corner of something catching the light
+    ctx.strokeStyle = '#c8b88a'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(cx + 11, cy + 6); ctx.lineTo(cx + 11, cy - 15); ctx.stroke(); ctx.fillStyle = '#ffd25a'; ctx.beginPath(); ctx.moveTo(cx + 11, cy - 15); ctx.lineTo(cx + 19, cy - 12 + Math.sin(t * 3 + o.x)); ctx.lineTo(cx + 11, cy - 8); ctx.fill();
+    ctx.save(); ctx.globalAlpha = .5 + .5 * Math.sin(t * 2.5 + o.y); ctx.fillStyle = '#bff4ff'; ctx.fillRect(cx - 4, cy - 3, 3, 3); ctx.restore(); return;
+  }
+  if (o.type === 'cave') {
+    const open = S.caves.has(o.cave!); shadow(cx, cy + 11, 21);
+    ctx.fillStyle = '#332c3e'; blob(cx, cy - 4, 22, o.x * 7 + 1, 9); ctx.fill(); ctx.fillStyle = '#4a4158'; blob(cx - 4, cy - 10, 15, o.y * 5 + 2, 8); ctx.fill(); ctx.fillStyle = '#64597a'; blob(cx - 7, cy - 16, 7, o.x + 3, 7); ctx.fill();
+    ctx.fillStyle = '#07050c'; ctx.beginPath(); ctx.moveTo(cx - 6, cy + 11); ctx.lineTo(cx - 8, cy - 2); ctx.lineTo(cx - 1, cy - 17); ctx.lineTo(cx + 6, cy - 4); ctx.lineTo(cx + 9, cy + 11); ctx.fill();
+    if (open) { ctx.save(); ctx.globalAlpha = .55 + .25 * Math.sin(t * 2); ctx.shadowColor = '#8ad8ff'; ctx.shadowBlur = 12; ctx.strokeStyle = '#8ad8ff'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(cx - 6, cy + 11); ctx.lineTo(cx - 8, cy - 2); ctx.lineTo(cx - 1, cy - 17); ctx.lineTo(cx + 6, cy - 4); ctx.lineTo(cx + 9, cy + 11); ctx.stroke(); ctx.restore(); }
+    else for (const [ox, oy, r] of [[-3, 7, 6], [4, 6, 6], [0, -1, 6], [-1, -9, 4]]) { ctx.fillStyle = '#6a5f6e'; blob(cx + ox, cy + oy, r, r * 3 + ox, 6); ctx.fill(); ctx.fillStyle = '#8d8090'; ctx.fillRect(cx + ox - 2, cy + oy - 3, 3, 2); }
+    return;
+  }
+  if (o.type === 'tablet') {
+    shadow(cx, cy + 11, 12); ctx.fillStyle = '#2e2a3e'; ctx.beginPath(); ctx.roundRect(cx - 12, cy - 24, 24, 35, [9, 9, 2, 2]); ctx.fill(); ctx.fillStyle = '#575072'; ctx.beginPath(); ctx.roundRect(cx - 10, cy - 22, 20, 31, [7, 7, 1, 1]); ctx.fill();
+    const c = `rgba(138,216,255,${.65 + .3 * Math.sin(t * 2)})`; for (let k = 0; k < 6; k++) drawGlyph(ctx, (k * 5 + 3) % GLYPH_COUNT, cx - 5 + (k % 2) * 10, cy - 14 + (k >> 1) * 9, 7, c, 1);
+    return;
+  }
+  if (o.type === 'cave_vault' || o.type === 'cave_bonus') {
+    const big = o.type === 'cave_vault', w = big ? 15 : 10; shadow(cx, cy + 10, w + 3);
+    ctx.fillStyle = '#3a3044'; ctx.fillRect(cx - w, cy - 6, w * 2, 16); ctx.fillStyle = big ? '#6a5a86' : '#7a6248'; ctx.fillRect(cx - w, cy - 6, w * 2, 10); ctx.fillStyle = big ? '#8a78a8' : '#a08058'; ctx.beginPath(); ctx.roundRect(cx - w, cy - 13, w * 2, 8, [5, 5, 0, 0]); ctx.fill();
+    ctx.fillStyle = '#e8c25a'; ctx.fillRect(cx - w, cy - 6, w * 2, 1.8); ctx.fillRect(cx - w + 3, cy - 13, 2, 23); ctx.fillRect(cx + w - 5, cy - 13, 2, 23);
+    ctx.save(); ctx.shadowColor = '#ffe08a'; ctx.shadowBlur = 8; ctx.fillStyle = '#ffe08a'; ctx.beginPath(); ctx.arc(cx, cy - 4, 2.6 + .5 * Math.sin(t * 3), 0, 7); ctx.fill(); ctx.restore(); return;
+  }
   if (o.type === 'glowcap') {
     if (dep) { ctx.fillStyle = '#3a4a50'; for (let k = 0; k < 3; k++) ctx.fillRect(cx - 8 + k * 7, cy + 6, 3, 4); return; }
     shadow(cx, cy + 10, 13); ctx.save(); ctx.shadowColor = '#5fd4c4'; ctx.shadowBlur = 8 + 3 * Math.sin(t * 2 + o.x);

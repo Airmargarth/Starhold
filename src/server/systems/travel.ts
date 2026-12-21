@@ -4,6 +4,7 @@ import { ENEMY, ITEMS, moveSpeed, type EnemyKind, type ItemId, type SkillId } fr
 import { COURSES, DIRS, PAD_NAMES, SHRINE_LVL, W, WORLDS, WORLD_ORDER, cheb, type PadId, type WorldId, type WorldObj } from '../../shared/world.ts';
 import { ADDRESS, GLYPH_NAMES, GLYPH_WORLD, sameAddress } from '../../shared/glyphs.ts';
 import { type Game, type Player, the, PAD_FARE, DIAL_TICKS } from '../game.ts';
+import { caveLand } from './caves.ts';
 import { gemFor } from './forge.ts';
 import { rollPet } from './progress.ts';
 import { autoSteps, jobEvent, questEvent } from './questing.ts';
@@ -78,6 +79,7 @@ export function obstacle(game: Game, p: Player, o: WorldObj) {
 }
 
 export function land(game: Game, p: Player) {
+  if (p.hop!.obj.cave) { const { obj, rev } = p.hop!; p.hop = null; p.anim = null; p.action = null; return caveLand(game, p, obj, !!rev); }
   const o = p.hop!.obj, c = COURSES[o.course!], L = p.lvl('agility'); p.hop = null; p.anim = null; p.action = null;
   const fail = Math.max(0, .12 - (L - c.lvl) * .012);
   if (Math.random() < fail) {

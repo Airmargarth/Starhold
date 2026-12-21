@@ -54,7 +54,7 @@ export function northAngle() { return Math.atan2(isoY(0, -1) - isoY(0, 0), isoX(
 /** Screen-space boxes of everything clickable drawn last frame, front-most last, so tall sprites can be clicked. */
 export const hitBoxes: { x0: number; y0: number; x1: number; y1: number; tx: number; ty: number; d: number }[] = [];
 
-export interface RPlayer { friend?: boolean; bk?: ItemId | null; id: number; name: string; cb?: number; px: number; py: number; face: number; moving: boolean; walk: number; hp: number; max: number; anim: SkillId | null; animAt: number; w: ItemId | null; a: ItemId | null; h: ItemId | null; l: ItemId | null; o?: ItemId | null; swingAt: number; fight: boolean; me: boolean; say?: { text: string; until: number }; look?: number[]; ag?: number; hop?: number; hopAt?: number; mate?: boolean; cleave?: [number, number]; cleaveAt?: number; offAt?: number; pet?: ItemId | null; petX?: number; petY?: number; petT?: number }
+export interface RPlayer { friend?: boolean; bk?: ItemId | null; id: number; name: string; cb?: number; px: number; py: number; face: number; moving: boolean; walk: number; hp: number; max: number; anim: SkillId | null; animAt: number; w: ItemId | null; a: ItemId | null; h: ItemId | null; l: ItemId | null; o?: ItemId | null; swingAt: number; fight: boolean; me: boolean; say?: { text: string; until: number }; look?: number[]; ag?: number; hop?: number; hopAt?: number; hopRev?: boolean; mate?: boolean; cleave?: [number, number]; cleaveAt?: number; offAt?: number; pet?: ItemId | null; petX?: number; petY?: number; petT?: number }
 export interface REnemy { mhp?: number; id: number; kind: EnemyKind; px: number; py: number; face: number; hp: number; fight: boolean; swingAt: number; hx: number }
 export interface RSplat { x: number; y: number; d: number; t: number; dodge?: boolean }
 export interface RBolt { x0: number; y0: number; x1: number; y1: number; t: number; c: string }
@@ -64,7 +64,7 @@ export interface Scene {
   hover: { x: number; y: number } | null; marker: { x: number; y: number; t: number } | null;
   splats: RSplat[]; bolts: RBolt[]; flash: number; dark: number;
   /** Per pilot: whether the two buried gates stand on their pedestals yet, which glyphs and debris pods they have. */
-  ringUp: boolean; superUp: boolean; glyphs: Set<number>; debris: Set<number>;
+  ringUp: boolean; superUp: boolean; caves: Set<string>; glyphs: Set<number>; debris: Set<number>;
   /** Telegraphed boss attacks, in local time (ms). */
   teles: { tiles: number[]; t0: number; t1: number }[];
   turrets: { x: number; y: number }[];
@@ -156,7 +156,7 @@ function drawOverlays(cells: [number, number, number, number, number][], now: nu
 function hopPos(p: RPlayer, now: number) {
   if (p.hop === undefined || p.hop < 0 || p.hopAt === undefined) return;
   const o = S.world.objs[p.hop]; if (!o?.from) return;
-  const f = Math.min(1, (now - p.hopAt) / 1200);
+  const f0 = Math.min(1, (now - p.hopAt) / 1200), f = p.hopRev ? 1 - f0 : f0;
   p.px = o.from[0] + (o.to![0] - o.from[0]) * f; p.py = o.from[1] + (o.to![1] - o.from[1]) * f; p.moving = true;
 }
 const auraColor = (p: RPlayer) => p.look ? ACCENT[p.look[2]] ?? '#8ad8ff' : '#8ad8ff';
@@ -242,7 +242,7 @@ function drawPlayer(p: RPlayer, t: number, now: number) {
   if (!p.moving && p.animAt >= 0 && p.anim) { const o = S.world.objs[p.animAt]; if (o) { const [ox, oy] = scr(o.x, o.y); faceToward('p' + p.id, cx, cy, ox, oy); [face, back] = faceOf.get('p' + p.id)!; } }
   const w = p.w ? ITEMS[p.w] : null, ar = p.a ? ITEMS[p.a] : null, hm = p.h ? ITEMS[p.h] : null, lg = p.l ? ITEMS[p.l] : null;
   let tool: Tool | null = null;
-  if (p.anim) { const slow = p.anim === 'forage' || p.anim === 'cook' || p.anim === 'tailor'; tool = { c: p.anim === 'mining' ? '#ffd25a' : p.anim === 'forage' ? '#5fd4c4' : p.anim === 'tailor' ? '#e8dcb0' : p.anim === 'cook' || p.anim === 'fab' || p.anim === 'refine' ? '#c8c2d6' : '#ff6b4a', w: 3, l: 12, a: Math.sin(t * (slow ? 6 : 20)) * (p.anim === 'forage' ? .6 : .15) }; }
+  if (p.anim) { const slow = p.anim === 'forage' || p.anim === 'cook' || p.anim === 'tailor'; tool = { c: p.anim === 'mining' ? '#ffd25a' : p.anim === 'forage' ? '#5fd4c4' : p.anim === 'tailor' || p.anim === 'arch' ? '#e8dcb0' : p.anim === 'cook' || p.anim === 'fab' || p.anim === 'refine' ? '#c8c2d6' : '#ff6b4a', w: 3, l: 12, a: Math.sin(t * (slow ? 6 : 20)) * (p.anim === 'forage' ? .6 : .15) }; }
   else if (w) { const sw = Math.max(0, 1 - (now - p.swingAt) / 300), sh = w.icon[0]; tool = sh === 'gun' || sh === 'rifle' || sh === 'flamer' ? { c: w.icon[1], w: sh === 'gun' ? 5 : 6, l: sh === 'rifle' ? 20 : sh === 'flamer' ? 15 : 12, a: .25 - sw * .5 } : { c: w.icon[1], w: sh === 'lance' ? 3 : sh === 'maul' ? 6 : 4, l: sh === 'lance' ? 20 : sh === 'maul' ? 16 : 14, a: -.6 + sw * 1.6 }; }
   const lunge = w && !p.anim ? Math.max(0, 1 - (now - p.swingAt) / 250) : 0;
   const lk = p.look ?? [0, p.id % SUITS.length, 0, 0, 0, 2, 1];
@@ -350,13 +350,14 @@ function drawEnemyTags(e: REnemy) {
 
 // what gives off light, and how much
 const OBJ_LIGHT: Partial<Record<string, [number, string, number]>> = {
+  tablet: [80, '#8ad8ff', .6], cave_vault: [90, '#ffe08a', .6], cave_bonus: [60, '#ffe08a', .5], exit: [90, '#dff6ff', .5],
   xenite: [110, '#6ff0c8', .9], glowcap: [80, '#5fd4c4', .75], sporepod: [55, '#c89aff', .5], silkweed: [36, '#e8dcb0', .3],
   fab: [95, '#ff8f3a', .85], refinery: [110, '#ff8f3a', .95], galley: [90, '#ff8f3a', .85], med: [70, '#5fd4c4', .7], locker: [40, '#5fd4c4', .4],
   titanium: [40, '#eef2ff', .35], wreck: [34, '#ff6b4a', .4], hulk: [44, '#ff6b4a', .45], cruiser: [50, '#7dffb0', .45], ark: [60, '#ff9ad8', .5],
   emberite: [100, '#ff7a3a', .85], cryonite: [100, '#9ee8ff', .8], aetherium: [100, '#7ad8ff', .8], umbrite: [90, '#6a4aa8', .75], voidbloom: [50, '#b48aff', .5], derelict: [60, '#ff4a4a', .5], iridium: [40, '#b8a8ff', .4], aurium: [34, '#ffe08a', .35],
   emberroot: [40, '#ff8f3a', .4], frostberry: [44, '#9ee8ff', .45], pad: [90, '#5fd4c4', .85],
   viridium: [50, '#7dffb0', .45], solarite: [110, '#ffd25a', .9], voidsteel: [40, '#b8a8ff', .35], starcore: [120, '#ff9ad8', .95],
-  lumen: [100, '#a8fff0', .85], glowfruit: [80, '#7dffb0', .75], starbloom: [70, '#ff9ad8', .7], stargate: [150, '#5fd4c4', .7], supergate: [190, '#ff9ad8', .8],
+  lumen: [100, '#a8fff0', .85], glowfruit: [80, '#7dffb0', .75], starbloom: [70, '#ff9ad8', .7],
 };
 const ENEMY_LIGHT: Partial<Record<EnemyKind, [number, string, number]>> = { stinger: [40, '#ffd25a', .4], shade: [50, '#7dffb0', .5], hydra: [200, '#7dffb0', .9], seraph: [90, '#ff9ad8', .75], devourer: [70, '#ff9ad8', .6], sovereign: [240, '#ffe08a', .95], hound: [80, '#ff7a3a', .7], wraith: [90, '#9ee8ff', .75], warden: [200, '#9ee8ff', .9], drone: [40, '#ff4a4a', .5], goldbot: [90, '#ffd25a', .8], empress: [200, '#ffd25a', .9], overseer: [150, '#ff6b4a', .85], overseer_mk2: [180, '#ffd25a', .9], overseer_omega: [220, '#ff4aff', .95], voidling: [40, '#b48aff', .4], nightstalker: [30, '#ff4a6a', .3], eclipse_knight: [40, '#ffd25a', .35], behemoth: [220, '#ff7a3a', .9], leviathan: [240, '#6ab8ff', .95], starwyrm: [280, '#ff9ad8', 1], sentinel: [60, '#ff6b4a', .6], golem: [60, '#eef2ff', .55], stalker: [60, '#5fd4c4', .6], queen: [190, '#c89aff', .9], guardian: [200, '#6ab8ff', .9], colossus: [240, '#ff9ad8', .95] };
 
@@ -364,7 +365,8 @@ export function render(c: CanvasRenderingContext2D, scene: Scene, cw: number, ch
   ctx = c; S = scene;
   const now = performance.now(), { camX, camY, world } = S;
   ctx.fillStyle = '#04060b'; ctx.fillRect(0, 0, cw, ch);
-  drawStars(cw, ch, t);
+  if (S.world.id.startsWith('cave_')) { ctx.fillStyle = '#07050b'; ctx.fillRect(0, 0, cw, ch); } // underground: rock, not sky
+  else drawStars(cw, ch, t);
   // visible cells in rotated space: invert the four corners, with a margin for tall things
   const corners = [[0, 0], [cw, 0], [0, ch], [cw, ch]].map(([sx, sy]) => { const ix = (sx + camX) / (TW / 2), iy = (sy + camY) / (TH / 2); return [(ix + iy) / 2, (iy - ix) / 2]; });
   const a0 = Math.floor(Math.min(...corners.map(c => c[0]))) - 2, a1 = Math.ceil(Math.max(...corners.map(c => c[0]))) + 3;
@@ -410,7 +412,7 @@ export function render(c: CanvasRenderingContext2D, scene: Scene, cw: number, ch
       if (o.type.startsWith('ag_')) items.push([d + 1.01, () => drawObstacle(o, cx, cy, t)]);
       else if (o.type === 'stargate' || o.type === 'supergate') items.push([d + 1.01, () => {
         const up = o.type === 'supergate' ? S.superUp : S.ringUp || S.world.id !== 'kessra';
-        if (!up || S.dials.has(o.id) || !drawSprite(ctx, 'obj_' + o.type, cx, cy, { h: o.type === 'supergate' ? 176 : 132 })) drawGate(o, cx, cy, t, now);
+        if (!up || S.dials.has(o.id) || !drawSprite(ctx, `obj_${o.type}_idle`, cx, cy, { h: o.type === 'supergate' ? 176 : 132 })) drawGate(o, cx, cy, t, now);
       }]);
       else if (OBJ[o.type].npc) items.push([d + 1.01, () => { shadow(cx, cy + 14, 13); if (!drawSprite(ctx, o.type, cx, cy, { h: VEYL.has(o.type) ? 66 : 58 })) big(cx, cy, () => drawObj(o, cx - T / 2, cy - T / 2 + 2, t)); }]);
       else items.push([d + 1.01, () => {
@@ -425,7 +427,7 @@ export function render(c: CanvasRenderingContext2D, scene: Scene, cw: number, ch
       if (OBJ[o.type].npc) npcTags.push([cx, cy, OBJ[o.type].name, VEYL.has(o.type)]);
       if (OBJ[o.type].npc) lights.push({ x: cx, y: cy - 10, r: VEYL.has(o.type) ? 110 : 60, c: VEYL.has(o.type) ? OBJ[o.type].npc! : '#fff', k: VEYL.has(o.type) ? .8 : .5 });
       if (o.type === 'shrine') lights.push({ x: cx, y: cy - 20, r: S.glyphs.has(o.glyph!) ? 110 : 60, c: '#8ad8ff', k: S.glyphs.has(o.glyph!) ? .8 : .4 });
-      if ((o.type === 'stargate' && (S.ringUp || S.world.id !== 'kessra')) || (o.type === 'supergate' && S.superUp)) { const dl = S.dials.get(o.id), on = dl && now - dl.t0 < 11 * 600 + 1500 && dl.ok; lights.push({ x: cx, y: cy - 40, r: on ? 260 : 120, c: '#6ab8ff', k: on ? 1 : .5 }); }
+      if ((o.type === 'stargate' && (S.ringUp || S.world.id !== 'kessra')) || (o.type === 'supergate' && S.superUp)) { const dl = S.dials.get(o.id), el = dl ? now - dl.t0 : 1e9; /* the ring is dark until someone dials it: a faint light while the chevrons lock, full once it opens */ if (el < 11 * 600 + 1500) { const on = dl!.ok && el >= 7 * 600 + 300; lights.push({ x: cx, y: cy - 40, r: on ? 260 : 120, c: o.type === 'supergate' ? '#ff9ad8' : '#6ab8ff', k: on ? 1 : .5 }); } }
     }
   }
   for (const tr of S.turrets) { const [cx, cy] = scr(tr.x, tr.y); items.push([depth(tr.x + .5, tr.y + .5) + .02, () => drawTurret(cx, cy, t)]); lights.push({ x: cx, y: cy - 14, r: 60, c: '#ffd25a', k: .6 }); }
@@ -556,7 +558,7 @@ export function drawMini(m: CanvasRenderingContext2D, world: World, players: RPl
     m.canvas.width = W * 2; m.canvas.height = H * 2;
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const t = world.map[y * W + x]; g.fillStyle = t === VOID ? '#05070d' : t === DECK ? '#3a5058' : t === WALL ? '#6a8a92' : t === CRATER ? '#2c2538' : t === FUNGAL ? '#3a2448' : t === LAVA ? '#ff6a2a' : t === ICE ? '#8fb8d0' : t === MOSS ? '#24604a' : t === WATER ? '#0f2a3a' : t === GLASS ? '#5a4a78' : t === PLASMA ? '#ff5ad8' : '#463d55'; g.fillRect(x * 2, y * 2, 2, 2); if (world.block[y * W + x]) { g.fillStyle = '#0006'; g.fillRect(x * 2, y * 2, 2, 2); } }
     const col: Record<string, string> = { ferrite: '#c06a3e', cobalt: '#5584dc', xenite: '#6ff0c8', wreck: '#8a8f9c', hulk: '#8a8f9c', glowcap: '#5fd4c4', sporepod: '#b07ae0', silkweed: '#e8dcb0', titanium: '#eef2ff', aurium: '#e8c25a', iridium: '#b8a8ff', emberite: '#ff7a3a', cryonite: '#9ee8ff', emberroot: '#ff8f3a', frostberry: '#9ee8ff', pad: '#5fd4c4', viridium: '#7dffb0', solarite: '#ffd25a', voidsteel: '#b8a8ff', starcore: '#ff9ad8', lumen: '#a8fff0', glowfruit: '#7dffb0', starbloom: '#ff9ad8', stargate: '#ffffff', supergate: '#ffffff', cruiser: '#8a8f9c', ark: '#e8dcb0', shrine: '#8ad8ff', lair: '#ff6b8a', debris: '#ffd25a', ilun: '#8ad8ff', sareth: '#b8a0ff', oma: '#ffb8e0', ag_log: '#8ad8ff', ag_gap: '#8ad8ff', ag_rope: '#8ad8ff', ag_wall: '#8ad8ff', ag_pipe: '#8ad8ff', aetherium: '#7ad8ff', umbrite: '#8a6ad8', voidbloom: '#b48aff', relic: '#8a8f9c', derelict: '#ff4a4a', sol: '#8ad8ff' };
-    for (const o of world.objs) { if (o.type === 'debris' || o.type === 'void_tear' || o.type === 'light_altar' || o.type === 'vael_forge') continue; /* hidden: players find pods on their own */ g.fillStyle = col[o.type] || '#ffd25a'; g.fillRect(o.x * 2, o.y * 2, 2, 2); }
+    for (const o of world.objs) { if (o.type === 'debris' || o.type === 'void_tear' || o.type === 'light_altar' || o.type === 'vael_forge' || o.type === 'cave' || o.type.startsWith('dig_')) continue; /* hidden: players find pods on their own */ g.fillStyle = col[o.type] || '#ffd25a'; g.fillRect(o.x * 2, o.y * 2, 2, 2); }
   }
   m.drawImage(mbase, 0, 0);
   for (const e of enemies) { const boss = !!ENEMY[e.kind].boss; m.fillStyle = boss ? '#ff6b8a' : '#ff4a4a'; const s = boss ? 4 : 2; m.fillRect(Math.round(e.px) * 2 - (s - 2) / 2, Math.round(e.py) * 2 - (s - 2) / 2, s, s); }

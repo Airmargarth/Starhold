@@ -33,7 +33,8 @@ export function stepGoal(s: Step | null, world: World, from: { x: number; y: num
     case 'talk': case 'give': { const o = world.objs.find(o => o.type === s.npc); return o ? { x: o.x, y: o.y, exact: true } : null; }
     case 'boss': { const o = world.objs.find(o => o.type === 'lair' && o.boss === s.enemy); return o ? { x: o.x, y: o.y, exact: true } : null; }
     case 'kill': { const n = nearest(world.spawns.filter(sp => sp.kind === s.enemy)); return n ? { x: n.x, y: n.y, exact: false } : null; }
-    case 'gather': { const n = nearest(world.objs.filter(o => OBJ[o.type].loot?.some(([i]) => i === s.item))); return n ? { x: n.x, y: n.y, exact: false } : null; }
+    case 'unseal': case 'cave': { const o = world.objs.find(o => o.cave === s.cave && (o.type === 'cave' || o.type === 'cave_vault')); return o ? { x: o.x, y: o.y, exact: true } : null; }
+    case 'gather': { const n = nearest(world.objs.filter(o => !o.hidden && o.type !== 'dig_rubble' && OBJ[o.type].loot?.some(([i]) => i === s.item))); return n ? { x: n.x, y: n.y, exact: false } : null; }
     case 'lap': { const c = world.courses[s.course]?.[0]; return c ? { x: c.x, y: c.y, exact: true } : null; }
     case 'use': case 'plant': case 'list': case 'forge': case 'bank': {
       const type = s.k === 'use' ? s.obj : s.k === 'plant' ? 'hydro' : s.k === 'list' ? 'market' : s.k === 'forge' ? 'fab' : 'locker';
