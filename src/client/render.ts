@@ -8,6 +8,7 @@ import { ICON } from './icons.ts';
 import { drawLighting, drawParticles, fxImg, fxTinted, type Light } from './fx.ts';
 import { drawObj, VEYL, drawObstacle, drawGate, drawTurret, drawEvent } from './draw/objects.ts';
 import { drawEnemy } from './draw/enemies.ts';
+import { drawHeld } from './draw/held.ts';
 import { drawStars, drawFloor, drawWall, drawDecor, DECOR_LIGHT, TALL } from './draw/scenery.ts';
 import { drawSprite, sprite } from './sprites.ts';
 
@@ -258,7 +259,13 @@ function drawPlayer(p: RPlayer, t: number, now: number) {
     else if (pack === 2 || (p.bk && ITEMS[p.bk])) { const c = p.bk && ITEMS[p.bk] ? ITEMS[p.bk].icon[1] : ACCENT[lk[2]] ?? '#5fd4c4'; ctx.save(); ctx.shadowColor = c; ctx.shadowBlur = 9; ctx.fillStyle = c; ctx.beginPath(); ctx.roundRect(cx - face * 15 - 3, cy - 32 + bob, 7, 17, 3); ctx.fill(); ctx.restore(); }
     else if (pack === 1) { ctx.fillStyle = '#4a3a2e'; ctx.beginPath(); ctx.roundRect(cx - face * 15 - 3, cy - 33 + bob, 8, 16, 2); ctx.fill(); ctx.fillStyle = scarfC; ctx.fillRect(cx - face * 15 - 3, cy - 29 + bob, 8, 2.5); }
     drawSprite(ctx, pilotId, cx + face * lunge * 4, cy, { h: 56, flip: face < 0, bob, lean: p.moving ? face * .05 : 0, filter: suitFilter(lk[1] ?? 0, ar?.icon[1]) });
-    if (tool) { ctx.save(); ctx.translate(cx + face * 11, cy - 16 + bob); ctx.rotate(face * tool.a); ctx.strokeStyle = tool.c; ctx.lineWidth = tool.w; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(face * tool.l, -4); ctx.stroke(); ctx.restore(); }
+    const hx = cx + face * (12 + lunge * 4), hy = cy - 7 + bob, ws = w?.icon[0], long = ws === 'rifle' || ws === 'flamer';
+    const off = p.o && !p.anim ? ITEMS[p.o]?.icon[0] : null;
+    if (off && off !== 'scope') drawHeld(ctx, p.o!, cx - face * 11, off === 'dagger' ? hy : hy - 3, off === 'dagger' ? -face : face, p.offAt && now >= p.offAt ? Math.max(0, 1 - (now - p.offAt) / 300) : 0);
+    const swing = Math.max(0, 1 - (now - p.swingAt) / 300);
+    if (w && !p.anim && drawHeld(ctx, p.w!, long ? cx + face * 5 : hx, long ? hy - 3 : hy, face, swing)) {
+      if (off === 'scope') drawHeld(ctx, p.o!, hx + face * (9 - swing * 3), hy - 8 - swing * 3, face); // the sight sits on top of the gun
+    } else if (tool) { ctx.save(); ctx.translate(cx + face * 11, cy - 16 + bob); ctx.rotate(face * tool.a); ctx.strokeStyle = tool.c; ctx.lineWidth = tool.w; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(face * tool.l, -4); ctx.stroke(); ctx.restore(); }
   } else {
     drawHuman(cx, cy, ar ? ar.icon[1] : SUIT[lk[1]] ?? SUITS[0], ACCENT[lk[2]] ?? '#5fd4c4', face, p.walk, hopType ? null : tool, hm?.icon[1], lg?.icon[1], back, p.moving, w?.range ? 0 : lunge,
       { tank: p.bk && ITEMS[p.bk] ? ITEMS[p.bk].icon[1] : undefined, skin: SKIN[lk[0]] ?? SKIN[0], head: lk[3], body: lk[4], accent: ACCENT[lk[2]] ?? '#5fd4c4', off: p.o ?? null, hop: hopType, offSwing: p.offAt && now >= p.offAt ? Math.max(0, 1 - (now - p.offAt) / 300) : 0 });
