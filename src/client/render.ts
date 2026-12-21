@@ -397,9 +397,18 @@ export function render(c: CanvasRenderingContext2D, scene: Scene, cw: number, ch
     if (k >= 0) {
       const o = world.objs[k], L = OBJ_LIGHT[o.type];
       if (o.type.startsWith('ag_')) items.push([d + 1.01, () => drawObstacle(o, cx, cy, t)]);
-      else if (o.type === 'stargate' || o.type === 'supergate') items.push([d + 1.01, () => drawGate(o, cx, cy, t, now)]);
+      else if (o.type === 'stargate' || o.type === 'supergate') items.push([d + 1.01, () => {
+        const up = o.type === 'supergate' ? S.superUp : S.ringUp || S.world.id !== 'kessra';
+        if (!up || S.dials.has(o.id) || !drawSprite(ctx, 'obj_' + o.type, cx, cy, { h: o.type === 'supergate' ? 176 : 132 })) drawGate(o, cx, cy, t, now);
+      }]);
       else if (OBJ[o.type].npc) items.push([d + 1.01, () => { shadow(cx, cy + 14, 13); if (!drawSprite(ctx, o.type, cx, cy, { h: VEYL.has(o.type) ? 66 : 58 })) big(cx, cy, () => drawObj(o, cx - T / 2, cy - T / 2 + 2, t)); }]);
-      else items.push([d + 1.01, () => big(cx, cy, () => drawObj(o, cx - T / 2, cy - T / 2 + 2, t))]);
+      else items.push([d + 1.01, () => {
+        const H: Record<string, number> = { cruiser: 118, ark: 118, hulk: 92, tanks: 84, void_tear: 92, lair: 88, shrine: 80, relic: 84, vael_forge: 72, derelict: 76, light_altar: 68, hydro: 66, market: 64, board: 60, pad: 44, debris: 52, wreck: 54 };
+        const dep = S.dep.has(o.id);
+        shadow(cx, cy + 14, 16);
+        if (!drawSprite(ctx, 'obj_' + o.type, cx, cy, { h: H[o.type] ?? 56, alpha: dep ? .38 : 1, filter: dep ? 'grayscale(.8) brightness(.7)' : undefined }))
+          big(cx, cy, () => drawObj(o, cx - T / 2, cy - T / 2 + 2, t));
+      }]);
       hitBoxes.push({ x0: cx - 26, y0: cy - 46, x1: cx + 26, y1: cy + 16, tx: x, ty: y, d: d + 1.01 });
       if (L && !S.dep.has(o.id)) lights.push({ x: cx, y: cy - 14, r: L[0] * (1 + .06 * Math.sin(t * 3 + o.x)), c: L[1], k: L[2] });
       if (OBJ[o.type].npc) npcTags.push([cx, cy, OBJ[o.type].name, VEYL.has(o.type)]);
@@ -441,7 +450,11 @@ export function render(c: CanvasRenderingContext2D, scene: Scene, cw: number, ch
       const tx = p.px - p.face * .9, ty = p.py + .7, k = Math.min(1, (p.petT ? now - p.petT : 16) / 1000 * 4); p.petT = now;
       p.petX! += (tx - p.petX!) * k; p.petY! += (ty - p.petY!) * k;
       const [qx, qy] = scr(p.petX!, p.petY!), pt = PETS[p.pet], mov = Math.hypot(tx - p.petX!, ty - p.petY!) > .05;
-      items.push([depth(p.petX! + .5, p.petY! + .5) + .02, () => drawPet(pt.kind, pt.color, qx, qy, t, mov, p.face)]);
+      items.push([depth(p.petX! + .5, p.petY! + .5) + .02, () => {
+        shadow(qx, qy + 13, 9);
+        if (!drawSprite(ctx, p.pet!, qx, qy, { h: 34, flip: p.face < 0, bob: mov ? -Math.abs(Math.sin(t * 9 + p.id)) * 3.5 : Math.sin(t * 2.4 + p.id) * 1.2 }))
+          drawPet(pt.kind, pt.color, qx, qy, t, mov, p.face);
+      }]);
       if (pt.kind === 'wisp' || pt.kind === 'orb') lights.push({ x: qx, y: qy - 10, r: 50, c: pt.color, k: .6 });
     }
     hopPos(p, now);
