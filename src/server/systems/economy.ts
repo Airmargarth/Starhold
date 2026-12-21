@@ -3,6 +3,7 @@
 import { TANKS, hasTank, BOUNTY_SHOP, CROPS, plotCount, ENEMY, unnote, INV_SIZE, ITEMS, combatLevel, isItem, type EnemyKind, type ItemId } from '../../shared/data.ts';
 import type { C2S } from '../../shared/protocol.ts';
 import { mail, meta, touchMeta, updateOffline } from '../store.ts';
+import { questEvent } from './questing.ts';
 import { type Game, type Player, int, GEM_DROP, MARKET_TAX, MARKET_MAX, the } from '../game.ts';
 // ---------- the market board: sell to other pilots, even while they are offline ----------
 export function marketView(game: Game, p: Player) {
@@ -21,6 +22,7 @@ export function marketOp(game: Game, p: Player, m: Extract<C2S, { t: 'market' }>
     game.removeItem(p, id, qty);
     meta.market.push({ id: meta.nextId++, seller: p.name, item: base, qty, price: m.price, at: Date.now() }); touchMeta();
     game.msg(p, `You list ${qty.toLocaleString()} × ${ITEMS[base].name.toLowerCase()} at ${m.price.toLocaleString()} credits each.`, 'g');
+    questEvent(game, p, { k: 'list' });
     return game.hub.sendMarket();
   }
   const l = meta.market.find(x => x.id === m.id); if (!l) { game.msg(p, 'That listing is gone.'); return marketView(game, p); }
@@ -106,7 +108,7 @@ export function hydroOp(game: Game, p: Player, op: string, plot: number, slot?: 
     const id = p.save.inv[slot!]; const c = id ? CROPS.find(x => x.seed === unnote(id)) : null; if (!id || !c) return;
     if (L < c.lvl) return game.msg(p, `You need Hydroponics level ${c.lvl} to plant that.`, 'w');
     game.removeItem(p, id, 1); plots[plot] = { seed: c.seed, at: Date.now() }; p.dirty = true;
-    game.gainXp(p, 'hydro', c.xpPlant);
+    game.gainXp(p, 'hydro', c.xpPlant); questEvent(game, p, { k: 'plant' });
     game.msg(p, `You plant the ${c.name.toLowerCase()} seed. It will be ready in ${c.mins >= 60 ? `${c.mins / 60} hour${c.mins > 60 ? 's' : ''}` : `${c.mins} minutes`}.`);
   } else if (op === 'harvest') {
     const pl = plots[plot]; if (!pl) return;

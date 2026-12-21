@@ -217,7 +217,9 @@ export function drawEnemy(e: REnemy, t: number, now: number) {
     ctx.save(); ctx.shadowColor = '#eef2ff'; ctx.shadowBlur = 10; ctx.fillStyle = '#eef2ff'; ctx.fillRect(cx - 5 + f * 2, cy - 28, 10, 3);
     ctx.strokeStyle = '#dfe6ff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(cx - 6, cy - 16); ctx.lineTo(cx, cy - 8); ctx.lineTo(cx + 5, cy - 14); ctx.stroke(); ctx.restore();
     ctx.fillStyle = '#5e5a6c'; ctx.fillRect(cx + f * 16 - 4, cy - 18 + b, 8, 18);
-  } else if (e.kind === 'queen') {
+  } else if (e.kind === 'queen' || e.kind === 'queen_echo') {
+    // the echo is a smaller, see-through memory of the Queen
+    if (e.kind === 'queen_echo') { ctx.globalAlpha = .6 + Math.sin(t * 3) * .1; }
     const pulse = 1 + Math.sin(t * 2) * .04 + sw * .12; shadow(cx, cy + 16, 34, 12);
     ctx.save(); ctx.translate(cx, cy - 6); ctx.scale(pulse, pulse);
     ctx.strokeStyle = '#4a2a60'; ctx.lineWidth = 4; ctx.lineCap = 'round';
@@ -235,4 +237,5 @@ export function drawEnemy(e: REnemy, t: number, now: number) {
     ctx.save(); ctx.shadowColor = '#ff6b4a'; ctx.shadowBlur = 10; ctx.fillStyle = '#ff6b4a'; ctx.fillRect(cx - 6 + f * 2, cy - 27, 12, 3); ctx.restore();
     ctx.save(); ctx.translate(cx + f * 14, cy - 14); ctx.rotate(f * (-.3 + sw)); ctx.fillStyle = '#9096a4'; ctx.fillRect(-3, 0, 6, 16); ctx.restore();
   }
+  ctx.globalAlpha = 1;
 }

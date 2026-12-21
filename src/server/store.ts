@@ -200,10 +200,10 @@ export function repair(s: Partial<PlayerSave> & { quest?: unknown }): PlayerSave
   out.locked = Array.isArray(s.locked) ? [...new Set(s.locked.filter(isItem))].slice(0, 200) : [];
   const h = (s.heir ?? {}) as Partial<PlayerSave['heir']>; out.heir = { acc: Number(h.acc) || 0, pow: Number(h.pow) || 0, def: Number(h.def) || 0, g: Array.from({ length: 5 }, (_, i) => Number(h.g?.[i]) || 0) };
   out.plots = Array.from({ length: 6 }, (_, i) => { const pl = Array.isArray(s.plots) ? s.plots[i] : null; return pl && CROPS.some(c => c.seed === pl.seed) && Number.isFinite(pl.at) ? { seed: pl.seed, at: pl.at } : null; });
-  // The story was rewritten around the Veyl and the glyphs: everyone starts it again from the tutorial.
-  // Skills, items and credits are kept. Pilots off on Vesper or Zenith come home to Haven Outpost.
+  // The story was rewritten (version 2: the Veyl and the glyphs; version 3: the First Night on Kessra campaign):
+  // everyone starts it again from the beginning. Skills, items and credits are kept. Pilots off-world come home to Haven Outpost.
   if (storyV < STORY_VERSION) {
-    out.quests = {}; out.gates = []; out.raised = []; out.addresses = []; out.glyphs = []; out.agility = false; out.debris = [];
+    out.quests = {}; delete out.stats.firstRare; out.gates = []; out.raised = []; out.addresses = []; out.glyphs = []; out.agility = false; out.debris = [];
     out.pads = out.pads.filter(p => ['outpost', 'bazaar', 'ember', 'frost'].includes(p));
     if (out.world !== 'kessra') { out.world = 'kessra'; out.pos = [...START]; }
     out.storyV = STORY_VERSION;

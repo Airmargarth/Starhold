@@ -14,7 +14,7 @@ import { eventTick, startEvent, miniDone } from './systems/events.ts';
 import { forge, gemFor } from './systems/forge.ts';
 import { jobXp, jobOp, readScroll, secret, ability, jobTick, jobShield, stabilise, heirGrade } from './systems/jobs.ts';
 import { logGet, rollScroll, rollPet, loadout, achTick } from './systems/progress.ts';
-import { questEvent, talk, questOp, checkVisits, ensureJobs, jobEvent } from './systems/questing.ts';
+import { chooseKit, questEvent, talk, questOp, checkVisits, ensureJobs, jobEvent } from './systems/questing.ts';
 import { chat, pm, friend, inspect, tradeMsg, tradeOffer, sendTrade, cancelTrade } from './systems/social.ts';
 import { useGate, dial, openPads, travel, gateTravel, obstacle, land, shrine, onStep, puzzleDone, debris } from './systems/travel.ts';
 
@@ -83,6 +83,8 @@ export interface Hub {
   nextBoss(): number;
 }
 export const MARKET_TAX = .02, MARKET_MAX = 10;
+/** The Hollow Queen while the opening campaign is running: health share (plus more per extra pilot), damage share, extra warning ticks. */
+export const CAMPAIGN_QUEEN = { hp: .3, perPilot: .35, dmg: .45, warn: 2 };
 /** Gem types that drop: Insight gems (xp) are only ever found by luck while mining. */
 export const GEM_DROP = ['luck', 'fury', 'focus', 'guard'];
 export const int = (v: unknown, lo: number, hi: number) => Number.isInteger(v) && (v as number) >= lo && (v as number) <= hi;
@@ -213,10 +215,10 @@ export class Game {
       case 'sellCargo': if (p.ui === 'shop') this.sellCargo(p); break;
       case 'buy': if (p.ui === 'shop' && isItem(m.item)) this.buy(p, m.item); break;
       case 'craft': if (m.station in CRAFT && p.ui === m.station && int(m.idx, 0, CRAFT[m.station].length - 1) && int(m.n, 1, 28)) this.startCraft(p, m.station, m.idx, m.n); break;
-      case 'quest': if (p.ui === 'quest' && typeof m.q === 'string' && QUESTS[m.q]) questOp(this, p, m.q, m.op); break;
+      case 'quest': if (p.ui === 'quest' && typeof m.q === 'string' && QUESTS[m.q]) { if (m.op === 'kit') chooseKit(this, p, m.q, m.kit); else questOp(this, p, m.q, m.op); } break;
       case 'confirm': { const c = p.confirm; p.confirm = null; if (c && c.id === m.id && m.yes) c.run(); break; }
       case 'style': if (m.v === 'attack' || m.v === 'strength' || m.v === 'defence') { p.save.style = m.v; p.dirty = true; } break;
-      case 'auto': p.auto = !!m.on; if (!p.auto) p.autoLoot = []; this.send(p, { t: 'auto', on: p.auto }); this.msg(p, p.auto ? 'Auto mode on: you will keep gathering or fighting the same thing, and pick up your loot, until your cargo is full.' : 'Auto mode off.'); break;
+      case 'auto': p.auto = !!m.on; if (!p.auto) p.autoLoot = []; else questEvent(this, p, { k: 'auto' }); this.send(p, { t: 'auto', on: p.auto }); this.msg(p, p.auto ? 'Auto mode on: you will keep gathering or fighting the same thing, and pick up your loot, until your cargo is full.' : 'Auto mode off.'); break;
       case 'look': if (m.look && typeof m.look === 'object') { p.save.look = cleanLook({ ...m.look, made: true }); p.dirty = true; } break;
       case 'chat': {
         // local testing only: "/event bunny" etc. when the server runs with DEV_EVENTS=1
@@ -358,7 +360,8 @@ export class Game {
     const it = ITEMS[id];
     if ((op === 'drop' || op === 'dropAll' || op === 'sell' || op === 'sellAll') && this.isLocked(p, id)) return this.msg(p, `Your ${it.name.toLowerCase()} is locked. Right-click it and choose Unlock first.`, 'w');
     if (op === 'eat' && it.heal) {
-      if (p.save.hp >= p.maxHp) return this.msg(p, 'Your health is already full.');
+      // at full health you can't eat, unless a quest is waiting for you to (the tutorial must never stall on a full health bar)
+      if (p.save.hp >= p.maxHp && ![...this.active(p)].some(([, , st]) => st.k === 'eat')) return this.msg(p, 'Your health is already full.');
       const fh = Math.round(it.heal * (p.save.job === 'lifeweaver' ? 1.35 : p.save.job === 'medic' ? 1.2 : 1));
       p.save.inv[slot] = null; p.save.hp = Math.min(p.maxHp, p.save.hp + fh); p.cd = Math.max(p.cd, 2); p.dirty = true;
       this.msg(p, `You eat the ${it.name.toLowerCase()}. It restores ${fh} health.`, 'g');
@@ -610,7 +613,7 @@ export class Game {
       }
       const ui = a.alt && d.alt ? d.alt.ui : d.ui;
       if (ui) {
-        p.action = null;
+        p.action = null; questEvent(this, p, { k: 'use', obj: o.type });
         if (ui === 'pads') openPads(this, p, o);
         else if (ui === 'shop') this.setUi(p, 'shop', o.type);
         else if (ui === 'jobs') { ensureJobs(this, p); this.setUi(p, 'jobs'); }
@@ -638,6 +641,8 @@ export class Game {
         jobEvent(this, p, 'gather', o.type);
         const lk = 1 + p.stats().luck / 100, rare = rollRare(d.skill, d.lvl!, p.lvl(d.skill), Math.random() / lk, Math.random() / lk);
         if (rare) this.rareFind(p, rare, d.skill);
+        // the opening campaign's promise: the second cobalt you ever mine for Vale holds a rare find, and everyone hears
+        else if (it === 'cobalt' && !p.save.stats.firstRare && p.save.quests.cobalt && !p.save.quests.cobalt.done && p.save.quests.cobalt.step === 0 && p.save.quests.cobalt.n >= 2) { p.save.stats.firstRare = 1; this.rareFind(p, 'void_opal', 'mining'); }
         if (d.skill === 'mining' && Math.random() < (1 + p.stats().luck / 100) * (1 + p.lvl('mining') / 99) / 2500) {
           // sheer luck: an Insight gem (xp in every skill) in the rock
           const L = d.lvl!, tier = L < 30 ? 1 : L < 60 ? 2 : L < 90 ? 3 : Math.random() < .15 ? 4 : 3, gem = `gem_insight_${tier}`;
@@ -882,7 +887,10 @@ export class Game {
     this.damage(p, e, raw ? Math.max(1, Math.round(raw * (1 - st.dr / 100))) : 0);
   }
   fightBack(p: Player, e: Enemy) { if (!p.action && !p.path.length && !p.trade && !p.hop && !p.puzzle) p.action = { type: 'fight', e }; }
+  /** Boss fights in the opening campaign hit softer and warn longer (see startArena). */
+  soft = { dmg: 1, warn: 0 };
   damage(p: Player, e: Enemy, dmg: number, tele = false) {
+    if (this.soft.dmg !== 1 && dmg > 0) dmg = Math.max(1, Math.round(dmg * this.soft.dmg));
     dmg = jobShield(this, p, dmg, tele);
     p.save.hp = Math.max(0, p.save.hp - dmg); p.dirty = true;
     this.splats.push({ on: 'p', id: p.id, d: dmg });
@@ -893,6 +901,8 @@ export class Game {
     this.broadcast({ t: 'msg', text: `${p.name} was knocked out and beamed home.` });
     p.save.hp = p.maxHp; p.path = []; this.stop(p); p.puzzle = null; p.course = null; p.dial = null;
     for (const e of this.enemies) if (e.target === p.id) e.target = null;
+    // during the opening campaign a knockout is a lesson: nothing is lost, and the lair is right there to try again
+    if (!p.save.quests.hollow?.done) this.msg(p, 'Knocked out, but you keep everything. Heal up (the med pod in the outpost is instant) and try again.', 'g');
     if (this.arena) return this.hub.leaveArena(p, true);
     this.msg(p, this.mapId === 'kessra' ? 'Your suit beacon fires and pulls you back to Haven Outpost.' : 'Your suit beacon fires and pulls you back to base.', 'w');
     [p.x, p.y] = this.respawnPoint();
@@ -989,6 +999,10 @@ export class Universe implements Hub {
     const crew = [leader, ...this.groupMates(leader).filter(q => q.game === from && !q.trade)];
     const arena = new Game(`arena_${boss}`, this, { boss, origin: from, exit, won: 0 });
     this.arenas.add(arena);
+    // the opening campaign's bosses scale to the group: the echo for groups, and the real Queen while anyone is still in the campaign
+    const n = crew.length, scale = (mult: number) => { for (const e of arena.enemies) if (e.kind === boss) { e.mhp = Math.round(ENEMY[boss].hp * mult); e.hp = e.mhp; } };
+    if (boss === 'queen_echo') scale(1 + .6 * (n - 1));
+    if (boss === 'queen' && crew.some(q => !q.save.quests.hollow?.done)) { scale(CAMPAIGN_QUEEN.hp + CAMPAIGN_QUEEN.perPilot * (n - 1)); arena.soft = { dmg: CAMPAIGN_QUEEN.dmg, warn: CAMPAIGN_QUEEN.warn }; }
     const [cx, cy] = ARENA_CENTER;
     const st = arena.world.start;
     crew.forEach((q, i) => {

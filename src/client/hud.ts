@@ -1,6 +1,6 @@
 // Things pinned over the game view: the quest tracker, the target frame, the timers panel, the shortcuts help,
 // the low-health pulse, friend toasts and gentle "what next?" pointers. main.ts feeds it the state each tick.
-import { CROPS, ENEMY, OBJ, SKILLS, SKILL_NAME, TANKS, combatLevel, levelOf, maxLevel, type EnemyKind, type PlayerSave, type SkillId } from '../shared/data.ts';
+import { CRAFT, CROPS, ENEMY, OBJ, SKILLS, SKILL_NAME, TANKS, combatLevel, levelOf, maxLevel, type EnemyKind, type PlayerSave, type SkillId } from '../shared/data.ts';
 import { COURSES, SHRINE_LVL, WORLDS, type World, type WorldId } from '../shared/world.ts';
 import { QUESTS, stepNeed, stepText, stepHint, type Step } from '../shared/quests.ts';
 import { GLYPH_WORLD } from '../shared/glyphs.ts';
@@ -35,6 +35,11 @@ export function stepGoal(s: Step | null, world: World, from: { x: number; y: num
     case 'kill': { const n = nearest(world.spawns.filter(sp => sp.kind === s.enemy)); return n ? { x: n.x, y: n.y, exact: false } : null; }
     case 'gather': { const n = nearest(world.objs.filter(o => OBJ[o.type].loot?.some(([i]) => i === s.item))); return n ? { x: n.x, y: n.y, exact: false } : null; }
     case 'lap': { const c = world.courses[s.course]?.[0]; return c ? { x: c.x, y: c.y, exact: true } : null; }
+    case 'use': case 'plant': case 'list': case 'forge': case 'bank': {
+      const type = s.k === 'use' ? s.obj : s.k === 'plant' ? 'hydro' : s.k === 'list' ? 'market' : s.k === 'forge' ? 'fab' : 'locker';
+      const n = nearest(world.objs.filter(o => o.type === type)); return n ? { x: n.x, y: n.y, exact: true } : null;
+    }
+    case 'make': { const st = (['refinery', 'fab', 'galley', 'loom', 'mesh'] as const).find(t => CRAFT[t].some(r => r.out === s.item)); const n = st ? nearest(world.objs.filter(o => o.type === st)) : null; return n ? { x: n.x, y: n.y, exact: true } : null; }
     case 'glyph': case 'glyphs': return null;
     default: return null;
   }

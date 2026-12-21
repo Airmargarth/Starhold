@@ -15,7 +15,7 @@ const objOf = (t: string) => g.world.objs.find(o => o.type === t)!;
 const nextTo = (t: string) => { const o = objOf(t); return [o.x + (g.world.passable(o.x + 1, o.y) ? 1 : -1), o.y] as [number, number]; };
 
 // a pilot standing next to Armourer Kade
-const s = freshSave(); s.credits = 5000; s.pos = nextTo('kade'); s.quests.first_steps = { step: 11, n: 0, done: true };
+const s = freshSave(); s.credits = 5000; s.pos = nextTo('kade'); s.quests.first_night = { step: 9, n: 0, done: true };
 const p = g.join(fake(), 'Tester', s);
 g.handle(p, { t: 'obj', id: objOf('kade').id }); run(2);
 check(p.ui === 'quest' && p.uiQuest === 'business', `Talk-to Kade opens his quest (${p.ui} ${p.uiQuest})`);

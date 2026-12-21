@@ -122,6 +122,7 @@ const BASE_ITEMS: Record<string, ItemDef> = {
   sovereign_blade: { name: 'Sovereign blade', value: 40000, slot: 'weapon', acc: 124, pow: 80, spd: 4, req: ['attack', 95], icon: ['blade', '#ffffff'], examine: 'The Sovereign\'s own sword. It hums with starlight.' },
   sovereign_crown: { name: 'Sovereign crown', value: 40000, slot: 'head', def: 150, req: ['defence', 95], icon: ['helmet', '#ffe08a'], examine: 'The crown of a dead empire. Defence +150.' },
   warden_edge: { name: "Warden's edge", value: 6000, slot: 'weapon', acc: 72, pow: 46, spd: 4, req: ['attack', 55], icon: ['blade', '#dff6ff'], examine: 'A blade of living ice from the Rift Warden.' },
+  echo_locket: { name: 'Echo locket', value: 500, slot: 'neck', acc: 6, pow: 4, def: 4, icon: ['amulet', '#c89aff'], examine: 'A shard of the Hollow Queen\'s memory, hung on a cord. It hums when red tiles are near.' },
   queen_carapace: { name: "Queen's carapace", value: 2400, slot: 'body', def: 64, req: ['defence', 35], icon: ['plate', '#b07ae0'], examine: 'Chitin from the Hollow Queen. Light as foam, hard as hull plate.' },
   // rare finds: each gathering action has a small chance of turning one up (see RARES below)
   void_opal: { name: 'Void opal', value: 2500, rare: true, icon: ['gem', '#c89aff'], examine: 'A rare gem with a little galaxy trapped inside. Cut it into an amulet.' },
@@ -701,7 +702,7 @@ export const OBJ: Record<ObjType, ObjDef> = {
 };
 
 // ---- Enemies ----
-export type EnemyKind = 'drone' | 'rat' | 'crawler' | 'sentinel' | 'stalker' | 'golem' | 'hound' | 'wraith' | 'queen' | 'warden'
+export type EnemyKind = 'drone' | 'rat' | 'crawler' | 'sentinel' | 'stalker' | 'golem' | 'hound' | 'wraith' | 'queen' | 'queen_echo' | 'warden'
   | 'stinger' | 'brute' | 'shade' | 'hydra' | 'seraph' | 'devourer' | 'sovereign' | 'guardian' | 'colossus' | 'goldbot' | 'behemoth' | 'leviathan' | 'starwyrm' | 'voidling' | 'nightstalker' | 'eclipse_knight' | 'abyss_titan' | 'empress' | 'overseer' | 'overseer_mk2' | 'overseer_omega';
 /** circle: around every player. nova: around the boss. ring: everywhere except close to the boss. cross: lines through the boss. */
 export type TelePattern = 'circle' | 'nova' | 'ring' | 'cross';
@@ -747,6 +748,8 @@ export const ENEMY: Record<EnemyKind, EnemyDef> = {
   hound: { name: 'Magma hound', lvl: 38, hp: 80, att: 34, def: 30, max: 10, spd: 4, aggro: 4, resp: 35, drops: [['credits', 90, 180, 1], ['emberite', 1, 1, .45], ['emberroot', 1, 2, .35], ['chitin', 1, 2, .4], ['reactor_cell', 1, 1, .05]], examine: 'Its breath is literally on fire.' },
   wraith: { name: 'Rime wraith', lvl: 50, hp: 110, att: 46, def: 44, max: 13, spd: 5, aggro: 4, resp: 40, drops: [['credits', 140, 260, 1], ['cryonite', 1, 1, .45], ['frostberry', 1, 2, .5], ['reactor_cell', 1, 1, .1]], examine: 'A shape of frost that hates warmth.' },
   warden: { name: 'The Rift Warden', boss: true, leash: 30, tele: { every: 8, warn: 3, r: 3, dmg: [18, 28], pats: ['circle', 'cross', 'nova'], msg: 'The Rift Warden lifts its fists. Frost is coming!' }, lvl: 62, hp: 1500, att: 56, def: 54, max: 18, spd: 5, aggro: 30, resp: 999999, drops: [['warden_eye', 1, 1, 0.04], ['rift_bangle', 1, 1, 0.025], ['credits', 1500, 3000, 1], ['cryonite', 4, 7, 1], ['reactor_cell', 1, 2, 1], ['frostberry_tart', 2, 4, 1], ['warden_edge', 1, 1, .3]], examine: 'An ancient guardian of ice and old machinery.' },
+  // a training boss for the opening campaign: slow warnings, soft hits, and a signature drop every time
+  queen_echo: { name: 'Echo of the Queen', boss: true, story: true, leash: 30, tele: { every: 10, warn: 5, r: 1, dmg: [2, 4], pats: ['circle', 'cross'], msg: 'The echo swells. Red tiles: step off them!' }, lvl: 18, hp: 160, att: 12, def: 10, max: 4, spd: 5, aggro: 30, resp: 999999, drops: [['echo_locket', 1, 1, 1], ['credits', 150, 300, 1], ['chitin', 2, 3, 1], ['glowcap_stew', 2, 2, 1]], examine: 'A memory of the Hollow Queen, thin as smoke. It still remembers how to fight.' },
   queen: { name: 'The Hollow Queen', boss: true, leash: 30, tele: { every: 8, warn: 3, r: 2, dmg: [12, 20], pats: ['circle', 'cross'], msg: 'The Hollow Queen swells. Spores are coming!' }, lvl: 45, hp: 650, att: 42, def: 40, max: 14, spd: 5, aggro: 30, resp: 999999, drops: [['queen_locket', 1, 1, 0.04], ['chitin_cuff', 1, 1, 0.025], ['credits', 400, 800, 1], ['xenite', 2, 4, 1], ['circuit', 3, 5, 1], ['chitin', 4, 6, 1], ['spore_pie', 2, 3, 1], ['reactor_cell', 1, 1, .5], ['queen_carapace', 1, 1, .25]], examine: 'The fungus remembers what it ate. All of it.' },
 };
 
@@ -933,7 +936,7 @@ export interface PlayerSave {
   eatAt: number;                          // auto mode eats below this % of health (0 = never)
   locked: ItemId[];                       // items that selling and dropping will never touch
 }
-export const STORY_VERSION = 2;
+export const STORY_VERSION = 3;
 export const INV_SIZE = 28;
 export const START: [number, number] = [14, 30];
 export function freshSave(): PlayerSave {

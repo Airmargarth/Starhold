@@ -59,7 +59,7 @@ check(shield(kit, 100, true) < 100 && shield(kit, 100, false) === 100, `the Engi
 const arena = (() => { u.startArena(nova, 'queen', k, [11, 51]); return nova.game; })();
 check(arena !== k && [nova, pax, remi, kit, ash].every(p => p.game === arena), 'the group enters an arena');
 const boss = arena.enemies[0]; boss.target = nova.id; castTele(arena, boss);
-const tl = arena.teles[0]; check(tl.at - tl.from === ENEMY.queen.tele!.warn + 1, 'with a Scout close by, red tiles give a tick more warning');
+const tl = arena.teles[0]; check(tl.at - tl.from === ENEMY.queen.tele!.warn + 1 + arena.soft.warn, 'with a Scout close by, red tiles give a tick more warning');
 for (const p of [...arena.players.values()]) u.leaveArena(p, false);
 
 // ---------- epic scrolls: 3 places ----------

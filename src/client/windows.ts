@@ -205,6 +205,13 @@ export function drawWin() {
     const step = st && !st.done ? d.steps[st.step] : null;
     if (!st) h = `<h2>${esc(who)}</h2><h3>${esc(d.name)} <small class="hint">${d.chain === 'main' ? 'Main story' : 'Side quest'} · ${esc(d.rec)}</small></h3><p class="say">"${esc(d.intro)}"</p><ul>${d.steps.map(s => `<li>${esc(stepText(s, save!))}</li>`).join('')}</ul>${reward}<button class="btn" id="qa">I'll do it</button> <button class="btn alt" id="qn">Not now</button>`;
     else if (st.done) h = `<h2>${esc(who)}</h2><h3>${esc(d.name)} ✓</h3><p class="say">"${esc(d.outro)}"</p><button class="btn alt" id="qn">Thanks</button>`;
+    else if (step && step.k === 'kit') {
+      const kit = (k: string, items: ItemId[], title: string, blurb: string) => `<button class="kit" data-kit="${k}"><span class="ki">${items.map(i => `<img src="${ICON[i].u}" alt="">`).join('')}</span><b>${title}</b><small>${blurb}</small></button>`;
+      h = `<h2>${esc(who)}</h2><h3>${esc(d.name)}</h3><p class="say">"Pick your kit. You can always make the others later at the fabricator."</p><div class="kits">
+        ${kit('blade', ['ferrite_blade', 'ferrite_dagger'], 'Blade and dagger', 'Fast melee: your dagger strikes right after your blade. The most damage to one target.')}
+        ${kit('gun', ['ferrite_pistol', 'ferrite_sight'], 'Pistol and sight', 'Shoot from range and stay out of reach. Trains Ranged.')}
+        ${kit('shield', ['ferrite_blade', 'ferrite_shield'], 'Blade and shield', 'Steady melee: the most armour, the fewest knockouts.')}</div>`;
+    }
     else if (step && (step.k === 'talk' || step.k === 'give') && step.npc === npc) {
       const ready = step.k === 'talk' || Object.entries(step.items).every(([i, q]) => count(i) >= q);
       h = `<h2>${esc(who)}</h2><h3>${esc(d.name)}</h3><p class="say">"${esc(step.k === 'give' && !ready ? `I still need ${stepText(step, save!).replace(/^Bring /, '').replace(/ to .*$/, '')}.` : step.say)}"</p>${step.k === 'give' ? `<ul>${stepLine(step, st.n)}</ul>` : ''}${ready ? `<button class="btn" id="qc">${step.k === 'give' ? 'Hand it over' : 'Continue'}</button>` : '<button class="btn alt" id="qn">Back to work</button>'}`;
@@ -260,6 +267,7 @@ export function drawWin() {
   win.querySelector<HTMLInputElement>('#onlycan')?.addEventListener('change', e => { pane.onlyCan = (e.target as HTMLInputElement).checked; drawWin(); });
   win.querySelector<HTMLButtonElement>('#qa')?.addEventListener('click', () => send({ t: 'quest', op: 'accept', q: uiQuest! }));
   win.querySelector<HTMLButtonElement>('#qc')?.addEventListener('click', () => send({ t: 'quest', op: 'continue', q: uiQuest! }));
+  win.querySelectorAll<HTMLButtonElement>('[data-kit]').forEach(b => b.onclick = () => send({ t: 'quest', op: 'kit', q: uiQuest!, kit: b.dataset.kit as 'blade' | 'gun' | 'shield' }));
   win.querySelector<HTMLButtonElement>('#qn')?.addEventListener('click', () => send({ t: 'close' }));
   win.querySelectorAll<HTMLButtonElement>('[data-un]').forEach(b => b.onclick = () => send({ t: 'trade', op: 'unoffer', idx: Number(b.dataset.un) }));
   win.querySelector('#crf')?.addEventListener('submit', e => { e.preventDefault(); send({ t: 'trade', op: 'credits', amount: Math.max(0, Math.floor(Number($<HTMLInputElement>('cramt').value) || 0)) }); });

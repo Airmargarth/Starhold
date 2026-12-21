@@ -154,8 +154,8 @@ function onMessage(m: S2C) {
       everIn = true; logEl.innerHTML = '';
       msg(`Welcome to Haven Outpost, ${m.name}.`, 'y');
       msg('Click to walk or act. Right-click (or long-press) a tile for every option. Press Enter to chat, or type /w name: message to whisper.');
-      if (!m.save.quests.first_steps) msg('Ensign Pip, just inside the outpost, will show you the basics. Look for the yellow marker on your minimap.', 'g');
-      else if (!m.save.quests.first_steps.done) msg('Your tutorial with Ensign Pip is still going. Check the Quests tab.', 'g');
+      if (!m.save.quests.first_night) msg(Object.values(m.save.xp).some(x => x > 5000) ? 'The story has been rewritten as a new campaign, First Night on Kessra. Your skills, items and credits are all still yours. Ensign Pip, just inside the outpost, starts it (the quest tracker, top right, shows the way).' : 'Ensign Pip, just inside the outpost, is waiting for you. The quest tracker, top right, always shows your next step.', 'g');
+      else if (!m.save.quests.hollow?.done) msg('First Night on Kessra: the quest tracker, top right, shows your next step.', 'g');
       renderAll(); suggestSoon(); break;
     case 'self': {
       if (save && m.save.credits > save.credits) sfx.coin();

@@ -27,46 +27,14 @@ const qs = (p: Player, id: string) => p.save.quests[id];
 const L = (p: Player, s: SkillId, lvl: number) => { p.save.xp[s] = Math.max(p.save.xp[s], xpFor(lvl)); };
 
 const nova = u.join(fake('Nova'), 'Nova', freshSave());
-// ---------- the tutorial ----------
-talk(nova, 'pip');
-check(nova.ui === 'quest' && nova.uiQuest === 'first_steps', 'Ensign Pip offers the tutorial, First Steps');
-u.handle(nova, { t: 'quest', op: 'accept', q: 'first_steps' });
-u.handle(nova, { t: 'walk', x: 30, y: 30 }); run(20, () => qs(nova, 'first_steps').step > 0);
-check(qs(nova, 'first_steps').step === 1, 'walking to the door completes the point-and-click step');
-near(nova, 'ferrite'); u.handle(nova, { t: 'auto', on: true }); u.handle(nova, { t: 'obj', id: near(nova, 'ferrite').id });
-run(400, () => qs(nova, 'first_steps').step > 1);
-check(qs(nova, 'first_steps').step === 2, 'mining three ferrite (auto mode moves on to the next rock)');
-u.handle(nova, { t: 'auto', on: false });
-const craft = (station: 'refinery' | 'fab' | 'galley', out: string, n: number) => { near(nova, station); u.handle(nova, { t: 'obj', id: near(nova, station).id }); run(2); u.handle(nova, { t: 'craft', station, idx: CRAFT[station].findIndex(r => r.out === out), n }); run(n * 2 + 3); };
-craft('refinery', 'ferrite_ingot', 2); check(qs(nova, 'first_steps').step === 3, 'refining two ferrite ingots');
-craft('fab', 'ferrite_blade', 1); check(qs(nova, 'first_steps').step === 4, 'fabricating a ferrite blade');
-u.handle(nova, { t: 'item', slot: nova.save.inv.indexOf('ferrite_blade'), op: 'equip' }); check(qs(nova, 'first_steps').step === 5 && nova.save.eq.weapon === 'ferrite_blade', 'equipping it');
-for (let i = 0; i < 2; i++) nova.save.inv[nova.save.inv.indexOf(null)] = 'glowcap'; // (foraging works the same as mining)
-u.handle(nova, { t: 'auto', on: true }); u.handle(nova, { t: 'obj', id: near(nova, 'glowcap').id }); run(300, () => qs(nova, 'first_steps').step > 5); u.handle(nova, { t: 'auto', on: false });
-check(qs(nova, 'first_steps').step === 6, 'picking two glowcaps');
-for (let i = 0; i < 6 && qs(nova, 'first_steps').step === 6; i++) { if (!nova.save.inv.includes('glowcap')) nova.save.inv[nova.save.inv.indexOf(null)] = 'glowcap'; craft('galley', 'glowcap_stew', 1); }
-check(qs(nova, 'first_steps').step === 7, 'cooking a glowcap stew (burnt ones do not count)');
-L(nova, 'attack', 30); L(nova, 'strength', 30); L(nova, 'hull', 30);
-u.handle(nova, { t: 'auto', on: true });
-const drone = k.enemies.find(e => e.kind === 'drone')!; [nova.x, nova.y] = [drone.x + 1, drone.y]; u.handle(nova, { t: 'attack', id: drone.id });
-run(400, () => qs(nova, 'first_steps').step > 7); u.handle(nova, { t: 'auto', on: false });
-check(qs(nova, 'first_steps').step === 8, 'destroying two scrap drones (auto mode attacks the next one)');
-nova.save.hp = 5; nova.save.inv[nova.save.inv.indexOf(null)] = 'ration'; u.handle(nova, { t: 'item', slot: nova.save.inv.indexOf('ration'), op: 'eat' });
-check(qs(nova, 'first_steps').step === 9, 'eating food');
-talk(nova, 'locker'); u.handle(nova, { t: 'item', slot: nova.save.inv.findIndex(x => x), op: 'deposit' });
-check(qs(nova, 'first_steps').step === 10, 'storing something in the locker');
-talk(nova, 'pip'); u.handle(nova, { t: 'quest', op: 'continue', q: 'first_steps' });
-check(!!qs(nova, 'first_steps').done, 'talking to Pip again finishes First Steps');
-
-// ---------- the Veyl ----------
+// ---------- the opening (campaign-sim plays all of it; here just enough to reach the Veyl) ----------
+for (const q of ['first_night', 'hammer']) nova.save.quests[q] = { step: 99, n: 0, done: true };
 talk(nova, 'vale'); check(nova.uiQuest === 'signal', 'Commander Vale offers A Strange Signal');
 u.handle(nova, { t: 'quest', op: 'accept', q: 'signal' });
 u.handle(nova, { t: 'walk', x: 38, y: 61 }); run(60, () => qs(nova, 'signal').step > 0);
 check(qs(nova, 'signal').step === 1, 'reaching Lantern Hollow');
 talk(nova, 'ilun'); u.handle(nova, { t: 'quest', op: 'continue', q: 'signal' });
-talk(nova, 'vale'); u.handle(nova, { t: 'quest', op: 'continue', q: 'signal' });
-check(!!qs(nova, 'signal').done, 'meeting Pathfinder Ilun and reporting back');
-check(!nova.save.agility, 'Agility is still locked before the Veyl teach it');
+check(!!qs(nova, 'signal').done, 'meeting Pathfinder Ilun');
 talk(nova, 'ilun'); u.handle(nova, { t: 'quest', op: 'accept', q: 'veyl_way' });
 check(nova.save.agility, 'accepting The Veyl Way unlocks Agility');
 const run1 = k.world.courses.k_run;
@@ -101,7 +69,7 @@ u.handle(nova, { t: 'walk', x: nova.x + 40 > 140 ? nova.x - 40 : nova.x + 40, y:
 check(cheb(before[0], before[1], nova.x, nova.y) >= 9, `at Agility 99 a pilot covers ${cheb(before[0], before[1], nova.x, nova.y)} tiles in one tick`);
 
 // ---------- skip ahead: all of Kessra's glyphs, then the buried ring with a group ----------
-for (const q of ['first_glyph', 'lanes', 'hollow', 'flats', 'warden', 'glyphs_kessra']) nova.save.quests[q] = { step: 9, n: 0, done: true };
+for (const q of ['first_glyph', 'cobalt', 'sharpened', 'echo', 'world_opens', 'hollow', 'flats', 'warden', 'glyphs_kessra']) nova.save.quests[q] = { step: 9, n: 0, done: true };
 nova.save.glyphs = [...GLYPH_WORLD.kessra]; nova.save.addresses = ['vesper', 'kessra'];
 for (const s of ['attack', 'strength', 'defence', 'hull'] as SkillId[]) L(nova, s, 120);
 nova.save.eq = { ...nova.save.eq, weapon: 'starcore_sword', body: 'starcore_body', legs: 'starcore_legs', head: 'starcore_head' };
@@ -234,5 +202,7 @@ check(Math.abs(ENEMY.drone.lvl / 150) < .1, 'higher level enemies give more comb
 const old = { ...freshSave(), world: 'vesper', gates: ['vesper'], quests: { lanes: { stage: 2, kills: {} } }, xp: { ...freshSave().xp, mining: 50000 }, credits: 9999 } as never;
 delete (old as { storyV?: number }).storyV;
 const fixed = repair(old);
-check(fixed.world === 'kessra' && !Object.keys(fixed.quests).length && !fixed.gates.length && fixed.xp.mining === 50000 && fixed.credits === 9999 && fixed.storyV === 2, 'old saves restart the story on Kessra, keeping skills and credits');
+check(fixed.world === 'kessra' && !Object.keys(fixed.quests).length && !fixed.gates.length && fixed.xp.mining === 50000 && fixed.credits === 9999 && fixed.storyV === 3, 'old saves restart the story on Kessra, keeping skills and credits');
+const v2 = repair({ ...freshSave(), storyV: 2, quests: { first_steps: { step: 11, n: 0, done: true }, lanes: { step: 0, n: 3 } }, stats: { firstRare: 1 }, xp: { ...freshSave().xp, attack: 99999 } } as never);
+check(!Object.keys(v2.quests).length && !v2.stats.firstRare && v2.xp.attack === 99999 && v2.storyV === 3, 'pilots from the old opening start First Night on Kessra fresh, keeping their skills');
 console.log(ok ? 'PASS' : 'FAIL'); process.exit(ok ? 0 : 1);

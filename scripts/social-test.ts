@@ -99,8 +99,8 @@ async function main() {
 
   // Hungry Crew quest can be started
   A.send({ t: 'obj', id: obj('pip')[0].id }); await A.until(() => A.ui === 'quest', 20000, 'reach Pip');
-  A.send({ t: 'quest', op: 'accept', q: 'first_steps' }); await A.until(() => !!A.save.quests.first_steps, 3000, 'accept the tutorial');
-  console.log('First Steps accepted from Ensign Pip');
+  A.send({ t: 'quest', op: 'accept', q: 'first_night' }); await A.until(() => !!A.save.quests.first_night, 3000, 'accept First Night');
+  console.log('First Night accepted from Ensign Pip');
 
   // the queen exists and the lair is reachable
   const q = world.objs.find(o => o.type === 'lair' && o.boss === 'queen');

@@ -29,7 +29,8 @@ export interface Achievement { id: string; name: string; desc: string; credits: 
 const A = (id: string, name: string, desc: string, credits: number, prog: Achievement['prog']): Achievement => ({ id, name, desc, credits, prog });
 const maxed = (s: PlayerSave) => SKILLS.filter(([k]) => levelOf(s.xp[k], k) >= 99).length;
 export const ACHIEVEMENTS: Achievement[] = [
-  A('tutorial', 'Fresh pilot', 'Finish First Steps with Ensign Pip.', 200, s => [s.quests.first_steps?.done ? 1 : 0, 1]),
+  A('tutorial', 'Fresh pilot', 'Finish First Night with Ensign Pip.', 200, s => [s.quests.first_night?.done ? 1 : 0, 1]),
+  A('campaign', 'First Night on Kessra', 'Finish the opening campaign: defeat the Hollow Queen and hear the call from Vesper.', 3000, s => [s.quests.hollow?.done ? 1 : 0, 1]),
   A('total100', 'Getting started', 'Reach a total level of 100.', 1000, s => [Math.min(100, totalLevel(s)), 100]),
   A('total500', 'Seasoned', 'Reach a total level of 500.', 10000, s => [Math.min(500, totalLevel(s)), 500]),
   A('total1000', 'Veteran', 'Reach a total level of 1,000.', 50000, s => [Math.min(1000, totalLevel(s)), 1000]),

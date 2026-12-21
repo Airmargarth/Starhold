@@ -6,7 +6,7 @@ A sci-fi, tick-based multiplayer RPG that runs in the browser. It's built for a 
 
 - **Fifteen skills:** Attack, Strength, Defence, Ranged, Health, Mining, Salvage, Foraging, Agility, Refining, Fabrication, Tailoring, Cooking, Bounty and Hydroponics. Combat skills go to 150; the rest stop at 99. Click a skill to see everything it unlocks.
 - **Your own pilot:** pick a helmet, suit, colours and skin when you first log in, and change it any time from the Gear tab.
-- **The story:** a linear main story across four worlds. It starts with Ensign Pip's tutorial (walking, mining, refining, fabricating, cooking, fighting, eating, storage) and continues with Commander Vale and the Veyl, a friendly alien people who have walked these moons for a long time. The Veyl teach you Agility, read the Builder glyphs and help you raise the old spacegates. Side quests come from the vendors.
+- **The story:** a linear main story across four worlds. It opens with **First Night on Kessra**, an authored campaign of about three hours that carries you with no grind walls (see below). Then it continues with the Veyl, a friendly alien people who have walked these moons for a long time: they read the Builder glyphs and help you raise the old spacegates. Side quests come from the vendors.
 - **Agility:** taught by Pathfinder Ilun in *The Veyl Way*. Each level makes you walk faster (five times as fast at 99) and dodge a little more often, and an aura around your pilot grows as you level. Train it on agility courses: the Lantern Run and Rift Run on Kessra, the Canopy Run on Vesper and the Prism Run on Zenith.
 - **Glyphs and spacegates:** 26 Builder glyphs are hidden in agility shrines (Kessra 9, Vesper 9, Zenith 8), each gated by Agility level. The shrine lights its plates in order; step on them in the same order before time runs out. A spacegate needs a seven-glyph address. Learning all of a world's glyphs unlocks its final mission.
 - **Boss arenas:** every boss fights in its own private arena. The group leader starts the fight and brings the group along, after a warning. Bosses telegraph their big attacks with red tiles, giving you 1.8 seconds to get clear. The later bosses are built so that only fast pilots, with high Agility, can escape.
@@ -17,6 +17,25 @@ A sci-fi, tick-based multiplayer RPG that runs in the browser. It's built for a 
 - **Space debris:** five cargo pods on Kessra. Each gives every pilot one cache, scaled to their level.
 - **Playing together:** chat, whispers (`/w name: message`, `/r message`), two-way friend requests (they work for offline pilots too), groups of up to five with health frames in the corner (`/invite name`, `/leave`), shared quest kills for group mates on the same step, inspecting other pilots' levels and gear, and two-step trading.
 - **NPC names** float above their heads in green.
+
+## First Night on Kessra
+
+The opening campaign. Ten chapters, each one a new thing to do, with quest rewards doing the levelling: by the end a pilot is around combat 30 with Mining, Refining and Fabrication past 15, without grinding.
+
+| Chapter | What happens |
+|---|---|
+| First Night | Pick a kit (blade and dagger, pistol and sight, or blade and shield) and fight your first drones within a couple of minutes |
+| Hammer and Ore | Mine, refine and fabricate a full ferrite set (your first set bonus), learn Auto mode, cook, use the locker |
+| A Strange Signal | Find the lights at Lantern Hollow and meet Pathfinder Ilun |
+| The Veyl Way | Agility: run the Lantern Run and feel faster straight away |
+| The First Glyph | Solve a glyph shrine. The Veyl's gift takes Mining, Refining and Fabrication to 15+ |
+| Blue in the Rock | Mine cobalt. The second ore always holds a rare find, and everyone online hears about it. Make a cobalt helmet |
+| Edge and Socket | Upgrade your weapon, drill a socket, set your first gem |
+| Echo of the Hollow | Your first boss: an echo of the Hollow Queen with slow warnings and soft hits, solo-friendly, with a signature locket |
+| The Outpost Wakes | List something on the market, read the job board, plant a seed, see the Hall of Tanks, stand at the buried ring |
+| Queen of the Hollow | The real Queen, scaled to your group, then a call for help from Vesper through the ring |
+
+During the campaign a knockout costs nothing: you keep everything, and the lair is right there to try again. It ends with things to come back to: a crop growing, a listing on the market, daily jobs waiting, eight more glyphs and a ring that needs a key. The story was rewritten for this, so every pilot starts it from the beginning; skills, items and credits are kept.
 
 ## Worlds
 
@@ -192,6 +211,7 @@ The offline sims in `scripts/`:
 
 | Sim | Covers |
 |---|---|
+| `campaign` | a bot plays all of First Night on Kessra with only what the quests give it, both bosses included |
 | `hud` | item locks, cargo sorting, auto-eat threshold, target ids, market last-sold prices |
 | `saves` | background saves never go backwards, off-site upload signing, the sign-in throttle |
 | `story` | tutorial, Veyl, Agility, shrines, arenas, dialling, groups, friends, two-handers |

@@ -30,7 +30,7 @@ function fight(c: Crew, agility: boolean, jobs = false) {
   const g = new Game(`arena_${c.boss}`, undefined, { boss: c.boss, origin, exit: [14, 30], won: 0 });
   let deaths = 0;
   const crew: Player[] = Array.from({ length: c.n }, (_, i) => {
-    const s = freshSave();
+    const s = freshSave(); s.quests.hollow = { step: 3, n: 0, done: true }; // past the campaign: bosses at full strength
     for (const k of ['attack', 'strength', 'defence', 'hull'] as SkillId[]) s.xp[k] = xpFor(c.lvl);
     s.xp.agility = xpFor(c.ag); s.agility = agility; s.hp = c.lvl;
     s.eq = { ...s.eq, weapon: c.weapon, head: `${c.gear}_head`, body: `${c.gear}_body`, legs: `${c.gear}_legs`, hands: `${c.gear}_hands`, feet: `${c.gear}_feet` };

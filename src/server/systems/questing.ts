@@ -1,14 +1,19 @@
 // Quests, daily and weekly jobs.
 // Split out of game.ts: each function takes the Game it runs in.
-import { ITEMS, OBJ, SHOPS, SKILL_NAME, type EnemyKind, type ItemId, type Job, type ObjType, type SkillId } from '../../shared/data.ts';
+import { ITEMS, OBJ, SHOPS, SKILL_NAME, plotCount, type EnemyKind, type ItemId, type Job, type ObjType, type SkillId } from '../../shared/data.ts';
 import { WORLDS, cheb } from '../../shared/world.ts';
 import { QUESTS, dayKey, jobText, lastDoneFor, makeJobs, questFor, stepNeed, stepText, weekKey } from '../../shared/quests.ts';
 import { GLYPH_WORLD } from '../../shared/glyphs.ts';
-import { type Game, type Player, the, lcFirst } from '../game.ts';
+import { type Game, type Player, the, lcFirst, MARKET_MAX } from '../game.ts';
+import { meta } from '../store.ts';
 /** Something happened that a quest step might be waiting for. */
-export function questEvent(game: Game, p: Player, ev: { k: 'gather' | 'make'; item: ItemId } | { k: 'kill' | 'boss'; enemy: EnemyKind } | { k: 'lap'; course: string } | { k: 'equip' | 'eat' | 'bank' }) {
+export function questEvent(game: Game, p: Player, ev: { k: 'gather' | 'make'; item: ItemId } | { k: 'kill' | 'boss'; enemy: EnemyKind } | { k: 'lap'; course: string } | { k: 'equip' | 'eat' | 'bank' | 'auto' | 'list' | 'plant' } | { k: 'forge'; op: string } | { k: 'use'; obj: ObjType }) {
+  // wearing five pieces of one armour type finishes a 'set' step, whatever was equipped last
+  if (ev.k === 'equip') for (const [id, , s] of [...game.active(p)]) if (s.k === 'set' && fullSet(p)) advance(game, p, id);
   for (const [id, st, s] of [...game.active(p)]) {
     const hit = s.k === ev.k && (
+      ev.k === 'forge' ? (s as { op: string }).op === ev.op :
+      ev.k === 'use' ? (s as { obj: ObjType }).obj === ev.obj : true) && (
       ev.k === 'gather' || ev.k === 'make' ? (s as { item: ItemId }).item === ev.item
         : ev.k === 'kill' || ev.k === 'boss' ? (s as { enemy: EnemyKind }).enemy === ev.enemy
           : ev.k === 'lap' ? (s as { course: string }).course === ev.course : true);
@@ -28,12 +33,29 @@ export function advance(game: Game, p: Player, id: string) {
   autoSteps(game, p, id);
 }
 
+const fullSet = (p: Player) => { const b = p.stats().set; return Math.max(b.heavy, b.medium, b.light) >= 5; };
+/** Starting kits for the first chapter: a melee pair, a gun, or sword and board. */
+export const KITS = { blade: ['ferrite_blade', 'ferrite_dagger'], gun: ['ferrite_pistol', 'ferrite_sight'], shield: ['ferrite_blade', 'ferrite_shield'] } as const;
+export function chooseKit(game: Game, p: Player, id: string, kit: keyof typeof KITS) {
+  const st = p.save.quests[id], s = st && !st.done ? QUESTS[id].steps[st.step] : null;
+  if (!s || s.k !== 'kit' || !KITS[kit]) return;
+  const [main, off] = KITS[kit], eq = p.save.eq;
+  for (const [slot, item] of [['weapon', main], ['off', off]] as const) { if (!eq[slot]) eq[slot] = item; else game.giveOrBank(p, item); }
+  if (kit === 'gun') p.save.style = 'attack';
+  game.msg(p, kit === 'blade' ? 'You strap on a ferrite blade and a dagger for your off hand: two quick blades.' : kit === 'gun' ? 'You holster a ferrite pistol and clip a sight beside it. Shoot from range.' : 'You take a ferrite blade and a shield. Slow and steady.', 'g');
+  p.dirty = true; advance(game, p, id);
+}
 /** Steps that may already be done when you reach them, like knowing enough glyphs. */
 export function autoSteps(game: Game, p: Player, id: string) {
   const d = QUESTS[id], st = p.save.quests[id]; if (!st || st.done) return;
   const s = d.steps[st.step]; if (!s) return;
   if (s.k === 'glyph' && p.save.glyphs.length >= s.n) advance(game, p, id);
   else if (s.k === 'glyphs' && GLYPH_WORLD[s.world].every(g => p.save.glyphs.includes(g))) advance(game, p, id);
+  else if (s.k === 'set' && fullSet(p)) advance(game, p, id);
+  else if (s.k === 'auto' && p.auto) advance(game, p, id);
+  // returning pilots may already have every planter busy or a full set of listings: those count, so the story never stalls
+  else if (s.k === 'plant' && p.save.plots.slice(0, plotCount(p.lvl('hydro'))).every(Boolean)) advance(game, p, id);
+  else if (s.k === 'list' && meta.market.filter(l => l.seller === p.name).length >= MARKET_MAX) advance(game, p, id);
 }
 
 export function completeQuest(game: Game, p: Player, id: string) {
@@ -67,7 +89,7 @@ export function startQuest(game: Game, p: Player, id: string) {
 
 /** Talk to someone: a step that needs them comes first, then a quest they offer, then their shop. */
 export function talk(game: Game, p: Player, npc: ObjType) {
-  for (const [id, , s] of game.active(p)) if ((s.k === 'talk' || s.k === 'give') && s.npc === npc) return game.setUi(p, 'quest', id, npc);
+  for (const [id, , s] of game.active(p)) if (((s.k === 'talk' || s.k === 'give') && s.npc === npc) || (s.k === 'kit' && QUESTS[id].giver === npc)) return game.setUi(p, 'quest', id, npc);
   const offer = questFor(npc, p.save);
   if (offer) return game.setUi(p, 'quest', offer, npc);
   if (SHOPS[npc]) return game.setUi(p, 'shop', npc);
@@ -82,7 +104,9 @@ export function questOp(game: Game, p: Player, id: string, op: string) {
   const d = QUESTS[id], st = p.save.quests[id];
   if (op === 'accept') {
     if (st || questFor(p.uiNpc!, p.save) !== id) return;
-    startQuest(game, p, id); game.setUi(p, null); return;
+    startQuest(game, p, id);
+    // a kit choice is made right there in the same window
+    game.setUi(p, d.steps[0].k === 'kit' ? 'quest' : null, id, p.uiNpc ?? undefined); return;
   }
   if (op === 'continue' && st && !st.done) {
     const s = d.steps[st.step];

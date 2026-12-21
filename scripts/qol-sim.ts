@@ -83,7 +83,7 @@ u.handle(nova, { t: 'pet' }); check(!nova.save.pet && nova.save.inv.includes('pe
 k.addItem(nova, 'void_opal'); check(nova.save.clog.void_opal === 1, 'rare finds go in the collection log');
 nova.ui = 'bank'; u.handle(nova, { t: 'depositAll' }); u.handle(nova, { t: 'withdraw', item: 'void_opal', n: 1 });
 check(nova.save.clog.void_opal === 1, 'taking things out of the locker does not count again');
-nova.save.quests.first_steps = { step: 9, n: 0, done: true }; nova.save.stats.bunnies = 1; run(12);
+nova.save.quests.first_night = { step: 9, n: 0, done: true }; nova.save.stats.bunnies = 1; run(12);
 check(nova.save.ach.includes('tutorial') && nova.save.ach.includes('bunny') && nova.save.ach.includes('pet'), `achievements unlock with a reward (${nova.save.ach.join(', ')})`);
 
 // ---------- hiscores ----------

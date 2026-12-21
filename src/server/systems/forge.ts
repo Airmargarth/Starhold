@@ -1,6 +1,7 @@
 // The forge at the fabricator: upgrades, sockets, gems and merging.
 // Split out of game.ts: each function takes the Game it runs in.
 import { GEMS, ITEMS, MAX_SOCKETS, MAX_UPGRADE, gemOf, mergeCost, parseItem, socketCost, upgradeCost, variantId, type ItemId } from '../../shared/data.ts';
+import { questEvent } from './questing.ts';
 import { type Game, type Player, GEM_DROP, the } from '../game.ts';
 // ---------- the forge: upgrades, sockets and gems (at the fabricator) ----------
 export function forge(game: Game, p: Player, op: string, slot: number, gemSlot?: number, idx?: number) {
@@ -23,18 +24,21 @@ export function forge(game: Game, p: Player, op: string, slot: number, gemSlot?:
     if (v.upg >= MAX_UPGRADE) return game.msg(p, `That weapon is already +${MAX_UPGRADE}.`);
     const c = upgradeCost(id); if (!pay(c.credits, c.need)) return;
     const out = variantId(v.base, v.upg + 1, v.gems); p.save.inv[slot] = out; p.save.stats.bestUpg = Math.max(p.save.stats.bestUpg || 0, v.upg + 1); game.gainXp(p, 'fab', 60 * (v.upg + 1));
+    questEvent(game, p, { k: 'forge', op: 'upgrade' });
     return done(`The forge hums. Your weapon is now ${ITEMS[out].name}.`);
   }
   if (op === 'socket') {
     if (v.gems.length >= MAX_SOCKETS) return game.msg(p, `A weapon can hold at most ${MAX_SOCKETS} sockets.`);
     const c = socketCost(id); if (!pay(c.credits, c.need)) return;
     p.save.inv[slot] = variantId(v.base, v.upg, [...v.gems, null]); game.gainXp(p, 'fab', 200);
+    questEvent(game, p, { k: 'forge', op: 'drill' });
     return done(`You drill a socket into the ${ITEMS[v.base].name.toLowerCase()}. (${v.gems.length + 1}/${MAX_SOCKETS})`);
   }
   if (op === 'insert') {
     const gid = gemSlot !== undefined ? p.save.inv[gemSlot] : null, g = gid ? gemOf(gid) : null; if (!gid || !g || gemSlot === undefined) return;
     const k = v.gems.indexOf(null); if (k < 0) return game.msg(p, 'No empty socket. Drill another, or take a gem out.', 'w');
     const gems = v.gems.slice(); gems[k] = gid; p.save.inv[gemSlot] = null; p.save.inv[slot] = variantId(v.base, v.upg, gems);
+    questEvent(game, p, { k: 'forge', op: 'set' });
     return done(`You set the ${ITEMS[gid].name.toLowerCase()} into your weapon: +${g.val}% ${GEMS[g.type].stat}.`);
   }
   if (op === 'remove') {

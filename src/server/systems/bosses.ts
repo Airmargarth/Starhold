@@ -8,7 +8,9 @@ import { giveStack } from './economy.ts';
 import { rollPet } from './progress.ts';
 /** Boss lairs: confirm, then the leader takes the group into the arena. */
 export function lair(game: Game, p: Player, o: WorldObj) {
-  const boss = o.boss!, E = ENEMY[boss];
+  // while Echo of the Hollow is open, the Queen's lair holds her echo instead
+  const echo = o.boss === 'queen' && [...game.active(p)].some(([, , s]) => s.k === 'boss' && s.enemy === 'queen_echo');
+  const boss = echo ? 'queen_echo' : o.boss!, E = ENEMY[boss];
   if (boss === 'sovereign' && !GLYPH_WORLD.zenith.every(g => p.save.glyphs.includes(g))) return game.msg(p, 'A seal of eight glyphs bars the throne room. Seer Oma says you must learn every glyph of Zenith first.', 'w');
   if (!game.hub.isLeader(p)) return game.msg(p, 'Only your group leader can start a boss fight.', 'w');
   const mates = game.hub.groupMates(p).filter(q => q.game === game);
@@ -39,7 +41,7 @@ export function castTele(game: Game, e: Enemy) {
   if (!tiles.size) return;
   // Scouts see it coming: a tick sooner (two for a Pathfinder) when one is close by
   const early = Math.max(0, ...[...game.players.values()].filter(q => cheb(q.x, q.y, e.x, e.y) <= 20).map(q => q.save.job === 'pathfinder' ? 2 : q.save.job === 'scout' ? 1 : 0));
-  game.teles.push({ id: game.nextTele++, tiles, from: game.tk, at: game.tk + T.warn + early, dmg: T.dmg });
+  game.teles.push({ id: game.nextTele++, tiles, from: game.tk, at: game.tk + T.warn + early + game.soft.warn, dmg: T.dmg });
   game.broadcast({ t: 'msg', text: T.msg, c: 'w' });
 }
 

@@ -31,6 +31,7 @@ export type C2S =
   | { t: 'buy'; item: ItemId }
   | { t: 'craft'; station: Station; idx: number; n: number }
   | { t: 'quest'; op: 'accept' | 'continue'; q: string }
+  | { t: 'quest'; op: 'kit'; q: string; kit: 'blade' | 'gun' | 'shield' }
   | { t: 'confirm'; id: number; yes: boolean }
   | { t: 'style'; v: Style }
   | { t: 'auto'; on: boolean }

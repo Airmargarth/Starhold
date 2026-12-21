@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import WebSocket from 'ws';
 
-const SIMS = ['saves', 'hud', 'tanks', 'story', 'jobs', 'qol', 'world', 'umbra', 'forge', 'expansion', 'rares', 'ranged', 'boss'];
+const SIMS = ['campaign', 'saves', 'hud', 'tanks', 'story', 'jobs', 'qol', 'world', 'umbra', 'forge', 'expansion', 'rares', 'ranged', 'boss'];
 const NET = ['bot-test', 'social-test', 'craft-test'];
 const net = process.argv.includes('--net');
 const only = process.argv.slice(2).filter(a => !a.startsWith('--'));
