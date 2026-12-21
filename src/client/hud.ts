@@ -69,7 +69,8 @@ export function renderTarget(t: { kind: EnemyKind; hp: number; mhp?: number } | 
   if (!t) { el.style.display = 'none'; return; }
   const E = ENEMY[t.kind], max = t.mhp ?? E.hp, f = Math.max(0, Math.min(1, t.hp / max));
   el.style.display = 'block';
-  el.innerHTML = `<div class="tn"><b>${esc(E.name)}</b><small>level ${E.lvl}${E.boss ? ' · boss' : ''}</small></div><div class="hb ${f < .25 ? 'low' : ''}"><i style="width:${(f * 100).toFixed(1)}%"></i><span>${Math.max(0, t.hp).toLocaleString()} / ${max.toLocaleString()}</span></div>`;
+  const face = E.boss ? `<img class="tface" src="portraits/${t.kind}.webp" alt="" onerror="this.remove()">` : '';
+  el.innerHTML = `<div class="trow">${face}<div class="tmain"><div class="tn"><b>${esc(E.name)}</b><small>level ${E.lvl}${E.boss ? ' · boss' : ''}</small></div><div class="hb ${f < .25 ? 'low' : ''}"><i style="width:${(f * 100).toFixed(1)}%"></i><span>${Math.max(0, t.hp).toLocaleString()} / ${max.toLocaleString()}</span></div></div></div>`;
 }
 /** A red pulse round the screen while your health is low. */
 export function lowHealth(hp: number, max: number) { $('view').classList.toggle('lowhp', max > 0 && hp / max < .3 && hp > 0); }

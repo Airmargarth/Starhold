@@ -13,6 +13,13 @@ import { PAD_NAMES, PAD_WORLD, type PadId } from '../shared/world.ts';
 import { showInfo } from './tooltip.ts';
 import { marketSold, trackedId, save, jobHolders, esc, world, count, lvl, pane, lc, name, costText, canPay, market, myName, marketTax, ago, left, qtyAt, trade, ui, win, uiQuest, STATION_TITLE, STATION_HELP, uiNpc, send, showMenu, $, invOptions } from './main.ts';
 
+// NPC dialogue portraits live in public/portraits/<id>.webp. A few object ids share one person
+// (Ibo is 'trader'; Kol and Vexa travel between worlds), so map those onto the one portrait.
+const PORTRAIT: Partial<Record<ObjType, string>> = { trader: 'ibo', kol_v: 'kol', kol_z: 'kol', kol_u: 'kol', vexa_v: 'vexa', vexa_z: 'vexa' };
+export function npcHead(id: ObjType, title: string) {
+  return `<div class="npchead"><img src="/portraits/${PORTRAIT[id] ?? id}.webp" alt="" onerror="this.remove()"><h2>${esc(title)}</h2></div>`;
+}
+
 export function jobHtml() {
   const s = save!, j = s.job as JobId | null, cb = combatLevel(s.xp);
   const legends = (Object.keys(JOBS) as JobId[]).filter(k => JOBS[k].rarity !== 'common').map(k => { const J = JOBS[k], h = jobHolders[k] ?? []; return `<div class="row"><div class="t"><span style="color:${RARITY_COLOR[J.rarity]}">${esc(J.name)}</span> <small class="rar">${RARITY_NAME[J.rarity]}</small><small>${h.length ? esc(h.join(', ')) : 'Nobody yet'} · ${h.length}/${J.cap} place${J.cap === 1 ? '' : 's'} taken</small></div></div>`; }).join('');
@@ -128,7 +135,7 @@ export function marketHtml() {
 }
 export function bountyHtml() {
   const b = save!.bounty, L = lvl('bounty');
-  return `<h2>Bounty Master Kol</h2><p class="say">"${b ? `Still ${b.left} to go. Don't come back empty-handed.` : 'Looking for work? I have targets that need hunting.'}"</p>
+  return `${npcHead('kol', 'Bounty Master Kol')}<p class="say">"${b ? `Still ${b.left} to go. Don't come back empty-handed.` : 'Looking for work? I have targets that need hunting.'}"</p>
   <div class="row"><div class="t">${b ? `Hunt ${b.total} × ${esc(ENEMY[b.kind].name.replace(/^The /, ''))}` : 'No bounty'}<small>${b ? `${b.total - b.left}/${b.total} done${ENEMY[b.kind].boss ? ' (a boss bounty)' : ''}` : 'Ask Kol for one. Bounties suit your combat and Bounty levels.'}</small></div>${b ? '' : '<button class="btn" id="bnew">New bounty</button>'}</div>
   ${b ? `<div class="jb"><i style="width:${(b.total - b.left) / b.total * 100}%"></i></div>` : ''}
   <p>Bounty level <b>${L}</b> · <b>${save!.bpts}</b> points · streak <b>${save!.bstreak}</b>. Every kill on your bounty trains Bounty; every bounty pays points and credits, and every 10th in a row pays 5× the points.</p>
@@ -167,8 +174,8 @@ export function drawWin() {
     <div class="bank">${e.length ? e.map(([id, q]) => `<button data-w="${id}" data-item="${id}" data-qty="${q}"><img src="${ICON[id].u}" alt="${esc(name(id))}"><b>${q}</b></button>`).join('') : `<p>${all.length ? 'Nothing matches.' : 'Empty.'}</p>`}</div><button class="btn" id="depall">Deposit all cargo</button>`;
   }
   if (ui === 'shop') {
-    const shop = SHOPS[(uiQuest || 'trader') as keyof typeof SHOPS] ?? SHOPS.trader!;
-    h = `<h2>${esc(shop.title)}</h2><p class="say">"${esc(shop.greeting)}"</p>${shop.stock.map(([id, p]) => `<div class="row"><img src="${ICON[id].u}" alt="" data-item="${id}"><div class="t">${esc(name(id))}<small>${esc(ITEMS[id].examine)}${ITEMS[id].req ? ' ' + esc(reqText(id)) + '.' : ''}</small></div><button class="btn ${save!.credits < p ? 'off' : ''}" data-b="${id}">${p.toLocaleString()} cr</button></div>`).join('')}<p>Click cargo to sell one. Right-click to sell all of a kind.</p>${(() => { const v = save!.inv.reduce((a, id) => a + (id ? ITEMS[id].value : 0), 0); const armed = Date.now() - pane.sellConfirm < 4000; return v ? `<button class="btn ${armed ? '' : 'alt'}" id="sellcargo">${armed ? `Click again to sell everything for ${v.toLocaleString()} cr` : `Sell all cargo (${v.toLocaleString()} cr)`}</button>` : ''; })()}`;
+    const shopId = (uiQuest || 'trader') as ObjType, shop = SHOPS[shopId as keyof typeof SHOPS] ?? SHOPS.trader!;
+    h = `${npcHead(shopId, shop.title)}<p class="say">"${esc(shop.greeting)}"</p>${shop.stock.map(([id, p]) => `<div class="row"><img src="${ICON[id].u}" alt="" data-item="${id}"><div class="t">${esc(name(id))}<small>${esc(ITEMS[id].examine)}${ITEMS[id].req ? ' ' + esc(reqText(id)) + '.' : ''}</small></div><button class="btn ${save!.credits < p ? 'off' : ''}" data-b="${id}">${p.toLocaleString()} cr</button></div>`).join('')}<p>Click cargo to sell one. Right-click to sell all of a kind.</p>${(() => { const v = save!.inv.reduce((a, id) => a + (id ? ITEMS[id].value : 0), 0); const armed = Date.now() - pane.sellConfirm < 4000; return v ? `<button class="btn ${armed ? '' : 'alt'}" id="sellcargo">${armed ? `Click again to sell everything for ${v.toLocaleString()} cr` : `Sell all cargo (${v.toLocaleString()} cr)`}</button>` : ''; })()}`;
   }
   if (ui === 'gate') {
     const known = new Set(save.glyphs), book = (Object.keys(ADDRESS) as WorldId[]).filter(w => w !== world.id && save!.addresses.includes(w));
@@ -203,19 +210,19 @@ export function drawWin() {
     const d = QUESTS[uiQuest], st = save.quests[uiQuest], npc = uiNpc ?? d.giver, who = OBJ[npc].name;
     const reward = `<p>Reward: ${d.reward.credits.toLocaleString()} credits${d.reward.items.length ? ', ' + d.reward.items.map(i => lc(name(i))).join(', ') : ''}${d.reward.xp.length ? ', ' + d.reward.xp.map(([s, x]) => `${x.toLocaleString()} ${SKILL_NAME[s]} xp`).join(', ') : ''}${d.unlock?.agility ? ', and the Agility skill' : ''}${d.unlock?.gate ? `, and the way to ${WORLDS[d.unlock.gate].name}` : ''}.</p>`;
     const step = st && !st.done ? d.steps[st.step] : null;
-    if (!st) h = `<h2>${esc(who)}</h2><h3>${esc(d.name)} <small class="hint">${d.chain === 'main' ? 'Main story' : 'Side quest'} · ${esc(d.rec)}</small></h3><p class="say">"${esc(d.intro)}"</p><ul>${d.steps.map(s => `<li>${esc(stepText(s, save!))}</li>`).join('')}</ul>${reward}<button class="btn" id="qa">I'll do it</button> <button class="btn alt" id="qn">Not now</button>`;
-    else if (st.done) h = `<h2>${esc(who)}</h2><h3>${esc(d.name)} ✓</h3><p class="say">"${esc(d.outro)}"</p><button class="btn alt" id="qn">Thanks</button>`;
+    if (!st) h = `${npcHead(npc, who)}<h3>${esc(d.name)} <small class="hint">${d.chain === 'main' ? 'Main story' : 'Side quest'} · ${esc(d.rec)}</small></h3><p class="say">"${esc(d.intro)}"</p><ul>${d.steps.map(s => `<li>${esc(stepText(s, save!))}</li>`).join('')}</ul>${reward}<button class="btn" id="qa">I'll do it</button> <button class="btn alt" id="qn">Not now</button>`;
+    else if (st.done) h = `${npcHead(npc, who)}<h3>${esc(d.name)} ✓</h3><p class="say">"${esc(d.outro)}"</p><button class="btn alt" id="qn">Thanks</button>`;
     else if (step && step.k === 'kit') {
       const kit = (k: string, items: ItemId[], title: string, blurb: string) => `<button class="kit" data-kit="${k}"><span class="ki">${items.map(i => `<img src="${ICON[i].u}" alt="">`).join('')}</span><b>${title}</b><small>${blurb}</small></button>`;
-      h = `<h2>${esc(who)}</h2><h3>${esc(d.name)}</h3><p class="say">"Pick your kit. You can always make the others later at the fabricator."</p><div class="kits">
+      h = `${npcHead(npc, who)}<h3>${esc(d.name)}</h3><p class="say">"Pick your kit. You can always make the others later at the fabricator."</p><div class="kits">
         ${kit('blade', ['ferrite_blade', 'ferrite_dagger'], 'Blade and dagger', 'Fast melee: your dagger strikes right after your blade. The most damage to one target.')}
         ${kit('gun', ['ferrite_pistol', 'ferrite_sight'], 'Pistol and sight', 'Shoot from range and stay out of reach. Trains Ranged.')}
         ${kit('shield', ['ferrite_blade', 'ferrite_shield'], 'Blade and shield', 'Steady melee: the most armour, the fewest knockouts.')}</div>`;
     }
     else if (step && (step.k === 'talk' || step.k === 'give') && step.npc === npc) {
       const ready = step.k === 'talk' || Object.entries(step.items).every(([i, q]) => count(i) >= q);
-      h = `<h2>${esc(who)}</h2><h3>${esc(d.name)}</h3><p class="say">"${esc(step.k === 'give' && !ready ? `I still need ${stepText(step, save!).replace(/^Bring /, '').replace(/ to .*$/, '')}.` : step.say)}"</p>${step.k === 'give' ? `<ul>${stepLine(step, st.n)}</ul>` : ''}${ready ? `<button class="btn" id="qc">${step.k === 'give' ? 'Hand it over' : 'Continue'}</button>` : '<button class="btn alt" id="qn">Back to work</button>'}`;
-    } else h = `<h2>${esc(who)}</h2><h3>${esc(d.name)}</h3><p class="say">"Keep at it. You know what to do."</p><ul>${step ? stepLine(step, st.n) : ''}</ul><button class="btn alt" id="qn">Back to work</button>`;
+      h = `${npcHead(npc, who)}<h3>${esc(d.name)}</h3><p class="say">"${esc(step.k === 'give' && !ready ? `I still need ${stepText(step, save!).replace(/^Bring /, '').replace(/ to .*$/, '')}.` : step.say)}"</p>${step.k === 'give' ? `<ul>${stepLine(step, st.n)}</ul>` : ''}${ready ? `<button class="btn" id="qc">${step.k === 'give' ? 'Hand it over' : 'Continue'}</button>` : '<button class="btn alt" id="qn">Back to work</button>'}`;
+    } else h = `${npcHead(npc, who)}<h3>${esc(d.name)}</h3><p class="say">"Keep at it. You know what to do."</p><ul>${step ? stepLine(step, st.n) : ''}</ul><button class="btn alt" id="qn">Back to work</button>`;
   }
   if (ui === 'trade' && trade) {
     const t = trade, s2 = t.stage === 2;
