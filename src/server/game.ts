@@ -80,6 +80,7 @@ export interface Hub {
   bountyKinds(p: Player): EnemyKind[];
   sendMarket(): void;
   wbossView(): Extract<S2C, { t: 'wboss' }>['b'];
+  nextBoss(): number;
 }
 export const MARKET_TAX = .02, MARKET_MAX = 10;
 /** Gem types that drop: Insight gems (xp) are only ever found by luck while mining. */
@@ -112,7 +113,7 @@ export class Game {
       all: () => this.players.values(), broadcastAll: m => this.broadcast(m), sendOnline: () => this.broadcast({ t: 'online', names: [...this.players.values()].map(p => p.name) }),
       transfer: () => {}, startArena: () => {}, leaveArena: () => {}, groupMates: () => [], isLeader: () => true, groupOp: () => {},
       byName: n => [...this.players.values()].find(p => p.name.toLowerCase() === n.toLowerCase()), bountyKinds: () => [...new Set(this.world.spawns.map(s => s.kind))],
-      sendMarket: () => { for (const p of this.players.values()) if (p.ui === 'market') marketView(this, p); }, wbossView: () => null,
+      sendMarket: () => { for (const p of this.players.values()) if (p.ui === 'market') marketView(this, p); }, wbossView: () => null, nextBoss: () => 0,
     };
     this.enemies = this.world.spawns.map(s => ({ id: s.id, kind: s.kind, x: s.x, y: s.y, hx: s.x, hy: s.y, hp: ENEMY[s.kind].hp, cd: 0, dead: false, resp: 0, target: null, face: 1, swing: false, dmg: new Map(), teleAt: 0, pat: 0 }));
   }
@@ -135,7 +136,7 @@ export class Game {
     const jj = save.job as JobId | null;
     if (jj && JOBS[jj].rarity !== 'common' && !(meta.jobs[jj] ?? []).includes(name)) { save.job = JOBS[jj].base ?? null; this.msg(p, `You were away too long: your place as ${JOBS[jj].name} went back to the pool.`, 'w'); }
     save.seen = Date.now();
-    this.send(p, { t: 'wboss', b: this.hub.wbossView() });
+    this.send(p, { t: 'wboss', b: this.hub.wbossView(), next: this.hub.nextBoss() });
     return p;
   }
   /** Where pilots appear after being knocked out, or if their saved spot is no longer walkable. */
@@ -233,6 +234,9 @@ export class Game {
       case 'event': if (p.ev) { this.stop(p); p.evAct = true; } break;
       case 'minigame': if (p.mini !== null && Number.isFinite(m.score)) miniDone(this, p, m.score); break;
       case 'close': this.setUi(p, null); break;
+      case 'prefs': if (int(m.eatAt, 0, 90)) { p.save.eatAt = m.eatAt; p.dirty = true; } break;
+      case 'lock': if (int(m.slot, 0, INV_SIZE - 1)) this.toggleLock(p, m.slot); break;
+      case 'sort': this.sortCargo(p); break;
     }
     if (m.t !== 'chat' && m.t !== 'pm') p.active = this.tk;
   }
@@ -330,10 +334,29 @@ export class Game {
     this.ground.push(g); return g;
   }
 
+  /** Locked items are never sold or dropped by accident (one at a time or in bulk). */
+  isLocked(p: Player, id: ItemId) { return p.save.locked.includes(unnote(id)); }
+  toggleLock(p: Player, slot: number) {
+    const id = p.save.inv[slot]; if (!id) return; const base = unnote(id), L = p.save.locked;
+    if (L.includes(base)) { L.splice(L.indexOf(base), 1); this.msg(p, `${ITEMS[base].name} is unlocked.`); }
+    else { if (L.length >= 200) return this.msg(p, 'You can lock up to 200 kinds of item.', 'w'); L.push(base); this.msg(p, `${ITEMS[base].name} is locked: selling and dropping will leave it alone.`, 'g'); }
+    p.dirty = true;
+  }
+  /** Tidy the cargo: gear, then food, then materials and the rest, alike items together. Stacks keep their sizes. */
+  sortCargo(p: Player) {
+    if (p.trade) return;
+    const rank = (id: ItemId) => { const it = ITEMS[id]; return it.slot ? 0 : it.heal ? 1 : isNote(id) ? 3 : it.rare ? 4 : 2; };
+    const items = p.save.inv.map((id, i) => id ? { id, q: p.save.invQ[i] || 0 } : null).filter((x): x is { id: ItemId; q: number } => !!x)
+      .sort((a, b) => rank(a.id) - rank(b.id) || ITEMS[a.id].name.localeCompare(ITEMS[b.id].name));
+    p.save.inv = Array.from({ length: INV_SIZE }, (_, i) => items[i]?.id ?? null);
+    p.save.invQ = Array.from({ length: INV_SIZE }, (_, i) => items[i]?.q ?? 0);
+    p.dirty = true;
+  }
   itemOp(p: Player, slot: number, op: string) {
     const id = p.save.inv[slot]; if (!id) return;
     if (p.ui === 'trade') { if (op === 'offer') tradeOffer(this, p, slot); return; }
     const it = ITEMS[id];
+    if ((op === 'drop' || op === 'dropAll' || op === 'sell' || op === 'sellAll') && this.isLocked(p, id)) return this.msg(p, `Your ${it.name.toLowerCase()} is locked. Right-click it and choose Unlock first.`, 'w');
     if (op === 'eat' && it.heal) {
       if (p.save.hp >= p.maxHp) return this.msg(p, 'Your health is already full.');
       const fh = Math.round(it.heal * (p.save.job === 'lifeweaver' ? 1.35 : p.save.job === 'medic' ? 1.2 : 1));
@@ -405,11 +428,11 @@ export class Game {
   sellCargo(p: Player) {
     let total = 0, n = 0, kept = 0;
     // rare finds are kept: selling them should be a choice, not an accident
-    p.save.inv.forEach((id, i) => { if (id && ITEMS[id].rare) { kept++; return; } if (id && ITEMS[id].value) { const q = this.qty(p, i); total += ITEMS[id].value * q; n += q; p.save.inv[i] = null; p.save.invQ[i] = 0; } });
+    p.save.inv.forEach((id, i) => { if (id && (ITEMS[id].rare || this.isLocked(p, id))) { kept++; return; } if (id && ITEMS[id].value) { const q = this.qty(p, i); total += ITEMS[id].value * q; n += q; p.save.inv[i] = null; p.save.invQ[i] = 0; } });
     if (!n) return this.msg(p, 'Nothing in your cargo that they will buy.');
     p.save.credits += total; p.dirty = true;
     this.msg(p, `You sell ${n} item${n === 1 ? '' : 's'} for ${total.toLocaleString()} credits.`, 'g');
-    if (kept) this.msg(p, `You keep your rare find${kept === 1 ? '' : 's'}. Sell ${kept === 1 ? 'it' : 'them'} one at a time if you really mean to.`);
+    if (kept) this.msg(p, `You keep ${kept} locked or rare item${kept === 1 ? '' : 's'}. Sell ${kept === 1 ? 'it' : 'them'} one at a time if you really mean to.`);
   }
   withdraw(p: Player, id: ItemId, want: number, noted = false) {
     const have = p.save.bank[id] || 0; if (!have) return;
@@ -712,7 +735,7 @@ export class Game {
   }
   /** Auto mode between actions: eat when hurt, pick up your loot, then find the next enemy of the same kind. */
   autoTick(p: Player) {
-    if (p.save.hp < p.maxHp * .4) {
+    if (p.save.eatAt > 0 && p.save.hp < p.maxHp * p.save.eatAt / 100) {
       const slot = p.save.inv.findIndex(id => id && ITEMS[id].heal);
       if (slot >= 0 && p.cd <= 1) { this.itemOp(p, slot, 'eat'); return; }
     }
@@ -889,7 +912,7 @@ export class Game {
       return {
         id: p.id, name: p.name, x: p.x, y: p.y, face: p.face, hp: p.save.hp, max: p.maxHp, cb: combatLevel(p.save.xp),
         pet: p.save.pet, anim: p.anim, animAt: p.animAt, w: p.save.eq.weapon, a: p.save.eq.body, h: p.save.eq.head, l: p.save.eq.legs, o: p.save.eq.off, bk: p.save.eq.back,
-        swing: p.swing, shot: p.shotAt, fight: p.action?.type === 'fight', cleave: p.cleave, off2: p.offSwing,
+        swing: p.swing, shot: p.shotAt, fight: p.action?.type === 'fight', tg: p.action?.type === 'fight' ? p.action.e.id : -1, cleave: p.cleave, off2: p.offSwing,
         look: [l.skin, l.suit, l.accent, l.head, l.body], ag: p.save.agility ? p.lvl('agility') : 0, hop: p.hop ? p.hop.obj.id : -1,
       };
     });
@@ -1056,6 +1079,8 @@ export class Universe implements Hub {
   // ---------- world bosses: one lands every two to three hours, taking turns between the worlds ----------
   wboss: { world: WorldId; id: number } | null = null;
   wbossEnemy() { if (!this.wboss) return null; return this.games[this.wboss.world].enemies.find(e => e.id === this.wboss!.id && !e.dead) ?? null; }
+  /** When the next world boss is due (ms), or 0 if they are switched off. */
+  nextBoss() { return process.env.NO_WORLD_BOSS ? 0 : meta.nextBoss; }
   wbossView() {
     const e = this.wbossEnemy(); if (!e || !this.wboss) return null;
     const g = this.games[this.wboss.world];
@@ -1066,7 +1091,7 @@ export class Universe implements Hub {
     if (this.wboss) {
       if (this.wbossEnemy()) { if (this.tk % 5 === 0) this.broadcastAll({ t: 'wboss', b: this.wbossView() }); return; }
       this.wboss = null; meta.nextBoss = now + (120 + Math.random() * 60) * 60000; touchMeta();
-      this.broadcastAll({ t: 'wboss', b: null }); return;
+      this.broadcastAll({ t: 'wboss', b: null, next: this.nextBoss() }); return;
     }
     if (!meta.nextBoss) { meta.nextBoss = now + 20 * 60000; touchMeta(); }
     if (now < meta.nextBoss || process.env.NO_WORLD_BOSS) return;

@@ -10,7 +10,7 @@ import { ACHIEVEMENTS, BANK_TABS, COLLECTION, bankTab, collected, type BankTab }
 import { COMMON_JOBS, JOBS, JOB_PICK_LEVEL, JOB_SWITCH_COST, RARITY_COLOR, RARITY_NAME, abilitiesOf, jobBonus, jobLevel, type JobId } from '../shared/jobs.ts';
 import { sfx } from './audio.ts';
 import { PAD_NAMES, PAD_WORLD, type PadId } from '../shared/world.ts';
-import { save, jobHolders, esc, world, count, lvl, pane, lc, name, costText, canPay, market, myName, marketTax, ago, left, qtyAt, trade, ui, win, uiQuest, STATION_TITLE, STATION_HELP, uiNpc, send, showMenu, $, invOptions } from './main.ts';
+import { marketSold, trackedId, save, jobHolders, esc, world, count, lvl, pane, lc, name, costText, canPay, market, myName, marketTax, ago, left, qtyAt, trade, ui, win, uiQuest, STATION_TITLE, STATION_HELP, uiNpc, send, showMenu, $, invOptions } from './main.ts';
 
 export function jobHtml() {
   const s = save!, j = s.job as JobId | null, cb = combatLevel(s.xp);
@@ -60,7 +60,8 @@ export function questBox(id: string) {
   const body = !st ? `<p class="cap">${locked ? `Finish ${d.requires.map(r => QUESTS[r].name).join(', ')} first.` : `Talk to ${OBJ[d.giver].name} ${OBJ[d.giver].where ?? ''}.`} <span class="hint">${esc(d.rec)}</span></p>`
     : st.done ? `<p class="cap done">Complete. ${esc(d.summary)}</p>`
       : `<ul>${stepLine(d.steps[st.step], st.n)}</ul><p class="cap">Step ${st.step + 1} of ${d.steps.length}. ${esc(d.rec)}</p>`;
-  return `<div class="q"><h3>${esc(d.name)}${st?.done ? ' ✓' : ''}</h3>${body}</div>`;
+  const trk = st && !st.done ? `<button class="trk ${trackedId === id ? 'on' : ''}" data-track="${id}" title="Show this quest in the tracker">${trackedId === id ? 'Tracking' : 'Track'}</button>` : '';
+  return `<div class="q"><h3>${esc(d.name)}${st?.done ? ' ✓' : ''}${trk}</h3>${body}</div>`;
 }
 /** Names for objects that depend on what they hold: lairs, shrines, obstacles, debris. */
 export function objName(o: { type: ObjType; boss?: string; glyph?: number; course?: string; debris?: number }) {
@@ -122,7 +123,7 @@ export function marketHtml() {
   return `<h2>Market board</h2><p>Buy from other pilots, or click an item in your cargo to list it. You get paid even while you're offline (a ${marketTax * 100}% fee goes to the station). Bigger amounts arrive as notes.</p>
   <div class="tabs2"><button data-mt="buy" class="${pane.marketTab === 'buy' ? 'on' : ''}">Browse (${market.length - mine.length})</button><button data-mt="mine" class="${pane.marketTab === 'mine' ? 'on' : ''}">My listings (${mine.length}/10)</button></div>
   ${pane.marketTab === 'buy' ? `<div class="banktop"><input id="mq" type="search" placeholder="Search items or sellers" value="${esc(pane.marketQ)}" aria-label="Search the market"></div>` : ''}
-  ${rows.map(l => `<div class="row"><img src="${ICON[l.item].u}" alt=""><div class="t">${esc(name(l.item))} × ${l.qty.toLocaleString()}<small><b class="have">${l.price.toLocaleString()} cr</b> each · ${esc(l.seller)} · ${ago(l.at)}${ITEMS[l.item].value ? ` · shops pay ${ITEMS[l.item].value.toLocaleString()}` : ''}</small></div>${pane.marketTab === 'mine' ? `<button class="btn alt" data-mc="${l.id}">Cancel</button>` : `<button class="btn ${save!.credits >= l.price ? '' : 'off'}" data-mb="${l.id}" data-n="1">Buy 1</button>${l.qty > 1 ? `<button class="btn alt" data-mb="${l.id}" data-n="x">Buy X</button>` : ''}`}</div>`).join('') || `<p class="cap">${pane.marketTab === 'mine' ? 'You have nothing listed. Click an item in your cargo to sell it.' : 'Nothing for sale right now.'}</p>`}`;
+  ${rows.map(l => `<div class="row"><img src="${ICON[l.item].u}" alt="" data-item="${l.item}"><div class="t">${esc(name(l.item))} × ${l.qty.toLocaleString()}<small><b class="have">${l.price.toLocaleString()} cr</b> each · ${esc(l.seller)} · ${ago(l.at)}${marketSold[l.item] ? ` · last sold ${marketSold[l.item].price.toLocaleString()} (${ago(marketSold[l.item].at)})` : ''}${ITEMS[l.item].value ? ` · shops pay ${ITEMS[l.item].value.toLocaleString()}` : ''}</small></div>${pane.marketTab === 'mine' ? `<button class="btn alt" data-mc="${l.id}">Cancel</button>` : `<button class="btn ${save!.credits >= l.price ? '' : 'off'}" data-mb="${l.id}" data-n="1">Buy 1</button>${l.qty > 1 ? `<button class="btn alt" data-mb="${l.id}" data-n="x">Buy X</button>` : ''}`}</div>`).join('') || `<p class="cap">${pane.marketTab === 'mine' ? 'You have nothing listed. Click an item in your cargo to sell it.' : 'Nothing for sale right now.'}</p>`}`;
 }
 export function bountyHtml() {
   const b = save!.bounty, L = lvl('bounty');
@@ -146,8 +147,11 @@ export function hydroHtml() {
   <h3>Crops</h3><table class="gt"><tr><th>Seed</th><th>Level</th><th>Grows</th><th>Yield</th></tr>${CROPS.map(c => `<tr class="${L >= c.lvl ? '' : 'dim'}"><td>${esc(c.name)}</td><td>${c.lvl}</td><td>${c.mins >= 60 ? `${c.mins / 60}h` : `${c.mins}m`}</td><td>${c.yield[0]}–${c.yield[1]}+</td></tr>`).join('')}</table>`;
 }
 export function offerList(o: { items: ItemId[]; qs?: number[]; credits: number }, mine: boolean) {
-  const items = o.items.map((id, i) => { const q = o.qs?.[i] ?? 1; return `<button ${mine && trade!.stage === 1 ? `data-un="${i}"` : 'disabled'} title="${esc(name(id))}${q > 1 ? ` × ${q.toLocaleString()}` : ''}"><img src="${ICON[id].u}" alt="${esc(name(id))}">${q > 1 ? `<b>${q.toLocaleString()}</b>` : ''}</button>`; }).join('');
-  return `<div class="bank">${items || '<p>Nothing yet.</p>'}</div><p>${o.credits ? `+ ${o.credits.toLocaleString()} credits` : 'No credits'}</p>`;
+  const items = o.items.map((id, i) => { const q = o.qs?.[i] ?? 1; return `<button ${mine && trade!.stage === 1 ? `data-un="${i}"` : 'disabled'} data-item="${id}" data-qty="${q}"><img src="${ICON[id].u}" alt="${esc(name(id))}">${q > 1 ? `<b>${q.toLocaleString()}</b>` : ''}</button>`; }).join('');
+  // what the offer is worth at shop prices (plus last market prices where known), so lopsided trades stand out
+  const shop = o.items.reduce((a, id, i) => a + ITEMS[id].value * (o.qs?.[i] ?? 1), 0);
+  const mkt = o.items.reduce((a, id, i) => a + (marketSold[unnote(id)]?.price ?? ITEMS[id].value) * (o.qs?.[i] ?? 1), 0);
+  return `<div class="bank">${items || '<p>Nothing yet.</p>'}</div><p>${o.credits ? `+ ${o.credits.toLocaleString()} credits` : 'No credits'}</p><p class="tv">Worth ${(shop + o.credits).toLocaleString()} cr at shop prices${mkt !== shop ? `, about ${(mkt + o.credits).toLocaleString()} at recent market prices` : ''}</p>`;
 }
 export function drawWin() {
   if (!ui && pane.local && save) return drawLocal();
@@ -159,11 +163,11 @@ export function drawWin() {
     h = `<h2>Storage locker</h2><p>Click a stored item to take one out; right-click for 5, 10, X or all. Click cargo to put it in.</p>
     <div class="banktop"><input id="bq" type="search" placeholder="Search the locker" value="${esc(pane.bankQ)}" aria-label="Search the locker"><button class="btn ${pane.bankNoted ? '' : 'alt'}" id="bnote" aria-pressed="${pane.bankNoted}" title="Take items out as stackable notes: one cargo slot holds any amount. Good for selling and trading in bulk.">${pane.bankNoted ? 'Withdraw: notes' : 'Withdraw: items'}</button></div>
     <div class="tabs2">${BANK_TABS.map(([k, n]) => `<button data-bt="${k}" class="${pane.bankT === k ? 'on' : ''}">${n}</button>`).join('')}</div>
-    <div class="bank">${e.length ? e.map(([id, q]) => `<button data-w="${id}" title="${esc(name(id))}"><img src="${ICON[id].u}" alt="${esc(name(id))}"><b>${q}</b></button>`).join('') : `<p>${all.length ? 'Nothing matches.' : 'Empty.'}</p>`}</div><button class="btn" id="depall">Deposit all cargo</button>`;
+    <div class="bank">${e.length ? e.map(([id, q]) => `<button data-w="${id}" data-item="${id}" data-qty="${q}"><img src="${ICON[id].u}" alt="${esc(name(id))}"><b>${q}</b></button>`).join('') : `<p>${all.length ? 'Nothing matches.' : 'Empty.'}</p>`}</div><button class="btn" id="depall">Deposit all cargo</button>`;
   }
   if (ui === 'shop') {
     const shop = SHOPS[(uiQuest || 'trader') as keyof typeof SHOPS] ?? SHOPS.trader!;
-    h = `<h2>${esc(shop.title)}</h2><p class="say">"${esc(shop.greeting)}"</p>${shop.stock.map(([id, p]) => `<div class="row"><img src="${ICON[id].u}" alt=""><div class="t">${esc(name(id))}<small>${esc(ITEMS[id].examine)}${ITEMS[id].req ? ' ' + esc(reqText(id)) + '.' : ''}</small></div><button class="btn ${save!.credits < p ? 'off' : ''}" data-b="${id}">${p.toLocaleString()} cr</button></div>`).join('')}<p>Click cargo to sell one. Right-click to sell all of a kind.</p>${(() => { const v = save!.inv.reduce((a, id) => a + (id ? ITEMS[id].value : 0), 0); const armed = Date.now() - pane.sellConfirm < 4000; return v ? `<button class="btn ${armed ? '' : 'alt'}" id="sellcargo">${armed ? `Click again to sell everything for ${v.toLocaleString()} cr` : `Sell all cargo (${v.toLocaleString()} cr)`}</button>` : ''; })()}`;
+    h = `<h2>${esc(shop.title)}</h2><p class="say">"${esc(shop.greeting)}"</p>${shop.stock.map(([id, p]) => `<div class="row"><img src="${ICON[id].u}" alt="" data-item="${id}"><div class="t">${esc(name(id))}<small>${esc(ITEMS[id].examine)}${ITEMS[id].req ? ' ' + esc(reqText(id)) + '.' : ''}</small></div><button class="btn ${save!.credits < p ? 'off' : ''}" data-b="${id}">${p.toLocaleString()} cr</button></div>`).join('')}<p>Click cargo to sell one. Right-click to sell all of a kind.</p>${(() => { const v = save!.inv.reduce((a, id) => a + (id ? ITEMS[id].value : 0), 0); const armed = Date.now() - pane.sellConfirm < 4000; return v ? `<button class="btn ${armed ? '' : 'alt'}" id="sellcargo">${armed ? `Click again to sell everything for ${v.toLocaleString()} cr` : `Sell all cargo (${v.toLocaleString()} cr)`}</button>` : ''; })()}`;
   }
   if (ui === 'gate') {
     const known = new Set(save.glyphs), book = (Object.keys(ADDRESS) as WorldId[]).filter(w => w !== world.id && save!.addresses.includes(w));

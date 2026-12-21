@@ -7,7 +7,7 @@ import { type Game, type Player, int, GEM_DROP, MARKET_TAX, MARKET_MAX, the } fr
 // ---------- the market board: sell to other pilots, even while they are offline ----------
 export function marketView(game: Game, p: Player) {
   const now = Date.now();
-  game.send(p, { t: 'market', listings: meta.market.slice(-400).reverse(), tax: MARKET_TAX, now });
+  game.send(p, { t: 'market', listings: meta.market.slice(-400).reverse(), tax: MARKET_TAX, now, sold: meta.sold });
 }
 
 export function marketOp(game: Game, p: Player, m: Extract<C2S, { t: 'market' }>) {
@@ -36,7 +36,8 @@ export function marketOp(game: Game, p: Player, m: Extract<C2S, { t: 'market' }>
     if (l.seller === p.name) return game.msg(p, 'That is your own listing.');
     const qty = Math.min(m.qty, l.qty), cost = qty * l.price;
     if (p.save.credits < cost) return game.msg(p, `That costs ${cost.toLocaleString()} credits.`, 'w');
-    p.save.credits -= cost; l.qty -= qty; if (l.qty <= 0) meta.market.splice(meta.market.indexOf(l), 1); touchMeta();
+    p.save.credits -= cost; l.qty -= qty; if (l.qty <= 0) meta.market.splice(meta.market.indexOf(l), 1);
+    meta.sold[l.item] = { price: l.price, at: Date.now() }; touchMeta(); // the last price paid, shown when listing
     giveStack(game, p, l.item, qty, false);
     const paid = Math.floor(cost * (1 - MARKET_TAX));
     game.msg(p, `You buy ${qty.toLocaleString()} × ${ITEMS[l.item].name.toLowerCase()} for ${cost.toLocaleString()} credits.`, 'g');

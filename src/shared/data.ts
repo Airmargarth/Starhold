@@ -930,6 +930,8 @@ export interface PlayerSave {
   job: string | null; jxp: number;       // occupation and its xp (see jobs.ts)
   heir: { acc: number; pow: number; def: number; g: number[] }; // the Heir's growth, and how many items of each grade they forged
   seen: number;                           // last time this pilot played (ms): limited jobs go back to the pool after 30 days away
+  eatAt: number;                          // auto mode eats below this % of health (0 = never)
+  locked: ItemId[];                       // items that selling and dropping will never touch
 }
 export const STORY_VERSION = 2;
 export const INV_SIZE = 28;
@@ -943,6 +945,6 @@ export function freshSave(): PlayerSave {
     jobs: { day: '', daily: [], week: '', weekly: [] }, look: defaultLook(), style: 'attack', pos: [...START], hp: 10, storyV: STORY_VERSION,
     invQ: Array(INV_SIZE).fill(0), loadouts: [null, null, null, null], clog: {}, kc: {}, ach: [], stats: {}, pet: null,
     bounty: null, bpts: 0, bstreak: 0, plots: [null, null, null, null, null, null],
-    job: null, jxp: 0, heir: { acc: 0, pow: 0, def: 0, g: [0, 0, 0, 0, 0] }, seen: 0,
+    job: null, jxp: 0, heir: { acc: 0, pow: 0, def: 0, g: [0, 0, 0, 0, 0] }, seen: 0, eatAt: 40, locked: [],
   };
 }

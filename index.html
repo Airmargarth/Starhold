@@ -21,7 +21,11 @@
       <div id="win" role="dialog"></div>
       <div id="zoom"><button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">−</button></div>
       <div id="camctl"><button id="rl" aria-label="Rotate camera left">↺</button><button id="compass" aria-label="Compass: click to face north"><i id="needle"></i></button><button id="rr" aria-label="Rotate camera right">↻</button></div>
-      <div id="hud2"><span id="clock"></span><button id="bauto" aria-label="Auto mode: keep gathering or fighting" title="Keep gathering or fighting the same thing and pick up loot until your cargo is full (A)">Auto</button><button id="bsfx" aria-label="Sound effects">Sound</button><button id="bmus" aria-label="Music">Music</button><button id="bmap" title="World map (M)">Map</button><button id="blog" title="Collection log and achievements (L)">Log</button><button id="bhs" title="Hiscores (H)">Hiscores</button><button id="bjob" title="Occupation (J)">Job</button></div>
+      <div id="hud2"><span id="clock"></span><button id="bauto" aria-label="Auto mode: keep gathering or fighting" title="Keep gathering or fighting the same thing and pick up loot until your cargo is full (A)">Auto</button><button id="bsfx" aria-label="Sound effects">Sound</button><button id="bmus" aria-label="Music">Music</button><button id="bmap" title="World map (M)">Map</button><button id="blog" title="Collection log and achievements (L)">Log</button><button id="bhs" title="Hiscores (H)">Hiscores</button><button id="bjob" title="Occupation (J)">Job</button><button id="btim" title="Timers (T)">Timers</button><button id="bhelp" title="Shortcuts (?)" aria-label="Shortcuts help">?</button><button id="bset" title="Settings (O)" aria-label="Settings">⚙</button></div>
+      <div id="tracker" role="button" tabindex="0" aria-label="Current quest objective. Click to show it on the map."></div>
+      <div id="target" role="status" aria-label="Your target"></div>
+      <div id="timers" role="status" aria-label="Timers"></div>
+      <div id="toasts" aria-live="polite"></div>
       <div id="abil" aria-label="Job abilities"></div>
       <div id="party" aria-label="Your group"></div>
       <div id="puzzle" role="status"></div>
@@ -29,6 +33,8 @@
       <div id="wmap" role="dialog" aria-label="World map"><div><h2>World map</h2><button class="x" aria-label="Close map" onclick="this.closest('#wmap').style.display='none'">✕</button><canvas></canvas><p class="cap">Green: people. Red: boss lairs. Blue: stargates and shrines you have not learned yet. Gold: your quest. Press M to close.</p></div></div>
       <div id="stars" role="dialog" aria-label="Star catcher"><p>Click the falling stars! Gold stars are worth 3.</p><canvas width="420" height="300"></canvas></div>
       <div id="confirm" role="alertdialog"></div>
+      <div id="help" role="dialog" aria-label="Shortcuts"></div>
+      <div id="settings" role="dialog" aria-label="Settings"></div>
       <div id="creator" role="dialog" aria-label="Create your pilot"></div>
       <div id="conn" role="status"><div><h2>Reconnecting…</h2><p>The server is restarting or your connection dropped. You will be back in a moment.</p></div></div>
       <form id="login">
@@ -50,7 +56,7 @@
     <canvas id="mini" width="160" height="120" aria-label="Minimap. Click to walk there."></canvas>
     <div id="bars"><div class="hpw" id="hpBox"><div class="hp"><i id="hpBar"></i><span id="hpTxt"></span></div><button id="eat" title="Eat the best food (E)">Eat</button></div><div id="cr"></div><div id="cb"></div></div>
     <nav id="tabs"><button data-t="inv" class="on">Cargo</button><button data-t="skills">Skills</button><button data-t="gear">Gear</button><button data-t="quest">Quests</button><button data-t="friends">Friends</button></nav>
-    <div id="tab-inv" class="tab on"><div id="inv"></div><p class="cap" id="invcap"></p></div>
+    <div id="tab-inv" class="tab on"><div class="invtop"><input id="invq" type="search" placeholder="Search cargo" aria-label="Search cargo" autocomplete="off"><button id="invsort" class="btn alt" title="Sort: gear, food, materials, notes, rare finds">Sort</button></div><div id="inv"></div><p class="cap" id="invcap"></p></div>
     <div id="tab-skills" class="tab"><div id="skills"></div></div>
     <div id="tab-gear" class="tab"><div id="gear"></div></div>
     <div id="tab-quest" class="tab"><div id="quest"></div></div>

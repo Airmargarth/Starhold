@@ -101,6 +101,8 @@ function bar(cx: number, y: number, f: number) { ctx.fillStyle = '#600'; ctx.fil
 export function diamond(cx: number, cy: number, w = TW / 2, h = TH / 2) { ctx.beginPath(); ctx.moveTo(cx, cy - h); ctx.lineTo(cx + w, cy); ctx.lineTo(cx, cy + h); ctx.lineTo(cx - w, cy); ctx.closePath(); }
 export const at = (x: number, y: number) => S.world.tile(x, y);
 /** Floor decals: shrine plates, the red tiles of boss attacks, and the quest marker. */
+/** Telegraph colour from the settings. Danger tiles are also striped and marked, so colour is never the only cue. */
+export const teleOpts = { rgb: [255, 60, 40] as [number, number, number] };
 function drawOverlays(cells: [number, number, number, number, number][], now: number) {
   const red = new Map<number, number>();
   for (const tl of S.teles) { const f = Math.max(0, Math.min(1, (now - tl.t0) / Math.max(1, tl.t1 - tl.t0))); for (const i of tl.tiles) red.set(i, Math.max(red.get(i) ?? 0, f)); }
@@ -123,8 +125,15 @@ function drawOverlays(cells: [number, number, number, number, number][], now: nu
     const r = red.get(i);
     if (r !== undefined) {
       const pulse = .5 + .5 * Math.sin(now / 70);
-      ctx.fillStyle = `rgba(255,${40 + (1 - r) * 40 | 0},40,${.18 + r * .45 + pulse * .08})`; diamond(cx, cy, TW / 2 - 1, TH / 2 - .5); ctx.fill();
-      ctx.strokeStyle = `rgba(255,90,90,${.5 + r * .5})`; ctx.lineWidth = 1.5; diamond(cx, cy, (TW / 2 - 3) * (1 - r * .6), (TH / 2 - 1.5) * (1 - r * .6)); ctx.stroke();
+      const [cr, cg, cb] = teleOpts.rgb;
+      ctx.fillStyle = `rgba(${cr},${cg},${cb},${.18 + r * .45 + pulse * .08})`; diamond(cx, cy, TW / 2 - 1, TH / 2 - .5); ctx.fill();
+      // stripes and a ! mark: readable without telling colours apart
+      ctx.save(); diamond(cx, cy, TW / 2 - 1, TH / 2 - .5); ctx.clip();
+      ctx.strokeStyle = `rgba(20,0,10,${.3 + r * .3})`; ctx.lineWidth = 3; ctx.beginPath();
+      for (let k = -TW; k <= TW; k += 10) { ctx.moveTo(cx + k - TH, cy + TH); ctx.lineTo(cx + k + TH, cy - TH); }
+      ctx.stroke(); ctx.restore();
+      ctx.strokeStyle = `rgba(255,255,255,${.5 + r * .5})`; ctx.lineWidth = 1.5; diamond(cx, cy, (TW / 2 - 3) * (1 - r * .6), (TH / 2 - 1.5) * (1 - r * .6)); ctx.stroke();
+      ctx.font = '700 13px "Chakra Petch",sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineWidth = 3; ctx.strokeStyle = '#000a'; ctx.strokeText('!', cx, cy + 1); ctx.fillStyle = '#fff'; ctx.fillText('!', cx, cy + 1);
     }
   }
   if (S.goal) {

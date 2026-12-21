@@ -4,7 +4,10 @@
 interface P { x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; max: number; c: string; s: number; glow: boolean; grav: number }
 const parts: P[] = [];
 const MAX_PARTS = 600;
+/** Particle density from the settings: 1 is everything, 0 is none. */
+export const fxOpts = { density: 1 };
 function add(p: Partial<P> & { x: number; y: number }) {
+  if (fxOpts.density < 1 && Math.random() >= fxOpts.density) return;
   if (parts.length >= MAX_PARTS) parts.shift();
   parts.push({ z: 0, vx: 0, vy: 0, vz: 0, life: 1, max: 1, c: '#fff', s: 2, glow: false, grav: 0, ...p, });
 }

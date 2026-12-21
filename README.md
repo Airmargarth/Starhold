@@ -95,6 +95,14 @@ Hidden jobs whisper to pilots who are ready. Limited places go back to the pool 
 - **World map** (M), **collection log and achievements** (L) and **hiscores** (H). Achievements pay credits.
 - **Pets.** Very rare companions from bosses (1 in 40), space bunnies, treasure drones, meteors, skilling and Agility laps. Summon one from your cargo and it follows you around.
 - **Phones:** long-press cargo, locker and loadout buttons for their menus; pinch to zoom.
+- **Quest tracker.** Your current objective stays pinned over the game; click it to see it on the world map (people, lairs, courses, or the nearest spot for kills and gathering). Pick which quest it follows with *Track* in the Quests tab.
+- **Item tooltips.** Hover any item for its stats, how it changes your max hit, accuracy, armour and evasion compared with what you wear, and where it comes from.
+- **Target frame** with your enemy's name, level and health, a red pulse round the screen at low health, and an auto-eat threshold in Settings.
+- **Timers panel** (T): world boss, hydroponics, daily and weekly job resets, bounty and streak.
+- **Cargo search, sort and locks.** Right-click an item to lock it: selling (Sell all included) and dropping will leave it alone.
+- **Settings** (O or ⚙): interface and chat text size, particles, screen flashes, sound and music volume, the boss telegraph colour (danger tiles are always striped and marked with ! too), chat timestamps, muted pilots (/mute name) and every key binding. Press ? for all shortcuts.
+- **Social:** a toast when a friend logs in, both sides' value in the trade window, and the last price each item sold for on the market board.
+- **What next?** After a level-up or a finished quest you get one gentle pointer: your next chapter, a glyph shrine within reach, an occupation to pick, a skill tank to claim.
 - **Backups.** The server copies all saves every hour (last 24 kept) and every day (last 14 kept) into `backups/` in the data folder, and falls back to the newest good backup if the save file is ever damaged. With a bucket configured it also copies them off the volume (see *Off-site backups* below).
 - **Sign-in protection.** Wrong passwords are counted per pilot and per address across every connection: after five misses an account makes people wait (30 seconds, doubling up to 15 minutes), an address guessing at many accounts is paused, and one address can create five accounts an hour.
 
@@ -184,6 +192,7 @@ The offline sims in `scripts/`:
 
 | Sim | Covers |
 |---|---|
+| `hud` | item locks, cargo sorting, auto-eat threshold, target ids, market last-sold prices |
 | `saves` | background saves never go backwards, off-site upload signing, the sign-in throttle |
 | `story` | tutorial, Veyl, Agility, shrines, arenas, dialling, groups, friends, two-handers |
 | `boss` | crews fight every boss arena, dodging red tiles, with and without Agility |
@@ -221,6 +230,9 @@ src/server/   main.ts       HTTP + WebSocket server, sign-in, flood protection, 
               throttle.ts   sign-in limits per account and per address
 src/client/   main.ts       sign-in, networking, input, the side panel
               windows.ts    the windows: lockers, shops, crafting, forge, market, bounties, jobs, trades, logs
+              hud.ts        quest tracker, target frame, timers, shortcuts help, what-next hints
+              settings.ts   player settings and key bindings (kept in the browser)
+              tooltip.ts    item tooltips: stats, gear comparison, where items come from
               render.ts     the isometric scene, characters and minimap
               draw/         scenery (floor, walls, decor), objects (stations, NPCs, gates), enemies
               icons.ts      item icons

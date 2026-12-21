@@ -18,6 +18,9 @@ import { audioSettings, initAudio, setMood, setMusic, setSfx, sfx } from './audi
 import { CRATER, DECOR, FUNGAL, H, PAD_NAMES, PAD_WORLD, type PadId } from '../shared/world.ts';
 import { miniBase, previewPilot, camFor, drawMini, resetMini, getRot, hitBoxes, northAngle, render, screenToTile, setRot, type RBolt, type REnemy, type RPlayer, type RSplat, type Scene } from './render.ts';
 import { questBox, objName, objExamine, drawWin } from './windows.ts';
+import { initTooltips } from './tooltip.ts';
+import { actionFor, isMuted, openSettings, prefs, setMuted, type Action } from './settings.ts';
+import { currentStep, lowHealth, renderTarget, renderTimers, renderTracker, setTracked, stepGoal, toast, toggleHelp, trackedQuest, whatNext } from './hud.ts';
 
 export const $ = <E extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as E;
 const cv = $<HTMLCanvasElement>('c'), ctx = cv.getContext('2d')!, view = $('view'), logEl = $('log');
@@ -49,7 +52,7 @@ function enterWorld(id: MapId) {
 
 // ---------- client-side view of the game ----------
 interface Lerp { fx: number; fy: number; tx: number; ty: number; t0: number }
-type PEnt = RPlayer & Lerp;
+type PEnt = RPlayer & Lerp & { tg?: number };
 type EEnt = REnemy & Lerp;
 const players = new Map<number, PEnt>();
 const enemies = new Map<number, EEnt>();
@@ -60,7 +63,7 @@ let dark = .1, lastClock = 0;
 let bolts: RBolt[] = [];
 export let myId = -1, myName = '', save: PlayerSave | null = null;
 export let ui: UiKind | null = null, uiQuest: string | null = null, uiNpc: ObjType | null = null, trade: TradeView | null = null;
-let online: string[] = [], lastPm: string | null = null;
+let online: string[] = [], lastPm: string | null = null, onlineSeen = false;
 let marker: Scene['marker'] = null, hover: Scene['hover'] = null, flash = 0;
 let camX = 0, camY = 0;
 let teles: Scene['teles'] = [];
@@ -86,7 +89,10 @@ let puzzle: Scene['puzzle'] = null;
 let party: GroupMember[] | null = null, groupInvite: string | null = null;
 let autoOn = false, lastTk = 0, tickAt = 0;
 
-export let market: MarketListing[] = [], marketTax = .02;
+export let market: MarketListing[] = [], marketTax = .02, marketSold: Record<string, { price: number; at: number }> = {};
+let nextBoss = 0;
+/** The quest the tracker follows (see hud.ts). */
+export let trackedId: string | null = null;
 let wboss: Extract<S2C, { t: 'wboss' }>['b'] = null;
 export let turrets: { x: number; y: number }[] = [], cds: Record<string, number> = {}, jobHolders: Record<string, string[]> = {};
 
@@ -150,16 +156,24 @@ function onMessage(m: S2C) {
       msg('Click to walk or act. Right-click (or long-press) a tile for every option. Press Enter to chat, or type /w name: message to whisper.');
       if (!m.save.quests.first_steps) msg('Ensign Pip, just inside the outpost, will show you the basics. Look for the yellow marker on your minimap.', 'g');
       else if (!m.save.quests.first_steps.done) msg('Your tutorial with Ensign Pip is still going. Check the Quests tab.', 'g');
-      renderAll(); break;
-    case 'self': if (save && m.save.credits > save.credits) sfx.coin(); save = m.save; renderAll(); break;
+      renderAll(); suggestSoon(); break;
+    case 'self': {
+      if (save && m.save.credits > save.credits) sfx.coin();
+      const before = save ? Object.values(save.quests).filter(q => q.done).length : -1;
+      save = m.save; renderAll();
+      if (before >= 0 && Object.values(save.quests).filter(q => q.done).length > before) suggestSoon();
+      break;
+    }
     case 'tick': onTick(m); break;
     case 'msg': msg(m.text, m.c); if (/^You eat/.test(m.text)) sfx.eat(); else if (/^You pick up|^You buy/.test(m.text)) sfx.click(); else if (/destroyed/.test(m.text) && m.c === 'y') sfx.kill(); break;
     case 'chat': {
+      if (isMuted(m.name)) break;
       const d = document.createElement('div'); d.className = 'c'; const b = document.createElement('b'); b.textContent = m.name + ': '; d.append(b, m.text); addLog(d);
       const p = players.get(m.id); if (p) p.say = { text: m.text, until: performance.now() + 5000 };
       break;
     }
     case 'pm': {
+      if (!m.out && isMuted(m.from)) break;
       const d = document.createElement('div'); d.className = 'pm'; d.textContent = m.out ? `To ${m.to}: ${m.text}` : `From ${m.from}: ${m.text}`; addLog(d);
       if (!m.out) lastPm = m.from;
       break;
@@ -172,7 +186,7 @@ function onMessage(m: S2C) {
     case 'trade': trade = m.view; ui = 'trade'; drawWin(); renderInv(); break;
     case 'ui': if (m.kind && m.kind !== ui) sfx.open(); ui = m.kind; uiQuest = m.q ?? null; uiNpc = (m.npc as ObjType) ?? null; if (ui !== 'trade') trade = null; if (ui === 'gate') pane.dialSel = []; if (ui === 'market' && m.kind === 'market') send({ t: 'market', op: 'view' }); if (ui) pane.local = null; drawWin(); renderInv(); break;
     case 'xp': { const n = document.createElement('div'); n.className = 'xp'; n.textContent = `+${m.amt} ${SKILL_NAME[m.skill]}`; $('drops').append(n); setTimeout(() => n.remove(), 1700); break; }
-    case 'lvl': { sfx.level(); const mm = me(); if (mm) fx.ring(mm.px, mm.py, '#ffd25a'); const e = $('lvl'); e.classList.remove('rare'); e.textContent = `${SKILL_NAME[m.skill]} level ${m.level}`; const s = document.createElement('small'); s.textContent = m.note; e.append(s); e.classList.add('on'); clearTimeout(lvlTimer); lvlTimer = window.setTimeout(() => e.classList.remove('on'), 2600); break; }
+    case 'lvl': { suggestSoon(); sfx.level(); const mm = me(); if (mm) fx.ring(mm.px, mm.py, '#ffd25a'); const e = $('lvl'); e.classList.remove('rare'); e.textContent = `${SKILL_NAME[m.skill]} level ${m.level}`; const s = document.createElement('small'); s.textContent = m.note; e.append(s); e.classList.add('on'); clearTimeout(lvlTimer); lvlTimer = window.setTimeout(() => e.classList.remove('on'), 2600); break; }
     case 'rare': {
       sfx.rare(); const mm = me(); if (mm) { fx.ring(mm.px, mm.py, '#ffd25a'); fx.burst(mm.px, mm.py, '#ffe08a', 30); }
       const e = $('lvl'); e.textContent = m.item === 'ach' ? 'Achievement!' : m.item === 'job' ? 'New occupation!' : m.item === 'whisper' ? 'A whisper…' : 'Rare find!'; const s = document.createElement('small'); s.textContent = m.item === 'ach' ? 'See your log (L)' : m.item === 'job' ? 'See your job (J)' : m.item === 'whisper' ? 'Check your messages' : name(m.item); e.append(s);
@@ -180,7 +194,7 @@ function onMessage(m: S2C) {
       e.classList.add('on', 'rare'); clearTimeout(lvlTimer); lvlTimer = window.setTimeout(() => e.classList.remove('on', 'rare'), 3400); break;
     }
     case 'kicked': kickedFor = m.reason; break;
-    case 'world': save = m.save; ui = null; trade = null; win.style.display = 'none'; enterWorld(m.id); if (staleCheck(m.sig)) return; flash = performance.now(); sfx.level(); renderAll(); break;
+    case 'world': save = m.save; ui = null; trade = null; win.style.display = 'none'; enterWorld(m.id); if (staleCheck(m.sig)) return; if (prefs.flashes) flash = performance.now(); sfx.level(); renderAll(); break;
     case 'confirm': showConfirm(m); break;
     case 'dial': { dials.set(m.obj, { glyphs: m.glyphs, ok: m.ok, t0: performance.now() }); sfx.open(); [0, 1, 2, 3, 4, 5, 6].forEach(k => setTimeout(() => sfx.click(), 380 + k * 600)); if (m.ok) setTimeout(() => sfx.rare(), 7 * 600 + 300); break; }
     case 'puzzle': {
@@ -203,19 +217,26 @@ function onMessage(m: S2C) {
     case 'jobs': jobHolders = m.holders; if (pane.local?.kind === 'job' && !ui) drawWin(); break;
     case 'fx': if (m.id === 'shot' && m.tx !== undefined) { bolts.push({ x0: m.x, y0: m.y, x1: m.tx, y1: m.ty!, t: performance.now(), c: m.c }); sfx.shoot(); } else { fx.ring(m.x, m.y, m.c); fx.burst(m.x, m.y, m.c, 18); sfx.rare(); } break;
     case 'doors': for (const i of m.open) { world.block[i] = 0; world.decor[i] = 0; } sfx.open(); break;
-    case 'market': market = m.listings; marketTax = m.tax; if (ui === 'market') drawWin(); break;
-    case 'wboss': { const was = wboss; wboss = m.b; renderBoss(); if (m.b && !was) sfx.rare(); break; }
+    case 'market': market = m.listings; marketTax = m.tax; marketSold = m.sold ?? marketSold; if (ui === 'market') drawWin(); break;
+    case 'wboss': { const was = wboss; wboss = m.b; if (m.next !== undefined) nextBoss = m.next; renderBoss(); if (m.b && !was) sfx.rare(); break; }
     case 'hiscores': if (pane.local?.kind === 'hiscores') { pane.local.rows = m.rows; if (!ui) drawWin(); } break;
-    case 'meteor': meteorFall = { x: m.x, y: m.y, t0: performance.now() }; sfx.rare(); setTimeout(() => { fx.burst(m.x, m.y, '#ff9a5a', 40); fx.ring(m.x, m.y, '#ffd25a'); fx.dust(m.x, m.y); sfx.death(); flash = performance.now() - 250; meteorFall = null; }, 900); break;
+    case 'meteor': meteorFall = { x: m.x, y: m.y, t0: performance.now() }; sfx.rare(); setTimeout(() => { fx.burst(m.x, m.y, '#ff9a5a', 40); fx.ring(m.x, m.y, '#ffd25a'); fx.dust(m.x, m.y); sfx.death(); if (prefs.flashes) flash = performance.now() - 250; meteorFall = null; }, 900); break;
     case 'minigame': startMinigame(m.dur); break;
     case 'forged': sfx.level(); if (ui === 'fab') drawWin(); break;
     case 'auto': autoOn = m.on; $('bauto').classList.toggle('on', autoOn); $('bauto').setAttribute('aria-pressed', String(autoOn)); break;
-    case 'online': online = m.names; $('online').textContent = `${m.names.length} online: ${m.names.join(', ')}`; renderFriends(); break;
+    case 'online': {
+      // a toast when a friend comes online (not for the list you get on logging in)
+      if (onlineSeen) for (const n of m.names) if (!online.includes(n) && isFriend(n) && lc(n) !== lc(myName)) { toast(`${n} is online`); msg(`${n} has logged in.`, 'g'); }
+      onlineSeen = true;
+    }
+      online = m.names; $('online').textContent = `${m.names.length} online: ${m.names.join(', ')}`; renderFriends(); break;
   }
 }
 let lvlTimer = 0;
 
+let devLast: unknown = null;
 function onTick(m: Extract<S2C, { t: 'tick' }>) {
+  if (location.hostname === 'localhost') devLast = m;
   const now = performance.now();
   const seenP = new Set<number>();
   const shots: [PEnt, number, string][] = [];
@@ -226,7 +247,7 @@ function onTick(m: Extract<S2C, { t: 'tick' }>) {
     if (v.hop >= 0 && p.hop !== v.hop) p.hopAt = now;
     if (v.hop < 0 && (p.hop ?? -1) >= 0) { p.fx = p.px; p.fy = p.py; }
     const far = Math.abs(v.x - p.px) > 4 || Math.abs(v.y - p.py) > 4; // teleport (death/respawn)
-    if (far && v.id === myId && p.hp > v.hp) { flash = now; sfx.death(); }
+    if (far && v.id === myId && p.hp > v.hp) { if (prefs.flashes) flash = now; sfx.death(); }
     if (v.id === myId && pred) {
       const k = pred.nodes.findIndex(([x, y]) => x === v.x && y === v.y);
       if (k < 0 || far) pred = null; // the server went somewhere else: fall back to its positions
@@ -237,7 +258,7 @@ function onTick(m: Extract<S2C, { t: 'tick' }>) {
       }
     }
     p.fx = far ? v.x : p.px; p.fy = far ? v.y : p.py; p.tx = v.x; p.ty = v.y; p.t0 = now;
-    Object.assign(p, { bk: v.bk, pet: v.pet, face: v.face, hp: v.hp, max: v.max, cb: v.cb, anim: v.anim, animAt: v.animAt, w: v.w, a: v.a, h: v.h, l: v.l, o: v.o, fight: v.fight, look: v.look, ag: v.ag, hop: v.hop, mate: !!party?.some(g => lc(g.name) === lc(v.name)) });
+    Object.assign(p, { tg: v.tg, bk: v.bk, pet: v.pet, face: v.face, hp: v.hp, max: v.max, cb: v.cb, anim: v.anim, animAt: v.animAt, w: v.w, a: v.a, h: v.h, l: v.l, o: v.o, fight: v.fight, look: v.look, ag: v.ag, hop: v.hop, mate: !!party?.some(g => lc(g.name) === lc(v.name)) });
     if (v.swing) p.swingAt = now;
     if (v.cleave) { p.cleave = v.cleave; p.cleaveAt = now; }
     if (v.shot >= 0 && isRanged(v.w)) shots.push([p, v.shot, ITEMS[v.w!].icon[1]]);
@@ -283,11 +304,16 @@ function onTick(m: Extract<S2C, { t: 'tick' }>) {
   }
   for (const [p] of shots) if (mm && Math.max(Math.abs(p.tx - mm.tx), Math.abs(p.ty - mm.ty)) < 12) sfx.shoot();
   renderBars();
+  const tgt = mm && mm.tg !== undefined && mm.tg >= 0 ? enemies.get(mm.tg) : null;
+  renderTarget(tgt ? { kind: tgt.kind, hp: tgt.hp, mhp: tgt.mhp } : null);
+  if (save) lowHealth(Math.min(save.hp, maxHp()), maxHp());
   drawMini(mctx, world, [...players.values()], [...enemies.values()]);
 }
 
 // ---------- messages ----------
-function addLog(d: HTMLElement) { logEl.append(d); while (logEl.children.length > 150) logEl.firstChild!.remove(); logEl.scrollTop = logEl.scrollHeight; }
+function addLog(d: HTMLElement) {
+  if (prefs.stamps) { const t = document.createElement('span'); t.className = 'chat-ts'; const n = new Date(); t.textContent = `${String(n.getHours()).padStart(2, '0')}:${String(n.getMinutes()).padStart(2, '0')}`; d.prepend(t); }
+  logEl.append(d); while (logEl.children.length > 150) logEl.firstChild!.remove(); logEl.scrollTop = logEl.scrollHeight; }
 function msg(t: string, c?: string) { const d = document.createElement('div'); d.textContent = t; if (c) d.className = c; addLog(d); }
 
 // ---------- frame loop ----------
@@ -296,11 +322,14 @@ new ResizeObserver(resize).observe(view);
 let last = performance.now();
 let lastPuzzleDraw = 0;
 /** The tile the current quest step wants you to walk to, if it is on this map. */
-function questGoal(): { x: number; y: number } | null {
+function questGoal(exactOnly = true): { x: number; y: number; exact: boolean } | null {
   if (!save) return null;
+  // the tracked quest first (people, lairs, places, courses; for kills and gathering, the nearest spot on the map only)
+  const m = me(), g = stepGoal(currentStep(save, trackedId), world, m ? { x: m.tx, y: m.ty } : null);
+  if (g && (g.exact || !exactOnly)) return g;
   for (const [id, st] of Object.entries(save.quests)) {
     const s = QUESTS[id]?.steps[st.step]; if (st.done || !s) continue;
-    if (s.k === 'visit' && s.world === world.id) return { x: s.x, y: s.y };
+    if (s.k === 'visit' && s.world === world.id) return { x: s.x, y: s.y, exact: true };
   }
   return null;
 }
@@ -385,6 +414,7 @@ function optionsAt(x: number, y: number): Opt[] {
     if (!party?.some(g => lc(g.name) === lc(p.name))) o.push({ v: 'Invite to group', n: p.name, f: () => send({ t: 'group', op: 'invite', name: p.name }) });
     o.push({ v: 'Message', n: p.name, f: () => whisperTo(p.name) });
     if (!isFriend(p.name)) o.push({ v: 'Add friend', n: p.name, f: () => send({ t: 'friend', op: 'add', name: p.name }) });
+    o.push({ v: isMuted(p.name) ? 'Unmute' : 'Mute', n: p.name, f: () => { const on = !isMuted(p.name); setMuted(p.name, on); msg(on ? `${p.name} is muted.` : `${p.name} is unmuted.`); } });
   }
   for (const e of enemies.values()) if (e.tx === x && e.ty === y) o.push({ v: 'Examine', n: ENEMY[e.kind].name, f: () => msg(ENEMY[e.kind].examine) });
   if (k >= 0) { const ob = world.objs[k]; o.push({ v: 'Examine', n: objName(ob), f: () => msg(objExamine(ob)) }); }
@@ -452,27 +482,46 @@ $('chatf').addEventListener('submit', e => {
   const inv = t.match(/^\/(?:invite|inv)\s+(.+)$/i); if (inv) { send({ t: 'group', op: 'invite', name: inv[1].trim() }); return; }
   if (/^\/leave$/i.test(t)) { send({ t: 'group', op: 'leave', name: '' }); return; }
   const ins = t.match(/^\/inspect\s+(.+)$/i); if (ins) { send({ t: 'inspect', name: ins[1].trim() }); return; }
-  if (t.startsWith('/')) { msg('Commands: /w name: message to whisper, /r message to reply, /invite name to group up, /leave to leave your group, /inspect name.'); return; }
+  const mu = t.match(/^\/(mute|unmute)\s+(.+)$/i); if (mu) { const n = mu[2].trim(), on = mu[1].toLowerCase() === 'mute'; setMuted(n, on); msg(on ? `${n} is muted. Their chat and whispers are hidden (/unmute ${n} to undo).` : `${n} is unmuted.`); return; }
+  if (t.startsWith('/')) { msg('Commands: /w name: message to whisper, /r message to reply, /invite name to group up, /leave to leave your group, /inspect name, /mute name, /unmute name.'); return; }
   send({ t: 'chat', text: t });
 });
 document.addEventListener('keydown', e => {
   if (e.key === 'Enter' && document.activeElement !== chatIn && !(document.activeElement instanceof HTMLInputElement) && myId >= 0) { e.preventDefault(); chatIn.focus(); }
-  if (e.key === 'Escape') { if (pane.local && !ui) { pane.local = null; win.style.display = 'none'; } if ($('confirm').style.display === 'grid') { ($('cfn') as HTMLButtonElement)?.click(); } hideMenu(); if (ui) send({ t: ui === 'trade' ? 'trade' : 'close', op: 'decline' } as C2S); chatIn.blur(); }
+  if (e.key === 'Escape') { if (pane.local && !ui) { pane.local = null; win.style.display = 'none'; } if ($('confirm').style.display === 'grid') { ($('cfn') as HTMLButtonElement)?.click(); } hideMenu(); $('help').style.display = 'none'; if (ui) send({ t: ui === 'trade' ? 'trade' : 'close', op: 'decline' } as C2S); chatIn.blur(); }
   if (document.activeElement instanceof HTMLInputElement || e.ctrlKey || e.metaKey || e.altKey || myId < 0) return;
-  const tab = ({ i: 'inv', k: 'skills', g: 'gear', q: 'quest', f: 'friends' } as Record<string, string>)[e.key.toLowerCase()];
-  if (tab) document.querySelector<HTMLButtonElement>(`#tabs button[data-t=${tab}]`)?.click();
-  if (e.key.toLowerCase() === 'e') quickEat();
-  if (e.key.toLowerCase() === 'a') send({ t: 'auto', on: !autoOn });
-  if (e.key.toLowerCase() === 'm') toggleMap();
-  if (e.key.toLowerCase() === 'j') openLocal({ kind: 'job' });
-  if (e.key === '1' || e.key === '2') { const ab = save ? abilitiesOf(save)[Number(e.key) - 1] : null; if (ab) send({ t: 'ability', id: ab.id }); }
-  if (e.key.toLowerCase() === 'l') openLocal({ kind: 'log', tab: 'col' });
-  if (e.key.toLowerCase() === 'h') openHiscores();
-  if (e.key === 'ArrowLeft' || e.key === '[') { e.preventDefault(); rotate(-1); }
-  if (e.key === 'ArrowRight' || e.key === ']') { e.preventDefault(); rotate(1); }
-  if (e.key === '+' || e.key === '=') setZoom(zoom + .1);
-  if (e.key === '-') setZoom(zoom - .1);
+  const act = actionFor(e);
+  if (act) { if (act.startsWith('rot')) e.preventDefault(); doAction(act); }
 });
+function doAction(a: Action) {
+  const tab = ({ inv: 'inv', skills: 'skills', gear: 'gear', quest: 'quest', friends: 'friends' } as Partial<Record<Action, string>>)[a];
+  if (tab) { document.querySelector<HTMLButtonElement>(`#tabs button[data-t=${tab}]`)?.click(); return; }
+  switch (a) {
+    case 'eat': quickEat(); break;
+    case 'auto': send({ t: 'auto', on: !autoOn }); break;
+    case 'map': toggleMap(); break;
+    case 'job': openLocal({ kind: 'job' }); break;
+    case 'log': openLocal({ kind: 'log', tab: 'col' }); break;
+    case 'hiscores': openHiscores(); break;
+    case 'ability1': case 'ability2': { const ab = save ? abilitiesOf(save)[a === 'ability1' ? 0 : 1] : null; if (ab) send({ t: 'ability', id: ab.id }); break; }
+    case 'rotL': rotate(-1); break;
+    case 'rotR': rotate(1); break;
+    case 'zoomIn': setZoom(zoom + .1); break;
+    case 'zoomOut': setZoom(zoom - .1); break;
+    case 'timers': prefs.timers = !prefs.timers; try { localStorage.setItem('starhold-prefs', JSON.stringify(prefs)); } catch { /* */ } renderTimersNow(); break;
+    case 'help': toggleHelp(); break;
+    case 'settings': showSettings(); break;
+  }
+}
+function showSettings() { openSettings($('settings'), save?.eatAt ?? 40, v => send({ t: 'prefs', eatAt: v })); }
+function renderTimersNow() { renderTimers(save, wboss, nextBoss, lvl('hydro')); }
+setInterval(renderTimersNow, 1000);
+$('btim').addEventListener('click', () => doAction('timers'));
+$('bhelp').addEventListener('click', () => toggleHelp());
+$('bset').addEventListener('click', () => showSettings());
+/** After a level or a finished quest, one gentle pointer toward what to do next. */
+let suggestTimer = 0;
+function suggestSoon() { clearTimeout(suggestTimer); suggestTimer = window.setTimeout(() => { if (!save) return; const t = whatNext(save, homeWorld()); if (t) msg('Next: ' + t, 'g'); }, 2500); }
 /** Eat the food that best fills the gap without wasting much; the largest if none fits. */
 function quickEat() {
   if (!save) return; const missing = maxHp() - save.hp;
@@ -524,7 +573,7 @@ function drawMap() {
     else continue;
     label(o.x, o.y, txt, col, 3);
   }
-  const goal = questGoal(); if (goal) label(goal.x, goal.y, 'Quest', '#ffd25a', 6);
+  const goal = questGoal(false); if (goal) label(goal.x, goal.y, goal.exact ? 'Quest' : 'Quest (nearest)', '#ffd25a', 6);
   if (wboss && wboss.world === world.id) label(wboss.x, wboss.y, `WORLD BOSS: ${ENEMY[wboss.kind].name.replace(/^The /, '')}`, '#ff4a4a', 8);
   for (const p of players.values()) if (!p.me) label(Math.round(p.px), Math.round(p.py), p.name, p.mate ? '#7dffb0' : '#ffffff', 3);
   const mm = me(); if (mm) label(Math.round(mm.px), Math.round(mm.py), 'You', '#ffffff', 6);
@@ -567,25 +616,29 @@ export function invOptions(i: number): Opt[] {
   if (ui === 'bank') o.push(op('Deposit', it.name, 'deposit'));
   if (ui === 'market' && !ITEMS[id].pet) o.push({ v: 'List for sale', n: it.name, f: () => listForSale(i) });
   if (ui === 'hydro' && CROPS.some(c => c.seed === unnote(id))) o.push({ v: 'Plant', n: it.name, f: () => { const k = save!.plots.findIndex((pl, j) => !pl && j < plotCount(lvl('hydro'))); if (k < 0) msg('All your planters are in use.'); else send({ t: 'hydro', op: 'plant', plot: k, slot: i }); } });
-  const n = count(id);
-  if (ui === 'shop') { o.push(op(isNote(id) ? 'Sell 1' : 'Sell', `${it.name} (${it.value} cr)`, 'sell')); if (n > 1) o.push(op('Sell all', `${n} × ${it.name} (${(it.value * n).toLocaleString()} cr)`, 'sellAll')); }
+  const n = count(id), locked = !!save?.locked?.includes(unnote(id));
+  if (ui === 'shop' && !locked) { o.push(op(isNote(id) ? 'Sell 1' : 'Sell', `${it.name} (${it.value} cr)`, 'sell')); if (n > 1) o.push(op('Sell all', `${n} × ${it.name} (${(it.value * n).toLocaleString()} cr)`, 'sellAll')); }
   if (ITEMS[id].pet) o.push(op('Summon', it.name, 'summon'));
   if (SCROLLS[id]) o.push(op('Read', it.name, 'read'));
   if (it.heal) o.push(op('Eat', it.name, 'eat'));
   if (it.slot) o.push(op('Equip', it.name, 'equip'));
   if (it.slot === 'weapon' && isOffWeapon(id)) o.push(op('Equip offhand', it.name, 'offhand'));
-  o.push(op('Drop', it.name, 'drop'));
-  if (n > 1) o.push(op('Drop all', `${n} × ${it.name}`, 'dropAll'));
+  o.push({ v: locked ? 'Unlock' : 'Lock', n: it.name, f: () => send({ t: 'lock', slot: i }) });
+  if (!locked) o.push(op('Drop', it.name, 'drop'));
+  if (n > 1 && !locked) o.push(op('Drop all', `${n} × ${it.name}`, 'dropAll'));
   o.push({ v: 'Examine', n: it.name, f: () => msg(it.examine + (ITEMS[id].req ? ` ${reqText(id)}.` : '')) });
   return o;
 }
+let invQ = '';
+$<HTMLInputElement>('invq').addEventListener('input', e => { invQ = (e.target as HTMLInputElement).value.trim().toLowerCase(); renderInv(); });
+$('invsort').addEventListener('click', () => send({ t: 'sort' }));
 function renderInv() {
   if (!save) return; const el = $('inv'); el.innerHTML = '';
   for (let i = 0; i < INV_SIZE; i++) {
     const id = save.inv[i], b = document.createElement('button');
-    if (id) { const im = new Image(); im.src = ICON[id].u; im.alt = name(id); b.append(im); b.title = `${name(id)}${count(id) > 1 ? ` (${count(id)} in cargo)` : ''}\nWorth ${ITEMS[id].value} cr each${ITEMS[id].heal ? `\nHeals ${ITEMS[id].heal}` : ''}${ITEMS[id].req ? `\n${reqText(id)}` : ''}`; }
+    if (id) { const im = new Image(); im.src = ICON[id].u; im.alt = name(id); b.append(im); b.dataset.item = id; b.dataset.qty = String(isNote(id) ? qtyAt(i) : count(id)); if (save.locked?.includes(unnote(id))) b.classList.add('locked'); if (invQ && !name(id).toLowerCase().includes(invQ)) b.classList.add('dim'); }
     else b.setAttribute('aria-label', 'Empty slot');
-    if (id && isNote(id)) { const q = document.createElement('b'); q.className = 'q'; const n = qtyAt(i); q.textContent = n >= 1e7 ? `${Math.floor(n / 1e6)}M` : n >= 1e5 ? `${Math.floor(n / 1e3)}K` : String(n); b.append(q); b.title = `${name(id)} × ${n.toLocaleString()}\nWorth ${ITEMS[id].value} cr each (${(ITEMS[id].value * n).toLocaleString()} cr in all)`; }
+    if (id && isNote(id)) { const q = document.createElement('b'); q.className = 'q'; const n = qtyAt(i); q.textContent = n >= 1e7 ? `${Math.floor(n / 1e6)}M` : n >= 1e5 ? `${Math.floor(n / 1e3)}K` : String(n); b.append(q); }
     if (id && ITEMS[id].rare) b.classList.add('rare');
     if (ui === 'trade' && trade?.mySlots.includes(i)) b.classList.add('offered');
     b.onclick = () => { const o = invOptions(i); if (o.length) o[0].f(); };
@@ -607,7 +660,7 @@ function renderGear() {
   if (!save) return;
   const eq = save.eq, st = combatStats(save.xp, eq, lvl('agility'), save.agility), w = eq.weapon ? ITEMS[eq.weapon] : null, gun = st.ranged;
   const note = (s: EquipSlot, id: ItemId) => { const it = ITEMS[id]; if (s === 'weapon') return gun ? `Range ${w!.range}` : it.twoHand ? 'Two-handed' : 'Melee'; if (s === 'neck' || s === 'back' || s === 'wrist') return [it.xpPct ? `+${it.xpPct}% xp` : '', it.skillXp ? `+${it.skillXp[1]}% ${SKILL_NAME[it.skillXp[0]]} xp` : '', it.twice ? `${it.twice}% double hit` : '', it.leech ? `${it.leech}% leech` : '', it.teleDr ? `-${it.teleDr}% red tiles` : '', it.luck ? `+${it.luck}% luck` : '', it.dmgPct ? `+${it.dmgPct}% dmg` : '', it.evaPct ? `+${it.evaPct}% eva` : '', it.credPct ? `+${it.credPct}% credits` : '', it.gatherPct ? `+${it.gatherPct}% gathering` : '', it.regen ? 'regen' : '', it.acc ? `+${it.acc} acc` : '', it.pow ? `+${it.pow} pow` : '', it.def ? `+${it.def} arm` : ''].filter(Boolean).slice(0, 2).join(' · '); if (s === 'off' && isOffWeapon(id)) return st.offhand?.active ? `Offhand strike, max ${st.offhand.maxHit}` : 'Inactive: needs a matching main weapon'; if (s === 'off' && it.acc) return `+${it.acc} acc`; return `+${it.def ?? 0} armour${it.weight ? ` · ${it.weight}` : ''}`; };
-  const slot = (s: EquipSlot) => { const id = eq[s], blocked = s === 'off' && w?.twoHand; return `<button data-s="${s}" class="${id ? 'full' : ''}" title="${id ? esc(reqText(id)) : blocked ? 'Your weapon needs both hands' : ''}">${id ? `<img src="${ICON[id].u}" alt=""><span>${esc(name(id))}</span><small>${esc(note(s, id))}</small>` : `<span>${SLOT_NAME[s]}</span><small>${blocked ? 'Two-handed' : 'Empty'}</small>`}</button>`; };
+  const slot = (s: EquipSlot) => { const id = eq[s], blocked = s === 'off' && w?.twoHand; return `<button data-s="${s}" class="${id ? 'full' : ''}" ${id ? `data-item="${id}"` : `title="${blocked ? 'Your weapon needs both hands' : ''}"`}>${id ? `<img src="${ICON[id].u}" alt=""><span>${esc(name(id))}</span><small>${esc(note(s, id))}</small>` : `<span>${SLOT_NAME[s]}</span><small>${blocked ? 'Two-handed' : 'Empty'}</small>`}</button>`; };
   const styles: [Style, string, string][] = gun
     ? [['attack', 'Accurate', 'Ranged + some Defence'], ['strength', 'Rapid', 'Ranged + some Defence'], ['defence', 'Longrange', 'Ranged + Defence']]
     : [['attack', 'Accurate', 'trains Attack'], ['strength', 'Aggressive', 'trains Strength'], ['defence', 'Defensive', 'trains Defence']];
@@ -646,6 +699,7 @@ export function qtyAt(i: number) { const id = save?.inv[i]; return !id ? 0 : isN
 export function count(id: ItemId) { if (!save) return 0; let n = 0; save.inv.forEach((x, i) => { if (x === id) n += qtyAt(i); }); return n; }
 function renderQuest() {
   if (!save) return;
+  trackedId = trackedQuest(save, homeWorld());
   const here = homeWorld(), order = [here, ...WORLD_ORDER.filter(w => w !== here)];
   const main = (w: WorldId) => Object.keys(QUESTS).filter(id => QUESTS[id].chain === 'main' && QUESTS[id].world === w);
   const side = Object.keys(QUESTS).filter(id => QUESTS[id].chain === 'side' && (save!.quests[id] || QUESTS[id].requires.every(r => save!.quests[r]?.done)));
@@ -657,7 +711,14 @@ function renderQuest() {
     return `<h3 class="qw">${esc(WORLDS[w].name)}: main story (${done}/${ids.length})</h3>${glyphRow(w)}${open.filter(id => !save!.quests[id]?.done).map(questBox).join('') || (done === ids.length ? '<p class="cap done">Every chapter here is complete.</p>' : '')}${open.filter(id => save!.quests[id]?.done).length ? `<details><summary class="cap">Finished chapters</summary>${open.filter(id => save!.quests[id]?.done).map(questBox).join('')}</details>` : ''}`;
   }).join('') + (side.length ? `<h3 class="qw">Side quests</h3>${side.filter(id => !save!.quests[id]?.done).map(questBox).join('')}` : '')
     + jobs(save.jobs.daily, 'Daily jobs') + jobs(save.jobs.weekly, 'Weekly jobs')
-    + `<h3 style="margin-top:14px">How to play</h3><ul><li>Everything is point and click: click the ground to walk, click rocks, wrecks, plants, people or enemies to use them. Right-click (or long-press) for every option.</li><li>Ensign Pip's tutorial teaches mining, refining, fabricating, cooking, fighting, eating and storage. Then follow the main story: Commander Vale, and the Veyl, a friendly alien people who know these moons.</li><li>Agility (taught by the Veyl) makes you walk faster and dodge more. Train it on agility courses. Glyph shrines test your speed: watch the plates light up, then step on them in the same order before the timer runs out.</li><li>Stargates need an address of seven glyphs. Learn every glyph on a world to finish its story. Your known addresses fill in with one click.</li><li>Bosses live in lairs and fight in their own arena. Red tiles show where a big attack will land: get off them, fast.</li><li>Group up (right-click a pilot, or /invite name). Kills and boss fights count for everyone in the group on the same quest step. Only the leader can start a boss fight.</li><li>Auto mode (A, or the Auto button) keeps gathering or fighting the same thing and picks up your loot until your cargo is full.</li><li>Job boards hand out daily and weekly jobs for credits and bonus xp. Five space debris pods on Kessra each give you one free cache.</li><li>Shortcuts: I cargo, K skills, G gear, Q quests, F friends, E eat, A auto, + and − to zoom, ← and → to rotate, Esc to close.</li><li>Gathering sometimes turns up a rare find. Sell all keeps rare finds safe.</li></ul>`;
+    + `<h3 style="margin-top:14px">How to play</h3><ul><li>Everything is point and click: click the ground to walk, click rocks, wrecks, plants, people or enemies to use them. Right-click (or long-press) for every option.</li><li>Ensign Pip's tutorial teaches mining, refining, fabricating, cooking, fighting, eating and storage. Then follow the main story: Commander Vale, and the Veyl, a friendly alien people who know these moons.</li><li>Agility (taught by the Veyl) makes you walk faster and dodge more. Train it on agility courses. Glyph shrines test your speed: watch the plates light up, then step on them in the same order before the timer runs out.</li><li>Stargates need an address of seven glyphs. Learn every glyph on a world to finish its story. Your known addresses fill in with one click.</li><li>Bosses live in lairs and fight in their own arena. Red tiles show where a big attack will land: get off them, fast.</li><li>Group up (right-click a pilot, or /invite name). Kills and boss fights count for everyone in the group on the same quest step. Only the leader can start a boss fight.</li><li>Auto mode (A, or the Auto button) keeps gathering or fighting the same thing and picks up your loot until your cargo is full.</li><li>Job boards hand out daily and weekly jobs for credits and bonus xp. Five space debris pods on Kessra each give you one free cache.</li><li>Shortcuts: I cargo, K skills, G gear, Q quests, F friends, E eat, A auto, + and − to zoom, ← and → to rotate, Esc to close.</li><li>Gathering sometimes turns up a rare find. Sell all keeps rare finds and locked items safe.</li><li>Press ? for every shortcut, and O (or ⚙) for settings.</li></ul>`;
+  $('quest').querySelectorAll<HTMLButtonElement>('[data-track]').forEach(b => b.onclick = () => { setTracked(b.dataset.track!); renderQuest(); });
+  renderTrackerNow();
+}
+function renderTrackerNow() {
+  if (!save) return;
+  trackedId = trackedQuest(save, homeWorld());
+  renderTracker(save, homeWorld(), world, () => { const el = $('wmap'); if (el.style.display !== 'flex') toggleMap(); else drawMap(); });
 }
 function renderFriends() {
   if (!save) return; const el = $('friends');
@@ -728,7 +789,9 @@ function listForSale(i: number) {
   const id = save!.inv[i]; if (!id) return; const have = count(id), base = unnote(id);
   const q = have > 1 ? Math.floor(Number(prompt(`How many ${name(base).toLowerCase()} to sell? (You have ${have.toLocaleString()}.)`, String(have)))) : 1;
   if (!(q > 0)) return;
-  const pr = Math.floor(Number(prompt(`Price for each ${name(base).toLowerCase()}, in credits? (Shops pay ${ITEMS[base].value.toLocaleString()}.)`, String(Math.max(1, Math.round(ITEMS[base].value * 1.2))))));
+  const last = marketSold[base], cheapest = market.filter(l => l.item === base).reduce((a, l) => Math.min(a, l.price), Infinity);
+  const hint = [`Shops pay ${ITEMS[base].value.toLocaleString()}`, last ? `last sold for ${last.price.toLocaleString()} (${ago(last.at)})` : 'no sales yet', Number.isFinite(cheapest) ? `cheapest listed now ${cheapest.toLocaleString()}` : ''].filter(Boolean).join(', ');
+  const pr = Math.floor(Number(prompt(`Price for each ${name(base).toLowerCase()}, in credits? (${hint}.)`, String(last?.price ?? Math.max(1, Math.round(ITEMS[base].value * 1.2))))));
   if (!(pr > 0)) return;
   send({ t: 'market', op: 'list', slot: i, qty: Math.min(q, have), price: pr });
 }
@@ -806,11 +869,12 @@ async function auth(mode: 'login' | 'register') {
 }
 $('login').addEventListener('submit', e => { e.preventDefault(); auth('login'); });
 $('breg').addEventListener('click', () => auth('register'));
+initTooltips(() => save);
 showLogin();
 if (savedToken()) { $('login').style.display = 'none'; $('conn').style.display = 'grid'; resume().then(ok => { if (!ok) reconnect(); }); }
 void myName;
 // for local testing only: lets scripted browsers send commands. Never present on the live site.
-if (location.hostname === 'localhost') (window as unknown as { __dev: unknown }).__dev = { send, get save() { return save; }, get me() { return me(); } };
+if (location.hostname === 'localhost') (window as unknown as { __dev: unknown }).__dev = { send, recv: onMessage, get last() { return devLast; }, get save() { return save; }, get me() { return me(); } };
 
 // phones: a long press on cargo, locker and gear buttons opens the same menu as a right-click
 {

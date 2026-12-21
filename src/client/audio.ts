@@ -2,7 +2,7 @@
 // Browsers only allow audio after the player has clicked or pressed a key, so init() runs on the first gesture.
 
 let ac: AudioContext | null = null, sfxGain: GainNode, musicGain: GainNode, verb: DelayNode;
-const settings = { sfx: true, music: true };
+const settings = { sfx: true, music: true, sfxVol: 1, musicVol: 1 };
 try { Object.assign(settings, JSON.parse(localStorage.getItem('starhold-audio') || '{}')); } catch { /* private mode */ }
 export const audioSettings = settings;
 
@@ -12,16 +12,19 @@ export function initAudio() {
   if (!AC) return;
   ac = new AC();
   const master = ac.createGain(); master.gain.value = .8; master.connect(ac.destination);
-  sfxGain = ac.createGain(); sfxGain.gain.value = settings.sfx ? .5 : 0; sfxGain.connect(master);
-  musicGain = ac.createGain(); musicGain.gain.value = settings.music ? .22 : 0; musicGain.connect(master);
+  sfxGain = ac.createGain(); sfxGain.gain.value = settings.sfx ? .5 * settings.sfxVol : 0; sfxGain.connect(master);
+  musicGain = ac.createGain(); musicGain.gain.value = settings.music ? .22 * settings.musicVol : 0; musicGain.connect(master);
   // a simple echo for the music, so it feels like it's in a big space
   verb = ac.createDelay(1); verb.delayTime.value = .38;
   const fb = ac.createGain(); fb.gain.value = .42; const lp = ac.createBiquadFilter(); lp.frequency.value = 1800;
   verb.connect(lp); lp.connect(fb); fb.connect(verb); lp.connect(musicGain);
   startMusic();
 }
-export function setSfx(on: boolean) { settings.sfx = on; save(); if (ac) sfxGain.gain.setTargetAtTime(on ? .5 : 0, ac.currentTime, .05); }
-export function setMusic(on: boolean) { settings.music = on; save(); if (ac) musicGain.gain.setTargetAtTime(on ? .22 : 0, ac.currentTime, .4); }
+export function setSfx(on: boolean) { settings.sfx = on; save(); if (ac) sfxGain.gain.setTargetAtTime(on ? .5 * settings.sfxVol : 0, ac.currentTime, .05); }
+export function setMusic(on: boolean) { settings.music = on; save(); if (ac) musicGain.gain.setTargetAtTime(on ? .22 * settings.musicVol : 0, ac.currentTime, .4); }
+/** Volume from 0 to 1; the Sound and Music buttons still switch each on and off. */
+export function setSfxVol(v: number) { settings.sfxVol = Math.max(0, Math.min(1, v)); setSfx(settings.sfx); }
+export function setMusicVol(v: number) { settings.musicVol = Math.max(0, Math.min(1, v)); setMusic(settings.music); }
 function save() { try { localStorage.setItem('starhold-audio', JSON.stringify(settings)); } catch { /* */ } }
 
 // ---------- building blocks ----------

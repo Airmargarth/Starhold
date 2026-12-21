@@ -47,6 +47,9 @@ export type C2S =
   | { t: 'forge'; op: 'upgrade' | 'socket' | 'insert' | 'remove' | 'merge'; slot: number; gem?: number; idx?: number }
   | { t: 'event' }
   | { t: 'minigame'; score: number }
+  | { t: 'prefs'; eatAt: number }
+  | { t: 'lock'; slot: number }
+  | { t: 'sort' }
   | { t: 'close' };
 
 export interface PlayerView {
@@ -58,6 +61,7 @@ export interface PlayerView {
   ag: number;   // Agility level, or 0 if the Veyl have not taught them yet: draws the aura
   hop: number;  // the obstacle they are crossing, or -1
   cleave: [number, number] | null; // a two-handed swing this tick, toward this direction
+  tg: number;   // the enemy they are fighting, or -1
   off2: boolean; // the offhand weapon struck this tick
 }
 export interface EnemyView { mhp?: number; id: number; kind: EnemyKind; x: number; y: number; hp: number; face: number; fight: boolean; swing: boolean }
@@ -103,8 +107,8 @@ export type S2C =
   | { t: 'jobs'; holders: Record<string, string[]> }
   | { t: 'fx'; id: string; x: number; y: number; c: string; tx?: number; ty?: number }
   | { t: 'hiscores'; rows: HiscoreRow[] }
-  | { t: 'market'; listings: MarketListing[]; tax: number; now: number }
-  | { t: 'wboss'; b: { world: string; kind: EnemyKind; x: number; y: number; hp: number; max: number; until: number } | null }
+  | { t: 'market'; listings: MarketListing[]; tax: number; now: number; sold?: Record<string, { price: number; at: number }> }
+  | { t: 'wboss'; b: { world: string; kind: EnemyKind; x: number; y: number; hp: number; max: number; until: number } | null; next?: number }
   | { t: 'lvl'; skill: SkillId; level: number; note: string }
   | { t: 'online'; names: string[] }
   | { t: 'kicked'; reason: string }
