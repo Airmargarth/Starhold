@@ -130,7 +130,7 @@ export const QUESTS: Record<string, QuestDef> = {
   },
   glyphs_kessra: {
     name: 'Glyphs of Kessra', chain: M, world: 'kessra', giver: 'ilun', requires: ['warden'], rec: 'Agility 40',
-    intro: 'The key opens the seal, but a stargate needs an address: seven glyphs that name the world on the other side. Learn all nine glyphs of Kessra, and I will read you the address of Vesper.',
+    intro: 'The key opens the seal, but a spacegate needs an address: seven glyphs that name the world on the other side. Learn all nine glyphs of Kessra, and I will read you the address of Vesper.',
     outro: 'Dov, Gor, Bel, Ira, Aun, Fal, Cir. The address of Vesper.',
     summary: 'You learned all nine glyphs of Kessra and the address of Vesper.',
     steps: [
@@ -142,9 +142,9 @@ export const QUESTS: Record<string, QuestDef> = {
   },
   buried_ring: {
     name: 'The Buried Ring', chain: M, world: 'kessra', giver: 'vale', requires: ['glyphs_kessra'], rec: 'Combat 60+, Agility 40, bring a group',
-    intro: "So the old ring is a stargate, and we have its address. My engineers can build the power couplings, but they need parts: six titanium ingots, four emberite ingots, three cryonite cores and three reactor cells. Then you lift that ring out of the rubble. Ilun says something will try to stop you.",
+    intro: "So the old ring is a spacegate, and we have its address. My engineers can build the power couplings, but they need parts: six titanium ingots, four emberite ingots, three cryonite cores and three reactor cells. Then you lift that ring out of the rubble. Ilun says something will try to stop you.",
     outro: 'The ring stands on its pedestal again, and it is humming. Dial Vesper when you are ready, pilot.',
-    summary: 'You raised the stargate and defeated its Guardian.',
+    summary: 'You raised the spacegate and defeated its Guardian.',
     steps: [
       { k: 'give', npc: 'vale', items: { titan_ingot: 6, emberite_ingot: 4, cryonite_core: 3, reactor_cell: 3 }, say: 'The couplings are fitted. Now go and lift that ring.' },
       { k: 'boss', enemy: 'guardian', hint: 'Lift the ring at the pedestal south-east of the outpost. Its Guardian will wake.' },
@@ -170,7 +170,7 @@ export const QUESTS: Record<string, QuestDef> = {
     steps: [
       { k: 'talk', npc: 'sareth', say: 'Ilun sent word of you. Show me. Run the Canopy, and come back.' },
       { k: 'lap', course: 'v_canopy', n: 1 },
-      { k: 'talk', npc: 'sareth', say: 'Good. The Builders hid nine glyphs on Vesper. When you have them all, the Super Stargate can be woken.' },
+      { k: 'talk', npc: 'sareth', say: 'Good. The Builders hid nine glyphs on Vesper. When you have them all, the Super Spacegate can be woken.' },
     ],
     reward: { credits: 5000, xp: [['agility', 30000]], items: [] },
   },
@@ -189,27 +189,27 @@ export const QUESTS: Record<string, QuestDef> = {
     summary: 'You learned all nine glyphs of Vesper and the address of Zenith.',
     steps: [
       { k: 'glyphs', world: 'vesper' },
-      { k: 'talk', npc: 'sareth', say: 'Mor, Jun, Qua, Lun, Oss, Res, Kel. That is Zenith, the shattered world. Only the Super Stargate can reach it.' },
+      { k: 'talk', npc: 'sareth', say: 'Mor, Jun, Qua, Lun, Oss, Res, Kel. That is Zenith, the shattered world. Only the Super Spacegate can reach it.' },
     ],
     reward: { credits: 10000, xp: [['agility', 60000]], items: [] },
     unlock: { address: ['zenith'] },
   },
   hydra: {
     name: 'The Vesper Hydra', chain: M, world: 'vesper', giver: 'lyss', requires: ['glyphs_vesper'], rec: 'Combat 85+, bring a group',
-    intro: "The Super Stargate draws its power from the swamp, and the Hydra sits on the conduit. Its heart is the last coupling we need.",
+    intro: "The Super Spacegate draws its power from the swamp, and the Hydra sits on the conduit. Its heart is the last coupling we need.",
     outro: 'A Hydra heart. Still beating. Lovely.',
     summary: 'You defeated the Vesper Hydra.',
     steps: [{ k: 'boss', enemy: 'hydra', hint: "Enter the Hydra's lair in the eastern swamp and defeat it." }, { k: 'talk', npc: 'lyss', say: 'Still beating. Lovely.' }],
     reward: { credits: 15000, xp: [['attack', 40000], ['strength', 40000], ['defence', 40000], ['ranged', 40000]], items: [] },
   },
   supergate: {
-    name: 'The Super Stargate', chain: M, world: 'vesper', giver: 'lyss', requires: ['hydra'], rec: 'Combat 90+, Agility 70, bring a group',
-    intro: "The Super Stargate at the eastern edge of the map is buried just like your ring was. I need eight solarite cores, ten viridium ingots and six reactor cells for the couplings. Then raise it. It has a guardian too, and it's bigger.",
-    outro: 'The Super Stargate stands. Zenith is one dial away.',
-    summary: 'You raised the Super Stargate and defeated the Gate Colossus.',
+    name: 'The Super Spacegate', chain: M, world: 'vesper', giver: 'lyss', requires: ['hydra'], rec: 'Combat 90+, Agility 70, bring a group',
+    intro: "The Super Spacegate at the eastern edge of the map is buried just like your ring was. I need eight solarite cores, ten viridium ingots and six reactor cells for the couplings. Then raise it. It has a guardian too, and it's bigger.",
+    outro: 'The Super Spacegate stands. Zenith is one dial away.',
+    summary: 'You raised the Super Spacegate and defeated the Gate Colossus.',
     steps: [
       { k: 'give', npc: 'lyss', items: { solarite_core: 8, viridium_ingot: 10, reactor_cell: 6 }, say: 'Couplings ready. Go and raise it.' },
-      { k: 'boss', enemy: 'colossus', hint: 'Raise the Super Stargate at the far east of Vesper. The Gate Colossus will wake.' },
+      { k: 'boss', enemy: 'colossus', hint: 'Raise the Super Spacegate at the far east of Vesper. The Gate Colossus will wake.' },
       { k: 'talk', npc: 'lyss', say: 'It stands. Zenith is one dial away.' },
     ],
     reward: { credits: 40000, xp: [['attack', 60000], ['strength', 60000], ['defence', 60000], ['ranged', 60000], ['hull', 40000]], items: [] },
@@ -260,7 +260,7 @@ export const QUESTS: Record<string, QuestDef> = {
   far_gate: {
     name: 'The Far Gate', chain: M, world: 'zenith', giver: 'oma', requires: ['sovereign'], rec: 'Combat 100+',
     intro: "The Sovereign's throne held one more address. Umbra: the world whose sun was eaten. Our last keeper there, Sol, went silent long ago. To reach it, the Zenith gate needs a stronger heart. Ten starcore ingots, ten voidsteel ingots and eight reactor cells.",
-    outro: "The address is yours. Dial Umbra from the Zenith stargate, and find Keeper Sol at Last Light.",
+    outro: "The address is yours. Dial Umbra from the Zenith spacegate, and find Keeper Sol at Last Light.",
     summary: 'You powered up the Zenith gate and learned the address of Umbra.',
     steps: [
       { k: 'give', npc: 'oma', items: { starcore_ingot: 10, voidsteel_ingot: 10, reactor_cell: 8 }, say: 'The gate will reach Umbra now. Be careful there.' },

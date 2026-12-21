@@ -1,4 +1,4 @@
-// Stargates and dialling, transit pads, agility courses, glyph shrines and space debris.
+// Spacegates and dialling, transit pads, agility courses, glyph shrines and space debris.
 // Split out of game.ts: each function takes the Game it runs in.
 import { ENEMY, ITEMS, moveSpeed, type EnemyKind, type ItemId, type SkillId } from '../../shared/data.ts';
 import { COURSES, DIRS, PAD_NAMES, SHRINE_LVL, W, WORLDS, WORLD_ORDER, cheb, type PadId, type WorldId, type WorldObj } from '../../shared/world.ts';
@@ -7,7 +7,7 @@ import { type Game, type Player, the, PAD_FARE, DIAL_TICKS } from '../game.ts';
 import { gemFor } from './forge.ts';
 import { rollPet } from './progress.ts';
 import { autoSteps, jobEvent, questEvent } from './questing.ts';
-// ---------- stargates ----------
+// ---------- spacegates ----------
 /** Is this gate standing on its pedestal for this pilot? Arrival gates always are; the two buried ones are raised by the story. */
 export function gateRaised(game: Game, p: Player, o: WorldObj) {
   if (o.type === 'supergate') return p.save.raised.includes('vesper');
@@ -18,11 +18,11 @@ export function useGate(game: Game, p: Player, o: WorldObj) {
   if (gateRaised(game, p, o)) { p.uiGate = o; return game.setUi(p, 'gate', o.type); }
   const boss: EnemyKind = o.type === 'supergate' ? 'colossus' : 'guardian';
   const ready = [...game.active(p)].some(([, , s]) => s.k === 'boss' && s.enemy === boss);
-  if (!ready) return game.msg(p, o.type === 'supergate' ? 'The Super Stargate lies buried in rubble on its pedestal. Lyss and Elder Sareth will know when it can be raised.' : 'The ring lies half-buried in rubble on its pedestal. Ilun and Commander Vale will know when it can be raised.');
+  if (!ready) return game.msg(p, o.type === 'supergate' ? 'The Super Spacegate lies buried in rubble on its pedestal. Lyss and Elder Sareth will know when it can be raised.' : 'The ring lies half-buried in rubble on its pedestal. Ilun and Commander Vale will know when it can be raised.');
   if (!game.hub.isLeader(p)) return game.msg(p, 'Only your group leader can start a boss fight.', 'w');
   const mates = game.hub.groupMates(p).filter(q => q.game === game);
-  game.ask(p, o.type === 'supergate' ? 'Raise the Super Stargate?' : 'Lift the ring?',
-    `Lifting the ${o.type === 'supergate' ? 'Super Stargate' : 'ring'} out of the rubble will wake ${ENEMY[boss].name} and start a boss fight in its own arena.${mates.length ? ` Your group (${mates.map(q => q.name).join(', ')}) will come with you.` : ''} Bring food.`,
+  game.ask(p, o.type === 'supergate' ? 'Raise the Super Spacegate?' : 'Lift the ring?',
+    `Lifting the ${o.type === 'supergate' ? 'Super Spacegate' : 'ring'} out of the rubble will wake ${ENEMY[boss].name} and start a boss fight in its own arena.${mates.length ? ` Your group (${mates.map(q => q.name).join(', ')}) will come with you.` : ''} Bring food.`,
     'Lift it', 'Not yet', () => game.hub.startArena(p, boss, game, game.world.spotNear(o)));
 }
 
@@ -34,7 +34,7 @@ export function dial(game: Game, p: Player, glyphs: number[]) {
   const fail = (why: string) => { game.broadcast({ t: 'dial', obj: gate.id, glyphs, ok: false }); game.msg(p, why, 'w'); };
   if (!to) return fail('The ring spins and the chevrons lock, but nothing answers. There is no gate at that address.');
   if (to !== 'kessra' && !p.save.gates.includes(to)) return fail(`The gate locks onto ${WORLDS[to].name}, but the other side is dormant. The story has not opened that route for you yet.`);
-  if (to === 'zenith' && gate.type !== 'supergate' && game.mapId !== 'umbra') return fail('This gate is not strong enough to reach Zenith. Only the Super Stargate can.');
+  if (to === 'zenith' && gate.type !== 'supergate' && game.mapId !== 'umbra') return fail('This gate is not strong enough to reach Zenith. Only the Super Spacegate can.');
   if (to === 'umbra' && game.mapId !== 'zenith') return fail('Umbra is too far for game gate. Only a gate on Zenith can reach it.');
   if (!p.save.addresses.includes(to)) { p.save.addresses.push(to); p.dirty = true; }
   game.broadcast({ t: 'dial', obj: gate.id, glyphs, ok: true });

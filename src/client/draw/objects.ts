@@ -274,7 +274,7 @@ export function drawObstacle(o: WorldObj, cx: number, cy: number, t: number) {
     ctx.fillStyle = '#111'; for (const [px, py] of [[ax, ay], [bx, by]]) { ctx.beginPath(); ctx.ellipse(px, py - 6, 4, 7, 0, 0, 7); ctx.fill(); }
   }
 }
-/** The stargate: a stepped pedestal with a ring standing on it, or, before the story raises it, the ring half-buried in rubble. */
+/** The spacegate: a stepped pedestal with a ring standing on it, or, before the story raises it, the ring half-buried in rubble. */
 export function drawGate(o: WorldObj, cx: number, cy: number, t: number, now: number) {
   const sup = o.type === 'supergate', k = sup ? 1.9 : 1.45, raised = sup ? S.superUp : (S.ringUp || S.world.id !== 'kessra');
   const accent = sup ? '#ff9ad8' : '#6ab8ff', R = 46 * k;

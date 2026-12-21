@@ -67,7 +67,7 @@ const BASE_ITEMS: Record<string, ItemDef> = {
   glowfruit: { name: 'Glowfruit', value: 90, icon: ['pod', '#7dffb0'], examine: 'Sweet, bright and very messy.' },
   brute_meat: { name: 'Brute meat', value: 110, icon: ['meat', '#7a8a5a'], examine: 'Tough. Needs a lot of cooking.' },
   starbloom: { name: 'Starbloom', value: 200, icon: ['mushroom', '#ff9ad8'], examine: 'A flower that only opens in starlight.' },
-  hydra_heart: { name: 'Hydra heart', value: 1, icon: ['gel', '#7dffb0'], examine: 'Still beating. Lyss needs this for the Super Stargate.' },
+  hydra_heart: { name: 'Hydra heart', value: 1, icon: ['gel', '#7dffb0'], examine: 'Still beating. Lyss needs this for the Super Spacegate.' },
   cryonite: { name: 'Cryonite shard', value: 210, icon: ['crystal', '#9ee8ff'], examine: 'So cold it smokes in the air.' },
   scrap: { name: 'Scrap metal', value: 4, icon: ['scrap', '#9aa0ad'], examine: 'Twisted plating. Someone can use it.' },
   circuit: { name: 'Circuit board', value: 28, icon: ['chip', '#4cc46a'], examine: 'Still works. Mostly.' },
@@ -133,7 +133,7 @@ const BASE_ITEMS: Record<string, ItemDef> = {
   golden_glowcap: { name: 'Golden glowcap', value: 1500, rare: true, icon: ['mushroom', '#ffd25a'], examine: 'A rare golden mushroom. Cook it into something special.' },
   phoenix_pepper: { name: 'Phoenix pepper', value: 5000, rare: true, icon: ['weed', '#ff4a2a'], examine: 'A rare pepper that smoulders in your hand. Cook it.' },
   moonpetal: { name: 'Moonpetal', value: 14000, rare: true, icon: ['flower', '#e8e0ff'], examine: 'A rare flower that only blooms once a century. Cook it.' },
-  precursor_relic: { name: 'Precursor relic', value: 60000, rare: true, icon: ['relic', '#ffe08a'], examine: 'Older than the stargates. Almost nobody has ever found one.' },
+  precursor_relic: { name: 'Precursor relic', value: 60000, rare: true, icon: ['relic', '#ffe08a'], examine: 'Older than the spacegates. Almost nobody has ever found one.' },
   golden_stew: { name: 'Golden stew', value: 2400, heal: 40, icon: ['bowl', '#ffd25a'], examine: 'Restores 40 health. Fit for a commander.' },
   phoenix_curry: { name: 'Phoenix curry', value: 7500, heal: 60, icon: ['bowl', '#ff4a2a'], examine: 'Restores 60 health. Breathe out carefully.' },
   moonpetal_elixir: { name: 'Moonpetal elixir', value: 20000, heal: 99, icon: ['gel', '#e8e0ff'], examine: 'Restores 99 health. Tastes like a quiet night.' },
@@ -650,8 +650,8 @@ export const OBJ: Record<ObjType, ObjDef> = {
   med: { name: 'Med pod', act: 'Heal', ui: 'med', examine: 'Patches you up, no questions asked.' },
   galley: { name: 'Galley stove', act: 'Cook-at', ui: 'galley', examine: 'Induction burners, scorched by a thousand meals.' },
   pad: { name: 'Transit pad', act: 'Travel', ui: 'pads', examine: 'Step on, pick a destination, hold your breath.' },
-  stargate: { name: 'Stargate', act: 'Use', ui: 'gate', examine: 'A ring of old alien metal, taller than a building.' },
-  supergate: { name: 'Super Stargate', act: 'Use', ui: 'gate', examine: 'A gate big enough to reach the edge of known space.' },
+  stargate: { name: 'Spacegate', act: 'Use', ui: 'gate', examine: 'A ring of old alien metal, taller than a building.' },
+  supergate: { name: 'Super Spacegate', act: 'Use', ui: 'gate', examine: 'A gate big enough to reach the edge of known space.' },
   trader: { name: 'Quartermaster Ibo', act: 'Trade', ui: 'shop', npc: '#e0a040', examine: 'Sells supplies. Buys almost anything.', where: 'in Haven Outpost' },
   vale: { name: 'Commander Vale', act: 'Talk-to', ui: 'quest', npc: '#5fd4c4', examine: 'Runs Haven Outpost. Always busy.', where: 'in Haven Outpost' },
   marrow: { name: 'Cook Marrow', act: 'Talk-to', ui: 'quest', npc: '#ff8f6b', examine: 'Feeds the whole outpost. Hates waste.', where: 'in Haven Outpost' },
@@ -711,7 +711,7 @@ export interface EnemyDef {
   world?: boolean;
   /** Bosses: telegraphed area attacks. Red tiles show where they land; get off them before they do. */
   tele?: { every: number; warn: number; r: number; dmg: [number, number]; pats: TelePattern[]; msg: string };
-  /** Bosses that only appear in the story (the stargate guardians) have no lair. */
+  /** Bosses that only appear in the story (the spacegate guardians) have no lair. */
   story?: boolean;
   name: string; lvl: number; hp: number; att: number; def: number; max: number; spd: number; aggro: number; resp: number;
   drops: [ItemId, number, number, number][]; examine: string;
@@ -730,7 +730,7 @@ export const ENEMY: Record<EnemyKind, EnemyDef> = {
   devourer: { name: 'Void devourer', lvl: 92, hp: 320, att: 88, def: 88, max: 27, spd: 5, aggro: 4, resp: 45, drops: [['credits', 600, 1100, 1], ['starcore', 1, 1, .4], ['reactor_cell', 1, 1, .15]], examine: 'A mouth in the shape of a hole in space.' },
   sovereign: { name: 'The Zenith Sovereign', boss: true, leash: 30, tele: { every: 7, warn: 3, r: 9, dmg: [42, 60], pats: ['circle', 'nova', 'ring', 'circle', 'cross'], msg: 'The Sovereign raises its blade. Starfire is falling!' }, lvl: 110, hp: 8000, att: 102, def: 100, max: 34, spd: 5, aggro: 30, resp: 999999, drops: [['sovereign_seal', 1, 1, 0.04], ['sovereign_band', 1, 1, 0.025], ['credits', 20000, 40000, 1], ['starcore', 6, 10, 1], ['reactor_cell', 3, 5, 1], ['starbloom_tea', 3, 5, 1], ['sovereign_crown', 1, 1, .3], ['sovereign_blade', 1, 1, .3]], examine: 'The last ruler of a shattered empire.' },
   guardian: { name: 'The Ring Guardian', boss: true, story: true, leash: 30, tele: { every: 7, warn: 3, r: 4, dmg: [20, 30], pats: ['circle', 'cross', 'nova', 'circle'], msg: 'Glyphs blaze on the Guardian. Get clear!' }, lvl: 66, hp: 2000, att: 60, def: 58, max: 19, spd: 5, aggro: 30, resp: 999999, drops: [['credits', 4000, 6000, 1], ['reactor_cell', 2, 3, 1], ['titan_ingot', 3, 5, 1]], examine: 'A Builder machine left to guard the ring. It has waited a very long time.' },
-  colossus: { name: 'The Gate Colossus', boss: true, story: true, leash: 30, tele: { every: 7, warn: 3, r: 8, dmg: [34, 48], pats: ['circle', 'ring', 'nova', 'circle', 'cross'], msg: 'The Colossus channels the gate. Move!' }, lvl: 96, hp: 5200, att: 90, def: 88, max: 29, spd: 5, aggro: 30, resp: 999999, drops: [['credits', 12000, 18000, 1], ['reactor_cell', 3, 5, 1], ['viridium_ingot', 4, 6, 1]], examine: 'The Super Stargate\'s last guardian, built from the gate itself.' },
+  colossus: { name: 'The Gate Colossus', boss: true, story: true, leash: 30, tele: { every: 7, warn: 3, r: 8, dmg: [34, 48], pats: ['circle', 'ring', 'nova', 'circle', 'cross'], msg: 'The Colossus channels the gate. Move!' }, lvl: 96, hp: 5200, att: 90, def: 88, max: 29, spd: 5, aggro: 30, resp: 999999, drops: [['credits', 12000, 18000, 1], ['reactor_cell', 3, 5, 1], ['viridium_ingot', 4, 6, 1]], examine: 'The Super Spacegate\'s last guardian, built from the gate itself.' },
   behemoth: { name: 'The Starborn Behemoth', boss: true, world: true, leash: 40, tele: { every: 7, warn: 3, r: 4, dmg: [20, 32], pats: ['circle', 'ring', 'cross', 'circle'], msg: 'The Behemoth stamps. The ground cracks red!' }, lvl: 75, hp: 7000, att: 66, def: 62, max: 22, spd: 5, aggro: 6, resp: 999999, drops: [], examine: 'It fell out of the sky, and it is not happy about it.' },
   leviathan: { name: 'The Void Leviathan', boss: true, world: true, leash: 40, tele: { every: 7, warn: 3, r: 6, dmg: [30, 44], pats: ['circle', 'nova', 'ring', 'cross'], msg: 'The Leviathan coils. Void rain is coming!' }, lvl: 105, hp: 16000, att: 96, def: 92, max: 32, spd: 5, aggro: 6, resp: 999999, drops: [], examine: 'A serpent of the deep dark, coiled around a broken moon.' },
   starwyrm: { name: 'The Starwyrm', boss: true, world: true, leash: 40, tele: { every: 6, warn: 3, r: 8, dmg: [40, 58], pats: ['nova', 'circle', 'ring', 'cross', 'circle'], msg: 'The Starwyrm draws breath. Starfire incoming!' }, lvl: 135, hp: 30000, att: 125, def: 120, max: 42, spd: 5, aggro: 6, resp: 999999, drops: [], examine: 'An old god of the void, burning with stolen stars.' },
@@ -906,8 +906,8 @@ export interface PlayerSave {
   pads: string[];
   world: 'kessra' | 'vesper' | 'zenith' | 'umbra';
   gates: string[];     // worlds whose route you have opened
-  raised: string[];    // gates you have raised: 'kessra' (the ring) and 'vesper' (the Super Stargate)
-  addresses: string[]; // stargate addresses you know
+  raised: string[];    // gates you have raised: 'kessra' (the ring) and 'vesper' (the Super Spacegate)
+  addresses: string[]; // spacegate addresses you know
   glyphs: number[];
   agility: boolean;    // taught by the Veyl
   debris: number[];

@@ -6,9 +6,9 @@ A sci-fi, tick-based multiplayer RPG that runs in the browser. It's built for a 
 
 - **Fifteen skills:** Attack, Strength, Defence, Ranged, Health, Mining, Salvage, Foraging, Agility, Refining, Fabrication, Tailoring, Cooking, Bounty and Hydroponics. Combat skills go to 150; the rest stop at 99. Click a skill to see everything it unlocks.
 - **Your own pilot:** pick a helmet, suit, colours and skin when you first log in, and change it any time from the Gear tab.
-- **The story:** a linear main story across four worlds. It starts with Ensign Pip's tutorial (walking, mining, refining, fabricating, cooking, fighting, eating, storage) and continues with Commander Vale and the Veyl, a friendly alien people who have walked these moons for a long time. The Veyl teach you Agility, read the Builder glyphs and help you raise the old stargates. Side quests come from the vendors.
+- **The story:** a linear main story across four worlds. It starts with Ensign Pip's tutorial (walking, mining, refining, fabricating, cooking, fighting, eating, storage) and continues with Commander Vale and the Veyl, a friendly alien people who have walked these moons for a long time. The Veyl teach you Agility, read the Builder glyphs and help you raise the old spacegates. Side quests come from the vendors.
 - **Agility:** taught by Pathfinder Ilun in *The Veyl Way*. Each level makes you walk faster (five times as fast at 99) and dodge a little more often, and an aura around your pilot grows as you level. Train it on agility courses: the Lantern Run and Rift Run on Kessra, the Canopy Run on Vesper and the Prism Run on Zenith.
-- **Glyphs and stargates:** 26 Builder glyphs are hidden in agility shrines (Kessra 9, Vesper 9, Zenith 8), each gated by Agility level. The shrine lights its plates in order; step on them in the same order before time runs out. A stargate needs a seven-glyph address. Learning all of a world's glyphs unlocks its final mission.
+- **Glyphs and spacegates:** 26 Builder glyphs are hidden in agility shrines (Kessra 9, Vesper 9, Zenith 8), each gated by Agility level. The shrine lights its plates in order; step on them in the same order before time runs out. A spacegate needs a seven-glyph address. Learning all of a world's glyphs unlocks its final mission.
 - **Boss arenas:** every boss fights in its own private arena. The group leader starts the fight and brings the group along, after a warning. Bosses telegraph their big attacks with red tiles, giving you 1.8 seconds to get clear. The later bosses are built so that only fast pilots, with high Agility, can escape.
 - **Gear:** ten slots (head, amulet, back, weapon, body, offhand, hands, wrist, legs, feet). Every metal tier has a one-handed weapon, a **two-handed greatsword** that also hits the enemies beside and in front of you, a **shield**, a **dagger**, a gun and an offhand **sight** for gunners. **Dual wield** by putting any one-handed weapon or a dagger in your offhand (right-click it, then *Equip offhand*): it strikes right after your main hand, as long as both are blades or both are guns. The three melee styles balance out: a shield gives the most defence, dual wielding the most damage to one target, and a greatsword hits hard and cleaves groups. Armour comes in three types with their own bonuses: **heavy** (fabricated metal: damage reduction and melee power), **light** (woven cloth: evasion and Ranged accuracy) and **medium** (woven metal fibre, Tailoring 15 and up: a little of both, plus **targes**). Wear all five pieces of a type for a set bonus.
 - **Combat:** Attack decides how often you hit, Strength how hard. Guns use Ranged for both and also train Defence. Tougher enemies give more combat xp.
@@ -26,8 +26,8 @@ Starhold has four worlds, all hosted by one server. Chat, whispers, friends and 
 |---|---|---|
 | Kessra | 1–60 | Where every pilot starts. |
 | Vesper | 60–80 | Learn all nine Kessra glyphs, then lift the buried ring at the pedestal by the outpost and defeat the Ring Guardian (*The Buried Ring*). Dial Vesper's address. |
-| Zenith | 80–99 | Learn all nine Vesper glyphs, defeat the Hydra, then raise the Super Stargate and defeat the Gate Colossus. Dial Zenith from the Super Stargate. |
-| Umbra | 100–150 | Defeat the Zenith Sovereign, then finish Seer Oma's *The Far Gate* to power up the Zenith stargate. Only a gate on Zenith can reach Umbra. |
+| Zenith | 80–99 | Learn all nine Vesper glyphs, defeat the Hydra, then raise the Super Spacegate and defeat the Gate Colossus. Dial Zenith from the Super Spacegate. |
+| Umbra | 100–150 | Defeat the Zenith Sovereign, then finish Seer Oma's *The Far Gate* to power up the Zenith spacegate. Only a gate on Zenith can reach Umbra. |
 
 Zenith's final mission, the Sovereign, needs all eight Zenith glyphs. The story was rewritten in this update, so every pilot restarts it from the tutorial. Skills, items and credits are kept.
 
@@ -76,7 +76,7 @@ Hidden jobs whisper to pilots who are ready. Limited places go back to the pool 
 
 ## Endgame: Umbra and the Derelict
 
-- **Umbra** (levels 100–150), a fourth world whose sun was eaten. After beating the Zenith Sovereign, Seer Oma's quest *The Far Gate* powers up the Zenith stargate (only a gate on Zenith can reach Umbra). At Last Light, Keeper Sol has two more main quests, ending with *The Eclipse Empress* (level 150, best with five).
+- **Umbra** (levels 100–150), a fourth world whose sun was eaten. After beating the Zenith Sovereign, Seer Oma's quest *The Far Gate* powers up the Zenith spacegate (only a gate on Zenith can reach Umbra). At Last Light, Keeper Sol has two more main quests, ending with *The Eclipse Empress* (level 150, best with five).
 - New on Umbra: voidlings, nightstalkers, eclipse knights and abyss titans; aetherium and umbrite ore (Mining 92 and 97), voidbloom (Foraging 92, cooks into a 62-health stew) and Builder relics (Salvage 92). Aetherium gear is worn from level 105 and Umbrite from 125, but both are made at Fabrication 92–99.
 - **The Derelict**, a repeatable group dungeon behind hatches next to each outpost: normal on Kessra (combat 60+), hard on Vesper (90+), nightmare on Zenith and Umbra (120+). Clear four rooms to open the doors, then beat the Overseer. Enemies get tougher for bigger groups. Everyone gets their own loot, with a 1 in 10 chance at the tier's unique (Overseer core, Overseer visor, Omega core) and a 1 in 60 pet.
 
@@ -215,7 +215,7 @@ src/shared/   data.ts       items, objects, enemies, recipes, shops, gear tiers,
               world.ts      the four worlds and dungeons (fixed seed, same on server and client), pathfinding
               quests.ts     the story and side quests, daily and weekly jobs
               jobs.ts       occupations, abilities, rarity caps, secrets
-              glyphs.ts     Builder glyphs and stargate addresses
+              glyphs.ts     Builder glyphs and spacegate addresses
               extras.ts     collection log, achievements, locker tabs
               protocol.ts   every message between browser and server
 src/server/   main.ts       HTTP + WebSocket server, sign-in, flood protection, autosave
@@ -268,7 +268,7 @@ Most new content is data in `src/shared/data.ts`:
 - [x] Stay logged in, auto-reconnect after deploys, sell all, withdraw 1/5/10/all, quick eat, zoom, keyboard shortcuts
 - [ ] More skills: piloting, research
 - [x] Map expansion: Bazaar, Iridium Shelf, Ember Flats, Frost Rift, vendors, transit pads, four new minerals, Rift Warden
-- [x] Vesper, Zenith and Umbra; stargates; the Veyl story; boss arenas; the Derelict dungeon
+- [x] Vesper, Zenith and Umbra; spacegates; the Veyl story; boss arenas; the Derelict dungeon
 - [x] Market board, world bosses, Bounty and Hydroponics, occupations, skill tanks, the forge and gems
 - [x] Tests in CI, background saves, off-site backups, sign-in limits
 - [ ] More zones, quests and bosses

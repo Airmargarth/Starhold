@@ -1,5 +1,5 @@
 // Offline run-through of the big update: the tutorial, the Veyl, Agility, a glyph shrine, the ring Guardian's arena
-// with a group, stargate dialling, friend requests, inspect, two-handers, jobs, debris and the story reset.
+// with a group, spacegate dialling, friend requests, inspect, two-handers, jobs, debris and the story reset.
 // Usage: npx tsx scripts/story-sim.ts
 process.env.DATA_DIR = '/tmp/starhold-story-sim';
 import { rmSync } from 'node:fs';

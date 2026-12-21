@@ -82,7 +82,7 @@ export class World {
   objs: WorldObj[] = [];
   spawns: EnemySpawn[] = [];
   pads: { id: PadId; obj: WorldObj }[] = [];
-  /** Where pilots arriving by stargate appear: next to this world's gate. */
+  /** Where pilots arriving by spacegate appear: next to this world's gate. */
   gate: WorldObj | null = null;
   /** Pressure plates around glyph shrines: the shrine's object id, or -1. */
   plateAt = new Int16Array(W * H).fill(-1);
@@ -210,7 +210,7 @@ export class World {
     this.carve(73, 32, 4); this.corridor([[66, 40], [73, 32]]);
     this.cluster('titanium', 73, 32, 5, 4); this.spawn('golem', 73, 33, 4, 4);
     this.addPad('outpost', 18, 34);
-    // the Stargate stands on a plateau just south-east of the outpost
+    // the Spacegate stands on a plateau just south-east of the outpost
     this.corridor([[31, 31], [34, 37]]); this.carve(35, 40, 3.5, CRATER); this.addGate('stargate', 35, 40);
     // ---- Scrapyard Bazaar, far to the south ----
     this.corridor([[30, 50], [36, 66], [44, 82]]); this.corridor([[14, 40], [20, 62], [36, 84]]);
@@ -279,7 +279,7 @@ export class World {
   // ======================================================================== Vesper (mid game)
   private vesper() {
     this.base(.3, .7, WATER, MOSS, FUNGAL, 500);
-    // Verdant Landing: a walled hub with the stargate just north of it
+    // Verdant Landing: a walled hub with the spacegate just north of it
     // laid out like Haven Outpost: workshops on the west wall, locker and traders on the north, the plaza in the middle
     for (let y = 38; y <= 72; y++) for (let x = 2; x <= 36; x++) this.setT(x, y, MOSS);
     this.building(4, 42, 34, 68, [[34, 54], [34, 55], [34, 56], [19, 68], [20, 68], [21, 68], [22, 68], [23, 68], [19, 42], [20, 42]]);
@@ -301,7 +301,7 @@ export class World {
     // the Hydra's swamp (south-east)
     this.corridor([[64, 88], [90, 84], [108, 80]]); this.corridor([[98, 36], [104, 60], [110, 76]]);
     this.carve(114, 80, 8); this.pools(114, 80, 8, WATER, .2, 17); this.lair('hydra', 114, 80);
-    // the Super Stargate site, far east
+    // the Super Spacegate site, far east
     this.corridor([[104, 30], [124, 40], [134, 54]]); this.corridor([[116, 74], [134, 58]]);
     this.carve(136, 55, 5, CRATER); this.addObj('supergate', 136, 55);
     // ---- landmarks ----

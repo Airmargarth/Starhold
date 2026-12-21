@@ -1,4 +1,4 @@
-// The 26 Builder glyphs. Each world hides some of them in agility shrines; a stargate address is seven glyphs.
+// The 26 Builder glyphs. Each world hides some of them in agility shrines; a spacegate address is seven glyphs.
 // Shapes are simple stroke drawings in a unit box, built from a base figure and a mark, so every glyph is distinct.
 import type { WorldId } from './world.ts';
 
@@ -15,7 +15,7 @@ export const GLYPH_WORLD: Record<WorldId, number[]> = {
   zenith: [18, 19, 20, 21, 22, 23, 24, 25],
   umbra: [],
 };
-/** Stargate addresses. Dialling home uses glyphs you learned on the world you came from. */
+/** Spacegate addresses. Dialling home uses glyphs you learned on the world you came from. */
 export const ADDRESS: Record<WorldId, number[]> = {
   kessra: [0, 4, 7, 2, 8, 1, 5],
   vesper: [3, 6, 1, 8, 0, 5, 2],

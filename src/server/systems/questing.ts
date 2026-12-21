@@ -48,7 +48,7 @@ export function completeQuest(game: Game, p: Player, id: string) {
   if (u?.raise && !p.save.raised.includes(u.raise)) p.save.raised.push(u.raise);
   if (u?.gate && !p.save.gates.includes(u.gate)) {
     p.save.gates.push(u.gate);
-    game.msg(p, `The way to ${WORLDS[u.gate].name} is open. Dial its address at the stargate.`, 'y');
+    game.msg(p, `The way to ${WORLDS[u.gate].name} is open. Dial its address at the spacegate.`, 'y');
     game.hub.broadcastAll({ t: 'msg', text: `${p.name} has opened the way to ${WORLDS[u.gate].name}!`, c: 'y' });
   }
   p.dirty = true;

@@ -48,7 +48,7 @@ export const ACHIEVEMENTS: Achievement[] = [
   A('derelict', 'Salvage rights', 'Clear the Derelict.', 5000, s => [Math.min(1, (s.stats.dungeon_normal ?? 0) + (s.stats.dungeon_hard ?? 0) + (s.stats.dungeon_nightmare ?? 0)), 1]),
   A('derelict_hard', 'Hard reboot', 'Clear the Derelict on hard.', 20000, s => [Math.min(1, s.stats.dungeon_hard ?? 0), 1]),
   A('derelict_night', 'Nightmare fuel', 'Clear the Derelict on nightmare.', 75000, s => [Math.min(1, s.stats.dungeon_nightmare ?? 0), 1]),
-  A('glyphs', 'Glyph scholar', 'Learn all 26 stargate glyphs.', 20000, s => [s.glyphs.length, 26]),
+  A('glyphs', 'Glyph scholar', 'Learn all 26 spacegate glyphs.', 20000, s => [s.glyphs.length, 26]),
   A('quests', 'Storyteller', 'Complete every quest.', 50000, s => [mainQuests().filter(q => s.quests[q]?.done).length, mainQuests().length]),
   A('bunny', 'Bunny wrangler', 'Catch a space bunny.', 1000, s => [Math.min(1, s.stats.bunnies ?? 0), 1]),
   A('meteor5', 'Stargazer', 'Mine 5 meteors down to nothing.', 5000, s => [Math.min(5, s.stats.meteors ?? 0), 5]),

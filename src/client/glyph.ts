@@ -1,4 +1,4 @@
-// Drawing the Builder glyphs: on the world canvas (stargate rings, shrines) and as small images for the UI.
+// Drawing the Builder glyphs: on the world canvas (spacegate rings, shrines) and as small images for the UI.
 import { GLYPH_SHAPES, GLYPH_COUNT } from '../shared/glyphs.ts';
 
 /** Draw glyph g centred on (cx, cy), `size` pixels across. */

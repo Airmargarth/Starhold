@@ -69,7 +69,7 @@ export function objName(o: { type: ObjType; boss?: string; glyph?: number; cours
   if (o.type === 'shrine') return `Glyph shrine (Agility ${SHRINE_LVL[o.glyph!]})`;
   if (o.course) return `${OBJ[o.type].name} (${COURSES[o.course].name}, Agility ${COURSES[o.course].lvl})`;
   if (o.type === 'stargate' && world.id === 'kessra' && !save?.raised.includes('kessra')) return 'Buried ring';
-  if (o.type === 'supergate' && !save?.raised.includes('vesper')) return 'Buried Super Stargate';
+  if (o.type === 'supergate' && !save?.raised.includes('vesper')) return 'Buried Super Spacegate';
   return OBJ[o.type].name;
 }
 export function objExamine(o: { type: ObjType; glyph?: number; debris?: number }) {
@@ -172,7 +172,7 @@ export function drawWin() {
   if (ui === 'gate') {
     const known = new Set(save.glyphs), book = (Object.keys(ADDRESS) as WorldId[]).filter(w => w !== world.id && save!.addresses.includes(w));
     const sup = uiQuest === 'supergate';
-    h = `<h2>${sup ? 'Super Stargate' : 'Stargate'}</h2><p>Dial a seven-glyph address. You can only use glyphs you have learned at the shrines (${known.size}/26).</p>
+    h = `<h2>${sup ? 'Super Spacegate' : 'Spacegate'}</h2><p>Dial a seven-glyph address. You can only use glyphs you have learned at the shrines (${known.size}/26).</p>
     <div class="addr">${Array.from({ length: 7 }, (_, i) => pane.dialSel[i] !== undefined ? `<img src="${glyphImg(pane.dialSel[i], '#6ab8ff', 36)}" alt="${GLYPH_NAMES[pane.dialSel[i]]}" title="${GLYPH_NAMES[pane.dialSel[i]]}">` : '<span class="slot"></span>').join('')}</div>
     <div class="dial">${Array.from({ length: 26 }, (_, g) => `<button data-g="${g}" class="${known.has(g) ? '' : 'off'} ${pane.dialSel.includes(g) ? 'sel' : ''}" ${known.has(g) ? '' : 'disabled'} title="${known.has(g) ? GLYPH_NAMES[g] : 'Not learned yet'}" aria-label="${known.has(g) ? GLYPH_NAMES[g] : 'Unknown glyph'}"><img src="${glyphImg(g, known.has(g) ? '#c8f0ff' : '#3a4a6a', 34)}" alt=""></button>`).join('')}</div>
     <div class="two"><button class="btn ${pane.dialSel.length === 7 ? '' : 'off'}" id="dialgo">Dial</button><button class="btn alt" id="dialclr">Clear</button></div>
