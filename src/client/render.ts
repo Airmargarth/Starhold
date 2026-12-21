@@ -253,14 +253,11 @@ function drawPlayer(p: RPlayer, t: number, now: number) {
     const bob = p.moving ? -Math.abs(Math.sin(p.walk)) * 3 : Math.sin(t * 2 + p.id) * .7;
     shadow(cx, cy + 14, 12);
     // pack / cape behind the sprite
-    const pack = lk[6] ?? 1, scarfC = ACCENT[lk[5] ?? 2] ?? '#ff6b8a';
+    const pack = lk[6] ?? 1, scarfC = ACCENT[lk[2] ?? 0] ?? '#5fd4c4';
     if (pack === 3) { ctx.fillStyle = scarfC; ctx.globalAlpha = .85; ctx.beginPath(); ctx.moveTo(cx - face * 4, cy - 34 + bob); ctx.lineTo(cx - face * 17, cy + 12); ctx.lineTo(cx - face * 2, cy + 12); ctx.closePath(); ctx.fill(); ctx.globalAlpha = 1; }
     else if (pack === 2 || (p.bk && ITEMS[p.bk])) { const c = p.bk && ITEMS[p.bk] ? ITEMS[p.bk].icon[1] : ACCENT[lk[2]] ?? '#5fd4c4'; ctx.save(); ctx.shadowColor = c; ctx.shadowBlur = 9; ctx.fillStyle = c; ctx.beginPath(); ctx.roundRect(cx - face * 15 - 3, cy - 32 + bob, 7, 17, 3); ctx.fill(); ctx.restore(); }
     else if (pack === 1) { ctx.fillStyle = '#4a3a2e'; ctx.beginPath(); ctx.roundRect(cx - face * 15 - 3, cy - 33 + bob, 8, 16, 2); ctx.fill(); ctx.fillStyle = scarfC; ctx.fillRect(cx - face * 15 - 3, cy - 29 + bob, 8, 2.5); }
     drawSprite(ctx, pilotId, cx + face * lunge * 4, cy, { h: 56, flip: face < 0, bob, lean: p.moving ? face * .05 : 0, filter: suitFilter(lk[1] ?? 0, ar?.icon[1]) });
-    // scarf band in the chosen colour, and the accent visor glow
-    ctx.fillStyle = scarfC; ctx.beginPath(); ctx.roundRect(cx - 7, cy - 31 + bob, 14, 4.5, 2); ctx.fill();
-    ctx.fillRect(cx - face * 8 - 2, cy - 28 + bob, 4, 9);
     if (tool) { ctx.save(); ctx.translate(cx + face * 11, cy - 16 + bob); ctx.rotate(face * tool.a); ctx.strokeStyle = tool.c; ctx.lineWidth = tool.w; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(face * tool.l, -4); ctx.stroke(); ctx.restore(); }
   } else {
     drawHuman(cx, cy, ar ? ar.icon[1] : SUIT[lk[1]] ?? SUITS[0], ACCENT[lk[2]] ?? '#5fd4c4', face, p.walk, hopType ? null : tool, hm?.icon[1], lg?.icon[1], back, p.moving, w?.range ? 0 : lunge,
@@ -300,12 +297,11 @@ export const suitFilter = (suit: number, armour?: string) => armour ? undefined 
 export function previewPilot(c: CanvasRenderingContext2D, l: { skin: number; suit: number; accent: number; head: number; body: number; scarf?: number; pack?: number }, t: number) {
   const id = `pilot_${l.body}_${l.head}`, bob = -Math.abs(Math.sin(t * 7)) * 7;
   if (sprite(id)) {
-    const scarfC = ACCENT[l.scarf ?? 2] ?? '#ff6b8a';
+    const scarfC = ACCENT[l.accent] ?? '#5fd4c4';
     if ((l.pack ?? 1) === 3) { c.fillStyle = scarfC; c.globalAlpha = .85; c.beginPath(); c.moveTo(168, 118 + bob); c.lineTo(128, 392); c.lineTo(176, 392); c.closePath(); c.fill(); c.globalAlpha = 1; }
     else if ((l.pack ?? 1) === 2) { c.save(); c.shadowColor = ACCENT[l.accent]; c.shadowBlur = 22; c.fillStyle = ACCENT[l.accent]; c.beginPath(); c.roundRect(112, 150 + bob, 26, 92, 10); c.fill(); c.restore(); }
     else if ((l.pack ?? 1) === 1) { c.fillStyle = '#4a3a2e'; c.beginPath(); c.roundRect(108, 146 + bob, 30, 88, 8); c.fill(); c.fillStyle = scarfC; c.fillRect(108, 166 + bob, 30, 9); }
     drawSprite(c, id, 180, 378, { h: 300, bob, filter: suitFilter(l.suit) });
-    c.fillStyle = scarfC; c.beginPath(); c.roundRect(146, 196 + bob, 68, 17, 8); c.fill(); c.fillRect(140, 210 + bob, 15, 46);
     return;
   }
   const prev = ctx; ctx = c; c.save(); c.translate(180, 250); c.scale(5.5, 5.5);

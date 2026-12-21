@@ -820,13 +820,13 @@ function showConfirm(m: Extract<S2C, { t: 'confirm' }>) {
 let look: Look | null = null;
 function openCreator(first: boolean) {
   if (!save) return; look = { ...save.look }; const el = $('creator'); el.style.display = 'grid';
-  const sw = (key: 'skin' | 'suit' | 'accent' | 'scarf', cols: string[]) => `<div class="sw">${cols.map((c, i) => `<button data-k="${key}" data-v="${i}" class="${look![key] === i ? 'on' : ''}" style="background:${c}" aria-label="${key} colour ${i + 1}"></button>`).join('')}</div>`;
+  const sw = (key: 'skin' | 'suit' | 'accent', cols: string[]) => `<div class="sw">${cols.map((c, i) => `<button data-k="${key}" data-v="${i}" class="${look![key] === i ? 'on' : ''}" style="background:${c}" aria-label="${key} colour ${i + 1}"></button>`).join('')}</div>`;
   const ch = (key: 'head' | 'body' | 'pack', names: string[]) => `<div class="ch">${names.map((n, i) => `<button data-k="${key}" data-v="${i}" class="${look![key] === i ? 'on' : ''}">${n}</button>`).join('')}</div>`;
   const draw = () => {
     el.innerHTML = `<div><h2>${first ? 'Create your <b>pilot</b>' : 'Change your <b>look</b>'}</h2><canvas id="cpv" width="360" height="440"></canvas><div>
       <div class="opt"><b>Helmet</b>${ch('head', HEADS)}</div><div class="opt"><b>Suit</b>${ch('body', BODIES)}</div>
       <div class="opt"><b>Suit colour</b>${sw('suit', SUIT)}</div><div class="opt"><b>Accent and visor</b>${sw('accent', ACCENT)}</div>
-      <div class="opt"><b>Scarf</b>${sw('scarf', ACCENT)}</div><div class="opt"><b>Back</b>${ch('pack', PACKS)}</div><div class="opt"><b>Skin</b>${sw('skin', SKIN)}</div>
+      <div class="opt"><b>Back</b>${ch('pack', PACKS)}</div><div class="opt"><b>Skin</b>${sw('skin', SKIN)}</div>
       <p class="cap">Armour you wear shows over your suit colour. You can change your look any time from the Gear tab.</p></div>
       <div class="go">${first ? '' : '<button class="btn alt" id="lkx">Cancel</button>'}<button class="btn" id="lkok">${first ? 'Start playing' : 'Save'}</button></div></div>`;
     el.querySelectorAll<HTMLButtonElement>('[data-k]').forEach(b => b.onclick = () => { (look as unknown as Record<string, number>)[b.dataset.k!] = Number(b.dataset.v); sfx.click(); draw(); });
