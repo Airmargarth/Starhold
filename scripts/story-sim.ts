@@ -5,6 +5,7 @@ process.env.DATA_DIR = '/tmp/starhold-story-sim';
 import { rmSync } from 'node:fs';
 rmSync('/tmp/starhold-story-sim', { recursive: true, force: true });
 import { Universe, type Player } from '../src/server/game.ts';
+import { jobEvent } from '../src/server/systems/questing.ts';
 import { loadStore, register, repair } from '../src/server/store.ts';
 import { CRAFT, ENEMY, ITEMS, combatStats, freshSave, moveSpeed, xpFor, type SkillId } from '../src/shared/data.ts';
 import { W, cheb } from '../src/shared/world.ts';
@@ -220,7 +221,7 @@ check(!!ITEMS.titan_greatsword.twoHand && ITEMS.titan_greatsword.pow! > ITEMS.ti
 // ---------- jobs, debris, xp ----------
 check(remi.save.jobs.daily.length >= 2 && remi.save.jobs.weekly.length >= 1, `daily jobs (${remi.save.jobs.daily.length}) and weekly jobs (${remi.save.jobs.weekly.length}) are handed out`);
 const job = remi.save.jobs.daily[0]; const cr0 = remi.save.credits;
-for (let i = 0; i < job.n; i++) remi.game.jobEvent(remi, job.kind, job.target);
+for (let i = 0; i < job.n; i++) jobEvent(remi.game, remi, job.kind, job.target);
 check(job.done && remi.save.credits >= cr0 + job.credits, `finishing a job pays ${job.credits} credits and bonus xp`);
 const pods = k.world.objs.filter(o => o.type === 'debris');
 check(pods.length === 5, 'five space debris pods on Kessra');

@@ -97,9 +97,6 @@ export type S2C =
   | { t: 'meteor'; x: number; y: number }
   | { t: 'minigame'; dur: number }
   | { t: 'forged'; text: string }
-  | { t: 'meteor'; x: number; y: number }
-  | { t: 'minigame'; dur: number }
-  | { t: 'forged'; text: string }
   | { t: 'xp'; skill: SkillId; amt: number }
   | { t: 'doors'; open: number[] }
   | { t: 'cds'; cds: Record<string, number>; tk: number }

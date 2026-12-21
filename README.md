@@ -1,16 +1,16 @@
 # Starhold
 
-A sci-fi, tick-based multiplayer RPG that runs in the browser. It's built for a small group of friends: mine asteroids, salvage wrecks, forage and cook, fabricate gear, trade with each other, and take down the Hollow Queen together.
+A sci-fi, tick-based multiplayer RPG that runs in the browser. It's built for a small group of friends: mine asteroids, salvage wrecks, forage and cook, fabricate gear, trade with each other, and take down bosses together across four worlds.
 
 ## What's in the game
 
-- **Thirteen skills:** Attack, Strength, Defence, Ranged, Health, Mining, Salvage, Foraging, Agility, Refining, Fabrication, Tailoring and Cooking. Combat skills go to 150; the rest stop at 99. Click a skill to see everything it unlocks.
+- **Fifteen skills:** Attack, Strength, Defence, Ranged, Health, Mining, Salvage, Foraging, Agility, Refining, Fabrication, Tailoring, Cooking, Bounty and Hydroponics. Combat skills go to 150; the rest stop at 99. Click a skill to see everything it unlocks.
 - **Your own pilot:** pick a helmet, suit, colours and skin when you first log in, and change it any time from the Gear tab.
-- **The story:** a linear main story across three worlds. It starts with Ensign Pip's tutorial (walking, mining, refining, fabricating, cooking, fighting, eating, storage) and continues with Commander Vale and the Veyl, a friendly alien people who have walked these moons for a long time. The Veyl teach you Agility, read the Builder glyphs and help you raise the old stargates. Side quests come from the vendors.
+- **The story:** a linear main story across four worlds. It starts with Ensign Pip's tutorial (walking, mining, refining, fabricating, cooking, fighting, eating, storage) and continues with Commander Vale and the Veyl, a friendly alien people who have walked these moons for a long time. The Veyl teach you Agility, read the Builder glyphs and help you raise the old stargates. Side quests come from the vendors.
 - **Agility:** taught by Pathfinder Ilun in *The Veyl Way*. Each level makes you walk faster (five times as fast at 99) and dodge a little more often, and an aura around your pilot grows as you level. Train it on agility courses: the Lantern Run and Rift Run on Kessra, the Canopy Run on Vesper and the Prism Run on Zenith.
 - **Glyphs and stargates:** 26 Builder glyphs are hidden in agility shrines (Kessra 9, Vesper 9, Zenith 8), each gated by Agility level. The shrine lights its plates in order; step on them in the same order before time runs out. A stargate needs a seven-glyph address. Learning all of a world's glyphs unlocks its final mission.
 - **Boss arenas:** every boss fights in its own private arena. The group leader starts the fight and brings the group along, after a warning. Bosses telegraph their big attacks with red tiles, giving you 1.8 seconds to get clear. The later bosses are built so that only fast pilots, with high Agility, can escape.
-- **Gear:** eight slots (head, amulet, weapon, body, offhand, hands, legs, feet). Every metal tier has a one-handed weapon, a **two-handed greatsword** that also hits the enemies beside and in front of you, a **shield**, a **dagger**, a gun and an offhand **sight** for gunners. **Dual wield** by putting any one-handed weapon or a dagger in your offhand (right-click it, then *Equip offhand*): it strikes right after your main hand, as long as both are blades or both are guns. The three melee styles balance out: a shield gives the most defence, dual wielding the most damage to one target, and a greatsword hits hard and cleaves groups. Armour comes in three types with their own bonuses: **heavy** (fabricated metal: damage reduction and melee power), **light** (woven cloth: evasion and Ranged accuracy) and **medium** (woven metal fibre, Tailoring 15 and up: a little of both, plus **targes**). Wear all five pieces of a type for a set bonus.
+- **Gear:** ten slots (head, amulet, back, weapon, body, offhand, hands, wrist, legs, feet). Every metal tier has a one-handed weapon, a **two-handed greatsword** that also hits the enemies beside and in front of you, a **shield**, a **dagger**, a gun and an offhand **sight** for gunners. **Dual wield** by putting any one-handed weapon or a dagger in your offhand (right-click it, then *Equip offhand*): it strikes right after your main hand, as long as both are blades or both are guns. The three melee styles balance out: a shield gives the most defence, dual wielding the most damage to one target, and a greatsword hits hard and cleaves groups. Armour comes in three types with their own bonuses: **heavy** (fabricated metal: damage reduction and melee power), **light** (woven cloth: evasion and Ranged accuracy) and **medium** (woven metal fibre, Tailoring 15 and up: a little of both, plus **targes**). Wear all five pieces of a type for a set bonus.
 - **Combat:** Attack decides how often you hit, Strength how hard. Guns use Ranged for both and also train Defence. Tougher enemies give more combat xp.
 - **Auto mode:** press A (or the Auto button) to keep gathering or fighting the same thing and pick up your loot until your cargo is full. It eats for you when you're low.
 - **Jobs:** a job board in every base hands out three daily jobs and weekly jobs picked for your levels. They pay credits and bonus xp in the skill the job used.
@@ -20,13 +20,14 @@ A sci-fi, tick-based multiplayer RPG that runs in the browser. It's built for a 
 
 ## Worlds
 
-Starhold has three worlds, all hosted by one server. Chat, whispers, friends and groups work across all of them.
+Starhold has four worlds, all hosted by one server. Chat, whispers, friends and groups work across all of them.
 
 | World | Levels | How to get there |
 |---|---|---|
 | Kessra | 1–60 | Where every pilot starts. |
 | Vesper | 60–80 | Learn all nine Kessra glyphs, then lift the buried ring at the pedestal by the outpost and defeat the Ring Guardian (*The Buried Ring*). Dial Vesper's address. |
 | Zenith | 80–99 | Learn all nine Vesper glyphs, defeat the Hydra, then raise the Super Stargate and defeat the Gate Colossus. Dial Zenith from the Super Stargate. |
+| Umbra | 100–150 | Defeat the Zenith Sovereign, then finish Seer Oma's *The Far Gate* to power up the Zenith stargate. Only a gate on Zenith can reach Umbra. |
 
 Zenith's final mission, the Sovereign, needs all eight Zenith glyphs. The story was rewritten in this update, so every pilot restarts it from the tutorial. Skills, items and credits are kept.
 
@@ -41,13 +42,13 @@ Every successful gather has a small chance of a rare find: about 1 in 800, a lit
 | Foraging | Golden glowcap, Phoenix pepper, Moonpetal (by plant level) | The best food in the game |
 | Any | Precursor relic (about 1 in 9,000) | The Precursor amulet |
 
-Amulets go in the new Amulet slot and add accuracy, power and armour. Sell all leaves rare finds in your cargo.
+Amulets go in the Amulet slot and add accuracy, power and armour. Sell all leaves rare finds in your cargo.
 
 ## Skill tanks and bracelets
 
 - **Skill tanks** (back slot). Reach level 99 in a skill and claim its tank at the **Hall of Tanks** in Haven Outpost (99,000 credits). Every tank gives armour +6 plus a bonus: Attack, Strength, Defence and Ranged tanks add accuracy, power or armour; Health heals you slowly; Agility adds evasion; gathering tanks (Mining, Foraging, Salvage) give a 10% chance of a second haul; crafting tanks (Refining, Fabrication, Tailoring, Cooking) give a 10% chance to keep your materials; Hydroponics adds a crop per harvest and Bounty adds points per bounty.
 - **Tanks for great deeds**: Storyteller (every quest), Collector's (40 collection log slots), Max (99 in every skill, with every skill tank's bonus), Legend (150 in all five combat skills) and Completionist (every achievement). Only pilots who earned a tank can wear it, even if it is traded.
-- **Bracelets** (wrist slot), made at the fabricator: a plain band for every metal (a little accuracy, power and armour), and gem-set bands: Fortune (luck +6%), Insight (combat xp +5%), the Wind (evasion +4%), Vigour (slow healing), Wrath (damage +5%) and the Eclipse band (damage, luck and evasion).
+- **Bracelets** (wrist slot), made at the fabricator: a plain band for every metal (a little accuracy, power and armour), and gem-set bands: Fortune (luck +6%), Precision (accuracy +14), the Wind (evasion +4%), Vigour (slow healing), Wrath (damage +5%) and the Eclipse band (damage, luck and evasion).
 
 ## Boss amulets, bracelets and charms
 
@@ -94,7 +95,8 @@ Hidden jobs whisper to pilots who are ready. Limited places go back to the pool 
 - **World map** (M), **collection log and achievements** (L) and **hiscores** (H). Achievements pay credits.
 - **Pets.** Very rare companions from bosses (1 in 40), space bunnies, treasure drones, meteors, skilling and Agility laps. Summon one from your cargo and it follows you around.
 - **Phones:** long-press cargo, locker and loadout buttons for their menus; pinch to zoom.
-- **Backups.** The server copies all saves every hour (last 24 kept) and every day (last 14 kept) into `backups/` in the data folder, and falls back to the newest good backup if the save file is ever damaged.
+- **Backups.** The server copies all saves every hour (last 24 kept) and every day (last 14 kept) into `backups/` in the data folder, and falls back to the newest good backup if the save file is ever damaged. With a bucket configured it also copies them off the volume (see *Off-site backups* below).
+- **Sign-in protection.** Wrong passwords are counted per pilot and per address across every connection: after five misses an account makes people wait (30 seconds, doubling up to 15 minutes), an address guessing at many accounts is paused, and one address can create five accounts an hour.
 
 ## The forge, gems and random events
 
@@ -103,7 +105,7 @@ Hidden jobs whisper to pilots who are ready. Limited places go back to the pool 
 
 - **Two-handed guns.** Every metal tier now has a **longrifle** (long range, hard-hitting, slow) and a **flamethrower** (short range, and the flames splash onto everything next to the target). Longrifles need Ranged 3 levels above that tier's normal gun, flamethrowers 5.
 - **Upgrades.** At a fabricator, open the *Upgrade & sockets* tab to upgrade a weapon from your cargo up to **+10**: each level adds 4% damage and 3% accuracy. It costs credits and the weapon's own metal, and from +5 on it also needs meteorite.
-- **Sockets and gems.** Drill up to 3 sockets into a weapon (credits and meteorite) and set gems in them: **Fortune** (luck: better drop, rare-find and event odds), **Fury** (damage), **Focus** (accuracy), **Bulwark** (damage reduction) and **Insight** (combat xp). Gems come in five tiers, from Chipped to Radiant (for example Fortune goes +2/4/6/8/12%). Taking a gem out costs 300 credits.
+- **Sockets and gems.** Drill up to 3 sockets into a weapon (credits and meteorite) and set gems in them: **Fortune** (luck: better drop, rare-find and event odds), **Fury** (damage), **Focus** (accuracy), **Bulwark** (damage reduction) and **Insight** (xp in every skill; only ever found while mining). Gems come in five tiers, from Chipped to Radiant (for example Fortune goes +2/4/6/8/12%). Taking a gem out costs 300 credits.
 - **Merging.** In the *Gems* tab, merge three identical gems into one of the next tier.
 - **Where gems come from:** about 1 in 300 enemy kills, a 35% chance from bosses, space debris pods, meteors and random events.
 - **Random events** are rare (about one per hour of active play, more with Fortune) and only you can see yours:
@@ -146,7 +148,18 @@ The server is one program. Everyone who opens its address in a browser joins the
 - **A cloud host that runs Node or Docker apps.** Point it at this repository. Set the build command to `npm install && npm run build` and the start command to `npm start`, or let it use the included `Dockerfile`. Give it a **persistent disk mounted at `/data`** and set `DATA_DIR=/data`. Otherwise accounts are wiped on every redeploy.
 - **Your own computer plus a tunnel.** Run `npm start`, then expose port 2567 with a tunnelling tool. Your computer has to stay on while people play.
 
-Accounts and progress are saved in `data/accounts.json` (or in `DATA_DIR`). Back that file up.
+Accounts and progress are saved in `data/accounts.json` (or in `DATA_DIR`), with the shared world (market, mail, job places, world boss timer) in `world.json` next to it. Saves are written in the background, atomically (temp file, flush to disk, rename), so a crash never leaves half a file.
+
+### Off-site backups
+
+Local backups sit on the same volume as the saves, so they don't help if the volume itself is lost. To also copy them to object storage, give the service an S3-compatible bucket:
+
+- **Railway:** create a bucket in the project and add its credentials to the Starhold service (the bucket's *Credentials* tab → *Add to Service*). The server reads Railway's own variable names (`BUCKET`, `ENDPOINT`, `REGION`, `ACCESS_KEY_ID`, `SECRET_ACCESS_KEY`). If the Credentials tab says to use path-style URLs, also set `BACKUP_S3_PATH_STYLE=1`.
+- **Anywhere else** (AWS S3, Cloudflare R2, MinIO...): set `BACKUP_S3_BUCKET`, `BACKUP_S3_ENDPOINT`, `BACKUP_S3_REGION`, `BACKUP_S3_ACCESS_KEY_ID` and `BACKUP_S3_SECRET_ACCESS_KEY`.
+
+Every hour the server uploads `starhold/hourly-HH.json` (24, overwritten in turn) and `starhold/daily-YYYY-MM-DD.json` plus `world-daily-YYYY-MM-DD.json` (one per day; add a lifecycle rule if you want old ones removed). To restore, stop the server, put the file in the data folder as `accounts.json` and start it again.
+
+Behind your own reverse proxy (not Railway), set `TRUST_PROXY=1` if the proxy sets `X-Real-IP`, so sign-in limits apply per player rather than to the proxy.
 
 ## Developing
 
@@ -157,40 +170,62 @@ npm run dev:server   # game server on :2567, restarts when you edit server code
 npm run dev:client   # Vite on :5173 with hot reload; open this one
 ```
 
-Other commands:
+Checks:
 
 ```bash
-npm run typecheck              # TypeScript check across client, server and shared code
-npx tsx scripts/bot-test.ts    # with the server running: a bot plays through the starter quest
-npx tsx scripts/social-test.ts # with the server running: two bots test friends, whispers, foraging, cooking and trading
-npx tsx scripts/craft-test.ts  # with the server running: refining, fabricating, equipping, old-save migration
-npx tsx scripts/boss-sim.ts    # offline: crews fight every boss arena, dodging red tiles, with and without Agility
-npx tsx scripts/story-sim.ts   # offline: tutorial, Veyl, Agility, shrines, arena, dialling, groups, friends, gear
-npx tsx scripts/tanks-sim.ts   # offline: skill tanks, the Hall of Tanks, tank perks, bracelets
-npx tsx scripts/jobs-sim.ts    # offline: occupations, abilities, scroll caps, hidden jobs, the Heir's crafting, 30-day release
-npx tsx scripts/umbra-sim.ts   # offline: Umbra (layout, gate, gear) and bots clearing every Derelict tier
-npx tsx scripts/world-sim.ts   # offline: market board, bounties, hydroponics, world bosses
-npx tsx scripts/qol-sim.ts     # offline: notes, loadouts, pets, collection log, achievements, hiscores, backups
-npx tsx scripts/forge-sim.ts   # offline: new guns, upgrades, sockets, gems, merging, luck, random events
-npx tsx scripts/ranged-sim.ts  # offline: Strength, guns, line of sight, save migration
-npx tsx scripts/expansion-sim.ts
-npx tsx scripts/rares-sim.ts # offline: vendors, transit pads, new quests, the Rift Warden
+npm test          # typecheck, then every offline sim (about 20 seconds)
+npm run test:net  # the same, then starts a throwaway server and runs the network tests against it
+npm test -- boss  # just one sim (the name before -sim)
 ```
+
+GitHub Actions runs `npm run test:net` and `npm run build` on Node 20 and 22 for every push and pull request (`.github/workflows/ci.yml`).
+
+The offline sims in `scripts/`:
+
+| Sim | Covers |
+|---|---|
+| `saves` | background saves never go backwards, off-site upload signing, the sign-in throttle |
+| `story` | tutorial, Veyl, Agility, shrines, arenas, dialling, groups, friends, two-handers |
+| `boss` | crews fight every boss arena, dodging red tiles, with and without Agility |
+| `jobs` | occupations, abilities, scroll caps, hidden jobs, the Heir's crafting, the 30-day release |
+| `umbra` | Umbra's layout, gate and gear, and bots clearing every Derelict tier |
+| `world` | market board, bounties, hydroponics, world bosses |
+| `tanks` | skill tanks, bracelets, boss amulets, charms, Insight gems |
+| `qol` | notes, loadouts, pets, collection log, achievements, hiscores, backups |
+| `forge` | longrifles, flamethrowers, upgrades, sockets, gems, merging, luck, random events |
+| `expansion` | vendors, transit pads, side quests, armour tiers |
+| `rares` | rare finds, amulets, blocking scenery |
+| `ranged` | Strength, guns, line of sight, save migration |
+
+The network tests (`bot-test`, `social-test`, `craft-test`) play through the starter quest, friends, whispers, trading and crafting over a real WebSocket connection.
 
 ## How it's built
 
 ```
-src/shared/   data.ts      items, objects, enemies, recipes, shop, XP curve, save format
-              world.ts     map generation (fixed seed, same on server and client) and pathfinding
-              protocol.ts  every message between browser and server
-src/server/   main.ts      HTTP + WebSocket server, login, flood protection, autosave
-              game.ts      the simulation: 600 ms ticks, movement, skilling, combat, AI, loot
-              store.ts     accounts (scrypt-hashed passwords) and saves in a JSON file
-src/client/   main.ts      login, networking, input, side panel and windows
-              render.ts    isometric canvas drawing of the world, characters and minimap
-              icons.ts     item icons
-              fx.ts        particles, lighting and the day/night cycle
-              audio.ts     synthesized sound effects and ambient music (Web Audio, no files)
+src/shared/   data.ts       items, objects, enemies, recipes, shops, gear tiers, tanks, gems, XP curve, save format
+              world.ts      the four worlds and dungeons (fixed seed, same on server and client), pathfinding
+              quests.ts     the story and side quests, daily and weekly jobs
+              jobs.ts       occupations, abilities, rarity caps, secrets
+              glyphs.ts     Builder glyphs and stargate addresses
+              extras.ts     collection log, achievements, locker tabs
+              protocol.ts   every message between browser and server
+src/server/   main.ts       HTTP + WebSocket server, sign-in, flood protection, autosave
+              game.ts       the core simulation: 600 ms ticks, movement, skilling, combat, enemy AI, loot,
+                            plus Universe (all worlds, boss arenas and dungeons, groups)
+              systems/      the rest of the simulation, one file per feature: economy (market, bounties,
+                            hydroponics, tanks), jobs, questing, travel (gates, pads, courses, shrines), social
+                            (chat, friends, trades), bosses (lairs, telegraphs, world bosses, the Derelict),
+                            forge, events, progress (collection log, pets, achievements)
+              store.ts      accounts (scrypt-hashed passwords), saves, shared world state, backups
+              offsite.ts    optional off-site backups to an S3-compatible bucket
+              throttle.ts   sign-in limits per account and per address
+src/client/   main.ts       sign-in, networking, input, the side panel
+              windows.ts    the windows: lockers, shops, crafting, forge, market, bounties, jobs, trades, logs
+              render.ts     the isometric scene, characters and minimap
+              draw/         scenery (floor, walls, decor), objects (stations, NPCs, gates), enemies
+              icons.ts      item icons
+              fx.ts         particles, lighting and the day/night cycle
+              audio.ts      synthesized sound effects and ambient music (Web Audio, no files)
 ```
 
 The server has the final say on everything. The browser only sends what the player clicked ("walk to 30,28", "mine rock 12", "eat slot 3"). The server checks each request, runs the game one tick every 600 ms, and sends every player the new state. Players can't cheat by editing their client.
@@ -200,12 +235,13 @@ The server has the final say on everything. The browser only sends what the play
 Most new content is data in `src/shared/data.ts`:
 
 - **New item:** add it to `ITEMS`. Set `heal` for food. For gear, set `slot` plus `acc`/`pow`/`spd` (weapons) or `def` (armour), and `req`.
-- **New recipe:** add an entry to `CRAFT` under its station (`fab`, `refinery`, `loom`, `galley`): `{ out, need, lvl, xp }`.
+- **New recipe:** add an entry to `CRAFT` under its station (`fab`, `refinery`, `loom`, `mesh`, `galley`): `{ out, need, lvl, xp }`.
 - **New armour set:** add a tier to `TIERS` in `data.ts`. All five pieces (and a weapon, if you give one) and their recipes are generated.
-- **New quest:** add an entry to `QUESTS` with the giver, required items and kills, and rewards. The quest log, dialogue and kill tracking all pick it up automatically.
+- **New quest:** add an entry to `QUESTS` in `quests.ts` with the giver, required items and kills, and rewards. The quest log, dialogue and kill tracking all pick it up automatically.
 - **New rock or salvage spot:** add it to `OBJ`, then place it with `cluster(...)` in `world.ts`.
-- **New enemy:** add it to `ENEMY`, place it with `spawn(...)` in `world.ts`, and add its drawing in `render.ts` (`drawEnemy`).
-- **New skill:** add it to `SKILLS` and the `SkillId` type. Old saves pick up new skills automatically.
+- **New enemy:** add it to `ENEMY`, place it with `spawn(...)` in `world.ts`, and add its drawing in `src/client/draw/enemies.ts` (`drawEnemy`).
+- **New skill:** add it to `SKILLS` and the `SkillId` type. Old saves pick up new skills automatically, and it gets a skill tank.
+- **New server feature:** put it in its own file in `src/server/systems/` as functions that take the `Game`, and add a sim in `scripts/` plus a line in `scripts/run-tests.ts`.
 
 ## Roadmap
 
@@ -220,6 +256,9 @@ Most new content is data in `src/shared/data.ts`:
 - [x] Stay logged in, auto-reconnect after deploys, sell all, withdraw 1/5/10/all, quick eat, zoom, keyboard shortcuts
 - [ ] More skills: piloting, research
 - [x] Map expansion: Bazaar, Iridium Shelf, Ember Flats, Frost Rift, vendors, transit pads, four new minerals, Rift Warden
+- [x] Vesper, Zenith and Umbra; stargates; the Veyl story; boss arenas; the Derelict dungeon
+- [x] Market board, world bosses, Bounty and Hydroponics, occupations, skill tanks, the forge and gems
+- [x] Tests in CI, background saves, off-site backups, sign-in limits
 - [ ] More zones, quests and bosses
 - [x] 2.5D isometric view: raised walls, cliff edges, see-through walls, depth sorting
 - [x] Camera rotation, four-direction animated characters, lighting with a day/night cycle, particles, synthesized sound effects and ambient music

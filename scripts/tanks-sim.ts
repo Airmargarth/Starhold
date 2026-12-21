@@ -4,6 +4,8 @@ process.env.DATA_DIR = '/tmp/starhold-tanks-sim'; process.env.NO_WORLD_BOSS = '1
 import { rmSync } from 'node:fs';
 rmSync('/tmp/starhold-tanks-sim', { recursive: true, force: true });
 const { Universe } = await import('../src/server/game.ts');
+const { gemFor } = await import('../src/server/systems/forge.ts');
+const { jobShield } = await import('../src/server/systems/jobs.ts');
 const { loadStore, register, repair } = await import('../src/server/store.ts');
 const { CRAFT, ITEMS, SKILLS, TANKS, combatStats, freshSave, xpFor } = await import('../src/shared/data.ts');
 await import('../src/shared/extras.ts');
@@ -46,13 +48,13 @@ for (const b of ['queen', 'warden', 'hydra', 'sovereign', 'empress'] as const) c
 const xpGear = Object.entries(ITEMS).filter(([, it]) => (it.xpPct || it.skillXp) && (it.slot === 'neck' || it.slot === 'wrist')).map(([id]) => id);
 check(xpGear.every(id => BOSS_GEAR.some(b => b[0] === id)), `only boss amulets and bracelets give xp (${xpGear.length} of them)`);
 check(!ITEMS.band_insight.xpPct, 'the crafted Band of Insight no longer gives xp');
-const gf = (k as never as { gemFor: (l: number) => string }).gemFor.bind(k); let ins = 0; for (let i = 0; i < 2000; i++) if (gf(50).includes('insight')) ins++;
+const gf = (l: number) => gemFor(k, l); let ins = 0; for (let i = 0; i < 2000; i++) if (gf(50).includes('insight')) ins++;
 check(ins === 0, 'Insight gems never drop from enemies or events');
 nova.save.eq.back = null; nova.save.eq.wrist = null; nova.save.eq.neck = null; nova.save.xp.forage = 0;
 k.gainXp(nova, 'forage', 1000); const base = nova.save.xp.forage; nova.save.eq.neck = 'queen_locket'; k.gainXp(nova, 'forage', 1000);
 check(nova.save.xp.forage - base === 1040, "the Hollow Queen's locket gives +4% Foraging xp");
 nova.save.eq.neck = 'warden_eye'; const c0 = nova.save.xp.cook; k.gainXp(nova, 'cook', 1000); check(nova.save.xp.cook - c0 === 1020, "the Warden's eye gives +2% xp in every skill");
-const sh = (k as never as { jobShield: (p: unknown, d: number, t: boolean) => number }).jobShield.bind(k); check(sh(nova, 100, true) === 90, "the Warden's eye takes 10% off red-tile hits");
+const sh = (p: typeof nova, d: number, t: boolean) => jobShield(k, p, d, t); check(sh(nova, 100, true) === 90, "the Warden's eye takes 10% off red-tile hits");
 // mining luck
 nova.save.inv.fill(null); nova.save.invQ.fill(0); nova.save.eq.neck = null; [nova.x, nova.y] = k.world.spotNear(rock); nova.path = []; nova.action = null;
 Math.random = () => 0.0001; u.handle(nova, { t: 'obj', id: rock.id }); for (let i = 0; i < 6; i++) u.tick(); Math.random = r;

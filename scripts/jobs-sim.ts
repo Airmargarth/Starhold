@@ -5,6 +5,8 @@ process.env.DATA_DIR = '/tmp/starhold-jobs-sim'; process.env.NO_WORLD_BOSS = '1'
 import { rmSync } from 'node:fs';
 rmSync('/tmp/starhold-jobs-sim', { recursive: true, force: true });
 const { Universe } = await import('../src/server/game.ts');
+const { jobShield, heirGrade } = await import('../src/server/systems/jobs.ts');
+const { castTele } = await import('../src/server/systems/bosses.ts');
 const { flushStore, loadStore, meta, register, updateOffline } = await import('../src/server/store.ts');
 const { CRAFT, ENEMY, ITEMS, combatStats, freshSave, xpFor } = await import('../src/shared/data.ts');
 const { JOBS, jobBonus } = await import('../src/shared/jobs.ts');
@@ -51,12 +53,12 @@ u.handle(kit, { t: 'ability', id: 'dash' }); check(kit.hasteUntil > k.tk, 'the S
 nova.stabiliseAt = 0; pax.stabiliseAt = 0; remi.save.hp = 3; (k as never as { damage: (p: P, e: unknown, d: number) => void }).damage.call(k, remi, foes[0], 50);
 check(remi.save.hp === 1 && said('Remi', /stabilises you/), 'a Medic nearby saves a pilot from being knocked out');
 // engineer shield + phase on red tiles
-const shield = (k as never as { jobShield: (p: P, d: number, t: boolean) => number }).jobShield.bind(k);
+const shield = (p: P, d: number, t: boolean) => jobShield(k, p, d, t);
 check(shield(kit, 100, true) < 100 && shield(kit, 100, false) === 100, `the Engineer's field softens red tiles only (${shield(kit, 100, true)} of 100)`);
 // scout early warning
 const arena = (() => { u.startArena(nova, 'queen', k, [11, 51]); return nova.game; })();
 check(arena !== k && [nova, pax, remi, kit, ash].every(p => p.game === arena), 'the group enters an arena');
-const boss = arena.enemies[0]; boss.target = nova.id; (arena as never as { castTele: (e: unknown) => void }).castTele.call(arena, boss);
+const boss = arena.enemies[0]; boss.target = nova.id; castTele(arena, boss);
 const tl = arena.teles[0]; check(tl.at - tl.from === ENEMY.queen.tele!.warn + 1, 'with a Scout close by, red tiles give a tick more warning');
 for (const p of [...arena.players.values()]) u.leaveArena(p, false);
 
@@ -74,6 +76,8 @@ u.handle(kit, { t: 'item', slot: 0, op: 'read' }); check(kit.save.job === 'bulwa
 const z = u.games.zenith; u.transfer(nova, 'zenith'); u.transfer(pax, 'zenith');
 const forge = z.world.objs.find(o => o.type === 'vael_forge')!;
 for (const p of [nova, pax]) { [p.x, p.y] = z.world.spotNear(forge); p.path = []; }
+// keep the local monsters away, so nobody dies mid-test and gets beamed back to base
+for (const e of z.enemies) if (Math.max(Math.abs(e.x - forge.x), Math.abs(e.y - forge.y)) < 20) { e.dead = true; e.resp = Number.MAX_SAFE_INTEGER; }
 u.handle(nova, { t: 'obj', id: forge.id }); run(2); check(said('Nova', /ignores you/), 'the cold forge ignores those who are not ready');
 for (const p of [nova, pax]) { p.save.xp.fab = xpFor(96); p.save.stats.bestUpg = 7; p.save.inv = ['umbrite_ingot', 'umbrite_ingot', 'umbrite_ingot', 'umbrite_ingot', 'umbrite_ingot', 'aetherium_ingot', 'aetherium_ingot', 'aetherium_ingot', 'aetherium_ingot', 'aetherium_ingot', 'meteorite', 'meteorite', 'meteorite', ...Array(15).fill(null)]; p.save.invQ = Array(28).fill(0); p.save.stats.wh_vael_forge = 0; p.achReady = true; }
 run(12); check(said('Nova', /forge that has been cold/), 'a whisper tells a worthy smith where to look');
@@ -85,7 +89,7 @@ check(nova.save.job === 'heir' && meta.jobs.heir[0] === 'Nova' && !nova.save.inv
 u.handle(pax, { t: 'obj', id: forge.id }); run(2); check(pax.save.job !== 'heir' && said('Pax', /Nova already carries/), 'nobody else can');
 // graded crafting
 nova.save.inv = Array(28).fill(null); nova.save.invQ = Array(28).fill(0); nova.save.inv[0] = 'titan_ingot'; nova.save.inv[1] = 'titan_ingot';
-const r = Math.random, heir = (z as never as { heirGrade: (p: P, out: string) => string }).heirGrade.bind(z);
+const r = Math.random, heir = (p: P, out: string) => heirGrade(z, p, out);
 Math.random = () => 0.001; const leg = heir(nova, 'titan_maul'); Math.random = r;
 check(leg === 'titan_maul~4:nova' && ITEMS[leg].name === "Nova's Titanium maul" && ITEMS[leg].pow! > ITEMS.titan_maul.pow!, `a Legendary roll: "${ITEMS[leg].name}", power ${ITEMS.titan_maul.pow} → ${ITEMS[leg].pow}`);
 check(nova.save.heir.acc + nova.save.heir.pow + nova.save.heir.def === 5 && said('Pax', /Legendary item/), 'it makes the Heir stronger for good, and the server hears');

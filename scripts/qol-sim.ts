@@ -5,6 +5,7 @@ process.env.DATA_DIR = '/tmp/starhold-qol-sim';
 import { rmSync, existsSync, readdirSync } from 'node:fs';
 rmSync('/tmp/starhold-qol-sim', { recursive: true, force: true });
 const { Universe } = await import('../src/server/game.ts');
+const { rollPet } = await import('../src/server/systems/progress.ts');
 const { backupStore, flushStore, loadStore, register, repair } = await import('../src/server/store.ts');
 const { ITEMS, freshSave, xpFor } = await import('../src/shared/data.ts');
 type P = InstanceType<typeof Universe>['games']['kessra']['players'] extends Map<number, infer X> ? X : never;
@@ -73,7 +74,7 @@ check(nova.save.eq.weapon === 'xenite_longrifle' && nova.save.eq.body === 'xenit
 
 // ---------- pets, collection log, achievements ----------
 clear(nova); const r = Math.random; Math.random = () => 0;
-try { k.rollPet(nova, 'pet_bunny', 8); } finally { Math.random = r; }
+try { rollPet(k, nova, 'pet_bunny', 8); } finally { Math.random = r; }
 check(nova.save.inv.includes('pet_bunny') && (nova.save.clog.pet_bunny ?? 0) === 1 && said('Nova', /being followed/), 'a pet drop lands in your cargo and the collection log');
 u.handle(nova, { t: 'item', slot: nova.save.inv.indexOf('pet_bunny'), op: 'summon' }); run(1);
 const tick = [...inbox.Pax].reverse().find(m => m.t === 'tick') as { players: { name: string; pet: string | null }[] };

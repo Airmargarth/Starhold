@@ -1,8 +1,11 @@
 // Accounts and saves, kept in one JSON file. Plenty for a group of friends; swap for a database later if you grow.
+// Writes are atomic (temp file, fsync, rename) and, while the game runs, off the tick thread's way (flushStoreAsync).
 import { createHash, randomBytes, scrypt as scryptCb, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { copyFileSync, statSync, mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync, existsSync } from 'node:fs';
+import { open, rename, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
+import { offsiteOn, putBackup } from './offsite.ts';
 import { JOBS } from '../shared/jobs.ts';
 import { CROPS, ENEMY, cleanLook, freshSave, INV_SIZE, isItem, isNote, PETS, START, STORY_VERSION, type ItemId, type PlayerSave } from '../shared/data.ts';
 
@@ -43,8 +46,9 @@ export function loadStore() {
 }
 function statTime(f: string) { try { return statSync(f).mtimeMs; } catch { return 0; } }
 /**
- * Backups: one copy per hour (the last 24 are kept, named by hour) and one per day (the last 14 days are kept).
- * They live in DATA_DIR/backups, on the same volume as the saves.
+ * Backups: one copy per hour (the last 24 are kept, named by hour) and one per day (the last 14 days are kept),
+ * in DATA_DIR/backups on the same volume as the saves. When a bucket is configured (see offsite.ts), the same copies
+ * also go there, so they survive losing the volume.
  */
 export function backupStore() {
   if (!existsSync(FILE)) return;
@@ -56,16 +60,50 @@ export function backupStore() {
     const days = readdirSync(BACKUPS).filter(f => /^daily-\d{4}-\d{2}-\d{2}\.json$/.test(f)).sort();
     for (const f of days.slice(0, Math.max(0, days.length - 14))) unlinkSync(join(BACKUPS, f));
   } catch (err) { console.error('Backup failed', err); }
+  if (offsiteOn()) void backupOffsite(day, hour);
+}
+/** Copies the saves to the bucket: hourly files overwrite themselves (24 kept), one file per day is kept. */
+export async function backupOffsite(day: string, hour: string) {
+  try {
+    const acc = readFileSync(FILE), world = existsSync(META) ? readFileSync(META) : null;
+    const ok = await putBackup(`hourly-${hour}.json`, acc) && await putBackup(`daily-${day}.json`, acc) && (!world || await putBackup(`world-daily-${day}.json`, world));
+    if (ok) console.log(`Off-site backup done (${day} ${hour}:00 UTC)`);
+    return ok;
+  } catch (err) { console.error('Off-site backup failed', err); return false; }
 }
 /** Every pilot, for the hiscores. */
 export function allSaves() { return Object.values(accounts).map(a => ({ name: a.name, save: a.save })); }
+/**
+ * Saves are written to a temp file, flushed to disk and renamed over the old one, so a crash mid-write never leaves
+ * half a file. Each write gets a number; an older write that finishes late never replaces a newer one.
+ */
+let writeGen = 0, committedGen = 0, inFlight: Promise<void> | null = null, again = false;
+function snapshot() { dirty = false; return { gen: ++writeGen, acc: JSON.stringify(accounts), world: JSON.stringify(meta) }; }
+/** Writes now and waits for it: for shutdown, logins and tests. */
 export function flushStore() {
   if (!dirty) return;
-  const tmp = FILE + '.tmp';
-  writeFileSync(tmp, JSON.stringify(accounts));
-  renameSync(tmp, FILE);
-  writeFileSync(META + '.tmp', JSON.stringify(meta)); renameSync(META + '.tmp', META);
-  dirty = false;
+  const s = snapshot();
+  for (const [f, body] of [[FILE, s.acc], [META, s.world]] as const) { writeFileSync(f + '.tmp', body); renameSync(f + '.tmp', f); }
+  committedGen = s.gen;
+}
+/** Writes in the background, so the game tick never waits on the disk. Calls made while a write runs are folded into one more write. */
+export function flushStoreAsync(): Promise<void> {
+  if (inFlight) { if (dirty) again = true; return inFlight; }
+  if (!dirty) return Promise.resolve();
+  const s = snapshot();
+  inFlight = (async () => {
+    try {
+      for (const [f, body] of [[FILE, s.acc], [META, s.world]] as const) {
+        const tmp = `${f}.${s.gen}.tmp`, fh = await open(tmp, 'w');
+        try { await fh.writeFile(body); await fh.sync(); } finally { await fh.close(); }
+        if (s.gen > committedGen) await rename(tmp, f); else await unlink(tmp).catch(() => {});
+      }
+      if (s.gen > committedGen) committedGen = s.gen;
+    } catch (err) { console.error('Saving failed; will retry', err); dirty = true; }
+    finally { inFlight = null; }
+    if (again) { again = false; await flushStoreAsync(); }
+  })();
+  return inFlight;
 }
 
 export const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9 _]{1,10}[A-Za-z0-9]$/;

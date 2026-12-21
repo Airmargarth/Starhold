@@ -6,7 +6,8 @@ import { WebSocketServer, WebSocket } from 'ws';
 import { TICK_MS } from '../shared/world.ts';
 import type { C2S } from '../shared/protocol.ts';
 import { Universe, type Player } from './game.ts';
-import { backupStore, flushStore, issueToken, loadStore, login, loginToken, register, revokeToken } from './store.ts';
+import { checkAuth, clientIp, noteAuth, sweepAuth } from './throttle.ts';
+import { backupStore, flushStore, flushStoreAsync, issueToken, loadStore, login, loginToken, register, revokeToken } from './store.ts';
 
 const PORT = Number(process.env.PORT) || 2567;
 const DIST = join(process.cwd(), 'dist');
@@ -41,7 +42,8 @@ http.on('upgrade', (req, socket, head) => {
   wss.handleUpgrade(req, socket, head, ws => wss.emit('connection', ws, req));
 });
 
-wss.on('connection', (ws: WebSocket) => {
+wss.on('connection', (ws: WebSocket, req: import('node:http').IncomingMessage) => {
+  const ip = clientIp(req.headers, req.socket.remoteAddress);
   let player: Player | null = null, token = '';
   let authing = false;
   let budget = 30, lastRefill = Date.now();
@@ -55,17 +57,21 @@ wss.on('connection', (ws: WebSocket) => {
     if (!player) {
       if (m.t !== 'auth' || authing) return;
       authing = true;
-      const name = String(m.name ?? '').trim(), pass = String(m.pass ?? '');
+      const name = String(m.name ?? '').trim(), pass = String(m.pass ?? ''), mode = String(m.mode);
+      // failed sign-ins are counted per account and per address across all connections (throttle.ts)
+      const wait = checkAuth(ip, name, mode);
+      if (wait) { authing = false; ws.send(JSON.stringify({ t: 'authFail', reason: wait, mode: m.mode })); return; }
       const acc = m.mode === 'register' ? await register(name, pass) : m.mode === 'token' ? loginToken(name, pass) : await login(name, pass);
       authing = false;
+      noteAuth(ip, name, mode, typeof acc !== 'string');
       if (typeof acc === 'string') { ws.send(JSON.stringify({ t: 'authFail', reason: acc, mode: m.mode })); return; }
       if (ws.readyState !== WebSocket.OPEN) return;
       token = m.mode === 'token' ? pass : issueToken(acc.name);
       player = game.join(ws, acc.name, acc.save, token);
-      flushStore();
+      void flushStoreAsync();
       return;
     }
-    if (m.t === 'logout') { revokeToken(player.name, token); flushStore(); ws.close(); return; }
+    if (m.t === 'logout') { revokeToken(player.name, token); void flushStoreAsync(); ws.close(); return; }
     try { game.handle(player, m); } catch (err) { console.error('Bad message from', player.name, err); }
   });
   ws.on('close', () => { if (player) game.leave(player); });
@@ -73,7 +79,8 @@ wss.on('connection', (ws: WebSocket) => {
 
 setInterval(() => {
   try { game.tick(); } catch (err) { console.error('Tick failed', err); }
-  if (game.tk % 25 === 0) { game.persistAll(); flushStore(); }
+  if (game.tk % 25 === 0) { game.persistAll(); void flushStoreAsync(); }
+  if (game.tk % 1000 === 0) sweepAuth();
 }, TICK_MS);
 
 function shutdown() { console.log('Saving and shutting down...'); game.persistAll(); flushStore(); process.exit(0); }

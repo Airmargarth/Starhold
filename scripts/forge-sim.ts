@@ -5,6 +5,7 @@ process.env.DATA_DIR = '/tmp/starhold-forge-sim';
 import { rmSync } from 'node:fs';
 rmSync('/tmp/starhold-forge-sim', { recursive: true, force: true });
 import { Universe, type Player } from '../src/server/game.ts';
+import { eventTick, startEvent } from '../src/server/systems/events.ts';
 import { loadStore, register, repair } from '../src/server/store.ts';
 import { ITEMS, combatStats, freshSave, isItem, parseItem, upgradeCost, xpFor, type SkillId } from '../src/shared/data.ts';
 import { cheb } from '../src/shared/world.ts';
@@ -83,7 +84,7 @@ check(s2.inv[slot] === nova.save.inv[slot], 'forged weapons survive saving and l
 const freshInbox = () => { inbox.Nova.length = 0; inbox.Pax.length = 0; };
 const ev = (kind: string) => {
   nova.ev = null; k.enemies = k.enemies.filter(e => !e.owner);
-  for (let tries = 0; tries < 50 && !nova.ev && !k.enemies.some(e => e.owner === nova.id); tries++) G.startEvent.call(k, nova, kind);
+  for (let tries = 0; tries < 50 && !nova.ev && !k.enemies.some(e => e.owner === nova.id); tries++) startEvent(k, nova, kind as never);
 };
 // bunny
 [nova.x, nova.y] = [30, 32]; nova.path = []; freshInbox(); ev('bunny');
@@ -128,14 +129,14 @@ check(!k.enemies.includes(gd2), 'a treasure drone that gets away disappears');
 
 // ---------- event odds ----------
 let n = 0; nova.ev = null; nova.active = 0; const t0 = (k as unknown as { tk: number }).tk;
-for (let i = 0; i < 200000 && n < 1; i++) { (k as unknown as { tk: number }).tk = t0 + i; nova.active = t0 + i; G.eventTick.call(k, nova); if (nova.ev || k.enemies.some(e => e.owner === nova.id)) { n++; } }
+for (let i = 0; i < 200000 && n < 1; i++) { (k as unknown as { tk: number }).tk = t0 + i; nova.active = t0 + i; eventTick(k, nova); if (nova.ev || k.enemies.some(e => e.owner === nova.id)) { n++; } }
 check(n === 1, 'events do roll during play');
 let hits = 0; const trials = 60000; const r0 = Math.random;
 for (let i = 0; i < trials; i++) if (Math.random() < 1 / 120) hits++;
 Math.random = r0;
 console.log(`     about ${(hits / trials * 120).toFixed(1)} events per hour of active play`);
 nova.active = -1e6; nova.ev = null; k.enemies = k.enemies.filter(e => !e.owner);
-let idle = 0; for (let i = 0; i < 20000; i++) { (k as unknown as { tk: number }).tk = 1e6 + i; G.eventTick.call(k, nova); if (nova.ev) { idle++; nova.ev = null; } }
+let idle = 0; for (let i = 0; i < 20000; i++) { (k as unknown as { tk: number }).tk = 1e6 + i; eventTick(k, nova); if (nova.ev) { idle++; nova.ev = null; } }
 check(idle === 0, 'idle (AFK) pilots get no events');
 
 console.log(ok ? '\nAll forge checks passed.' : '\nSome checks FAILED.'); process.exit(ok ? 0 : 1);

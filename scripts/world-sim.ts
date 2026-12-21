@@ -4,6 +4,7 @@ process.env.DATA_DIR = '/tmp/starhold-world-sim'; process.env.NO_WORLD_BOSS = '1
 import { rmSync } from 'node:fs';
 rmSync('/tmp/starhold-world-sim', { recursive: true, force: true });
 const { Universe } = await import('../src/server/game.ts');
+const { bountyKill } = await import('../src/server/systems/economy.ts');
 const { flushStore, loadStore, meta, register, repair, takeMail } = await import('../src/server/store.ts');
 const { CROPS, ENEMY, ITEMS, combatLevel, freshSave, xpFor } = await import('../src/shared/data.ts');
 type P = ReturnType<InstanceType<typeof Universe>['join']>;
@@ -47,8 +48,7 @@ remi.ui = 'bounty'; u.handle(remi, { t: 'bounty', op: 'new' });
 const b = remi.save.bounty!;
 check(!!b && b.total >= 15 && ENEMY[b.kind].lvl <= combatLevel(remi.save.xp) + 5 && !ENEMY[b.kind].boss, `Kol hands out a bounty: ${b?.total} × ${b && ENEMY[b.kind].name}`);
 u.handle(remi, { t: 'bounty', op: 'new' }); check(said('Remi', /Finish your bounty first/), 'one bounty at a time');
-const G = k as never as { bountyKill: (p: P, kind: string) => void };
-for (let i = 0; i < b.total; i++) G.bountyKill.call(k, remi, b.kind);
+for (let i = 0; i < b.total; i++) bountyKill(k, remi, b.kind);
 check(!remi.save.bounty && remi.save.bpts >= 10 && remi.save.xp.bounty > 0 && remi.save.stats.bounties === 1, `finishing it pays ${remi.save.bpts} points and trains Bounty`);
 remi.save.bpts = 1000; remi.ui = 'bounty'; u.handle(remi, { t: 'bounty', op: 'buy', id: 'gem' });
 check(remi.save.inv.some(x => /^gem_.*_3$/.test(x ?? '')) && remi.save.bpts === 920, 'points buy a gem cache');
