@@ -189,7 +189,7 @@ u.handle(nova, { t: 'market', op: 'list', slot: sell >= 0 ? sell : nova.save.inv
 check(step('world_opens') === 'use', 'an item listed on the market board');
 use(nova, 'board'); check(step('world_opens') === 'plant', 'the job board read');
 if (!nova.save.inv.includes('seed_glowcap')) { // a full cargo sends the seed to the locker: fetch it, as a person would
-  use(nova, 'locker'); u.handle(nova, { t: 'depositAll' }); u.handle(nova, { t: 'withdraw', item: 'seed_glowcap', n: 1 }); }
+  use(nova, 'locker'); u.handle(nova, { t: 'item', slot: nova.save.inv.findIndex(x => x === 'fragment' || x === 'scrap' || x === 'ferrite'), op: 'deposit' }); u.handle(nova, { t: 'withdraw', item: 'seed_glowcap', n: 1 }); }
 use(nova, 'hydro'); u.handle(nova, { t: 'hydro', op: 'plant', plot: 0, slot: nova.save.inv.indexOf('seed_glowcap') });
 check(step('world_opens') === 'use', 'a seed planted');
 use(nova, 'tanks'); check(step('world_opens') === 'visit', 'the Hall of Tanks seen');

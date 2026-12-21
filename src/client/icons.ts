@@ -14,7 +14,9 @@ const gearImgs = new Map<string, HTMLImageElement>();
 const gearPending = new Map<string, (() => void)[]>();
 // Full-colour item icons are not tinted; ingots and common ores have their own per-item art.
 const NO_TINT = new Set(['bowl', 'pie', 'meat', 'mushroom', 'carrot', 'ration', 'gel', 'spool', 'fabric', 'chitin', 'scrap', 'chip', 'cell', 'coin', 'scroll', 'seed', 'weed', 'pod', 'relic', 'flower', 'crystal', 'gem']);
-const ITEM_ART: Record<string, string> = { field_brush: 'item_field_brush', ferrite: 'item_ore_ferrite', cobalt: 'item_ore_cobalt', aurium: 'item_ore_aurium', crawler_meat: 'item_crawler_meat', crawler_steak: 'item_crawler_steak', brute_meat: 'item_brute_meat', brute_roast: 'item_brute_roast', emberroot: 'item_emberroot', roast_emberroot: 'item_roast_emberroot' };
+const ITEM_ART: Record<string, string> = {
+  tank_quest: 'item_tank_quest', tank_collector: 'item_tank_collector', tank_max: 'item_tank_max', tank_legend: 'item_tank_legend', tank_comp: 'item_tank_comp', tank_attack: 'item_tank_attack', tank_strength: 'item_tank_strength', tank_defence: 'item_tank_defence', tank_ranged: 'item_tank_ranged', tank_hull: 'item_tank_hull', tank_mining: 'item_tank_mining', tank_salvage: 'item_tank_salvage', tank_forage: 'item_tank_forage', tank_agility: 'item_tank_agility', tank_refine: 'item_tank_refine', tank_fab: 'item_tank_fab', tank_tailor: 'item_tank_tailor', tank_cook: 'item_tank_cook', tank_bounty: 'item_tank_bounty', tank_hydro: 'item_tank_hydro',
+   field_brush: 'item_field_brush', ferrite: 'item_ore_ferrite', cobalt: 'item_ore_cobalt', aurium: 'item_ore_aurium', crawler_meat: 'item_crawler_meat', crawler_steak: 'item_crawler_steak', brute_meat: 'item_brute_meat', brute_roast: 'item_brute_roast', emberroot: 'item_emberroot', roast_emberroot: 'item_roast_emberroot' };
 function gearImg(shape: string, onReady: () => void, file?: string): HTMLImageElement | null {
   const key = file ?? shape;
   let img = gearImgs.get(key);
@@ -28,6 +30,8 @@ function gearImg(shape: string, onReady: () => void, file?: string): HTMLImageEl
   gearPending.set(key, [...(gearPending.get(key) ?? []), onReady]);
   return null;
 }
+/** The picture of a tank worn on the back, or null until it loads (or if that tank has no art of its own). */
+export function tankArt(id: ItemId): HTMLImageElement | null { const f = ITEM_ART[id]; return f?.startsWith('item_tank_') ? gearImg('tank', () => { /* loaded */ }, f) : null; }
 /** Warm the icon cache at startup, so cargo never flashes the drawn fallback while the pictures load. */
 export function preloadIcons() {
   const seen = new Set<string>();
