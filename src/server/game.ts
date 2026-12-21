@@ -932,7 +932,7 @@ export class Game {
         id: p.id, name: p.name, x: p.x, y: p.y, face: p.face, hp: p.save.hp, max: p.maxHp, cb: combatLevel(p.save.xp),
         pet: p.save.pet, anim: p.anim, animAt: p.animAt, w: p.save.eq.weapon, a: p.save.eq.body, h: p.save.eq.head, l: p.save.eq.legs, o: p.save.eq.off, bk: p.save.eq.back,
         swing: p.swing, shot: p.shotAt, fight: p.action?.type === 'fight', tg: p.action?.type === 'fight' ? p.action.e.id : -1, cleave: p.cleave, off2: p.offSwing,
-        look: [l.skin, l.suit, l.accent, l.head, l.body], ag: p.save.agility ? p.lvl('agility') : 0, hop: p.hop ? p.hop.obj.id : -1,
+        look: [l.skin, l.suit, l.accent, l.head, l.body, l.scarf, l.pack], ag: p.save.agility ? p.lvl('agility') : 0, hop: p.hop ? p.hop.obj.id : -1,
       };
     });
     const all = this.enemies.filter(e => !e.dead).map(e => ({ mhp: e.mhp, id: e.id, kind: e.kind, x: e.x, y: e.y, hp: e.hp, face: e.face, fight: e.target !== null, swing: e.swing }));

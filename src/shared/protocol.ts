@@ -58,7 +58,7 @@ export interface PlayerView {
   hp: number; max: number; cb: number;
   anim: SkillId | null; animAt: number;
   w: ItemId | null; a: ItemId | null; h: ItemId | null; l: ItemId | null; o: ItemId | null; bk: ItemId | null; swing: boolean; shot: number; fight: boolean;
-  look: [number, number, number, number, number]; // skin, suit, accent, head, body
+  look: [number, number, number, number, number, number, number]; // skin, suit, accent, head, body, scarf, pack
   ag: number;   // Agility level, or 0 if the Veyl have not taught them yet: draws the aura
   hop: number;  // the obstacle they are crossing, or -1
   cleave: [number, number] | null; // a two-handed swing this tick, toward this direction

@@ -28,7 +28,7 @@ const http = createServer(async (req, res) => {
     if (!st || st.isDirectory()) file = join(DIST, 'index.html');
     const body = await readFile(file);
     // The page itself is never cached, so players always pick up a new version; the hashed assets can be cached for good.
-    const cache = file.includes(`${sep}assets${sep}`) ? 'public, max-age=31536000, immutable' : file.includes(`${sep}portraits${sep}`) ? 'public, max-age=86400' : 'no-cache';
+    const cache = file.includes(`${sep}assets${sep}`) ? 'public, max-age=31536000, immutable' : file.includes(`${sep}portraits${sep}`) || file.includes(`${sep}sprites${sep}`) ? 'public, max-age=86400' : 'no-cache';
     res.writeHead(200, { 'Content-Type': TYPES[extname(file)] || 'application/octet-stream', 'Cache-Control': cache });
     res.end(body);
   } catch {

@@ -121,6 +121,8 @@ Hidden jobs whisper to pilots who are ready. Limited places go back to the pool 
 - **Cargo search, sort and locks.** Right-click an item to lock it: selling (Sell all included) and dropping will leave it alone.
 - **Settings** (O or ⚙): interface and chat text size, particles, screen flashes, sound and music volume, the boss telegraph colour (danger tiles are always striped and marked with ! too), chat timestamps, muted pilots (/mute name) and every key binding. Press ? for all shortcuts.
 - **Social:** a toast when a friend logs in, both sides' value in the trade window, and the last price each item sold for on the market board.
+- **Event compass.** When a random event of yours appears (a space bunny, a meteor, a rift, a treasure drone), a gold ring with a chevron circles your pilot, pointing the way until you are close.
+- **Friends on the minimap.** Online friends on your world show as green dots.
 - **What next?** After a level-up or a finished quest you get one gentle pointer: your next chapter, a glyph shrine within reach, an occupation to pick, a skill tank to claim.
 - **Backups.** The server copies all saves every hour (last 24 kept) and every day (last 14 kept) into `backups/` in the data folder, and falls back to the newest good backup if the save file is ever damaged. With a bucket configured it also copies them off the volume (see *Off-site backups* below).
 - **Sign-in protection.** Wrong passwords are counted per pilot and per address across every connection: after five misses an account makes people wait (30 seconds, doubling up to 15 minutes), an address guessing at many accounts is paused, and one address can create five accounts an hour.

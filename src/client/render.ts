@@ -9,6 +9,7 @@ import { drawLighting, drawParticles, type Light } from './fx.ts';
 import { drawObj, VEYL, drawObstacle, drawGate, drawTurret, drawEvent } from './draw/objects.ts';
 import { drawEnemy } from './draw/enemies.ts';
 import { drawStars, drawFloor, drawWall, drawDecor, DECOR_LIGHT, TALL } from './draw/scenery.ts';
+import { drawSprite, sprite } from './sprites.ts';
 
 export const T = 36;         // size the character and object drawings were made for
 export const TW = 72, TH = 36; // isometric tile: diamond width and height
@@ -52,7 +53,7 @@ export function northAngle() { return Math.atan2(isoY(0, -1) - isoY(0, 0), isoX(
 /** Screen-space boxes of everything clickable drawn last frame, front-most last, so tall sprites can be clicked. */
 export const hitBoxes: { x0: number; y0: number; x1: number; y1: number; tx: number; ty: number; d: number }[] = [];
 
-export interface RPlayer { bk?: ItemId | null; id: number; name: string; cb?: number; px: number; py: number; face: number; moving: boolean; walk: number; hp: number; max: number; anim: SkillId | null; animAt: number; w: ItemId | null; a: ItemId | null; h: ItemId | null; l: ItemId | null; o?: ItemId | null; swingAt: number; fight: boolean; me: boolean; say?: { text: string; until: number }; look?: number[]; ag?: number; hop?: number; hopAt?: number; mate?: boolean; cleave?: [number, number]; cleaveAt?: number; offAt?: number; pet?: ItemId | null; petX?: number; petY?: number; petT?: number }
+export interface RPlayer { friend?: boolean; bk?: ItemId | null; id: number; name: string; cb?: number; px: number; py: number; face: number; moving: boolean; walk: number; hp: number; max: number; anim: SkillId | null; animAt: number; w: ItemId | null; a: ItemId | null; h: ItemId | null; l: ItemId | null; o?: ItemId | null; swingAt: number; fight: boolean; me: boolean; say?: { text: string; until: number }; look?: number[]; ag?: number; hop?: number; hopAt?: number; mate?: boolean; cleave?: [number, number]; cleaveAt?: number; offAt?: number; pet?: ItemId | null; petX?: number; petY?: number; petT?: number }
 export interface REnemy { mhp?: number; id: number; kind: EnemyKind; px: number; py: number; face: number; hp: number; fight: boolean; swingAt: number; hx: number }
 export interface RSplat { x: number; y: number; d: number; t: number; dodge?: boolean }
 export interface RBolt { x0: number; y0: number; x1: number; y1: number; t: number; c: string }
@@ -235,18 +236,70 @@ function drawPlayer(p: RPlayer, t: number, now: number) {
   if (p.anim) { const slow = p.anim === 'forage' || p.anim === 'cook' || p.anim === 'tailor'; tool = { c: p.anim === 'mining' ? '#ffd25a' : p.anim === 'forage' ? '#5fd4c4' : p.anim === 'tailor' ? '#e8dcb0' : p.anim === 'cook' || p.anim === 'fab' || p.anim === 'refine' ? '#c8c2d6' : '#ff6b4a', w: 3, l: 12, a: Math.sin(t * (slow ? 6 : 20)) * (p.anim === 'forage' ? .6 : .15) }; }
   else if (w) { const sw = Math.max(0, 1 - (now - p.swingAt) / 300), sh = w.icon[0]; tool = sh === 'gun' || sh === 'rifle' || sh === 'flamer' ? { c: w.icon[1], w: sh === 'gun' ? 5 : 6, l: sh === 'rifle' ? 20 : sh === 'flamer' ? 15 : 12, a: .25 - sw * .5 } : { c: w.icon[1], w: sh === 'lance' ? 3 : sh === 'maul' ? 6 : 4, l: sh === 'lance' ? 20 : sh === 'maul' ? 16 : 14, a: -.6 + sw * 1.6 }; }
   const lunge = w && !p.anim ? Math.max(0, 1 - (now - p.swingAt) / 250) : 0;
-  const lk = p.look ?? [0, p.id % SUITS.length, 0, 0, 0];
+  const lk = p.look ?? [0, p.id % SUITS.length, 0, 0, 0, 2, 1];
   if (p.ag) drawAura(cx, cy, p, t);
+  if (p.me) drawEventCompass(cx, cy, t);
   const hopType = p.hop !== undefined && p.hop >= 0 ? S.world.objs[p.hop]?.type ?? null : null;
-  drawHuman(cx, cy, ar ? ar.icon[1] : SUIT[lk[1]] ?? SUITS[0], ACCENT[lk[2]] ?? '#5fd4c4', face, p.walk, hopType ? null : tool, hm?.icon[1], lg?.icon[1], back, p.moving, w?.range ? 0 : lunge,
-    { tank: p.bk && ITEMS[p.bk] ? ITEMS[p.bk].icon[1] : undefined, skin: SKIN[lk[0]] ?? SKIN[0], head: lk[3], body: lk[4], accent: ACCENT[lk[2]] ?? '#5fd4c4', off: p.o ?? null, hop: hopType, offSwing: p.offAt && now >= p.offAt ? Math.max(0, 1 - (now - p.offAt) / 300) : 0 });
+  const pilotId = `pilot_${lk[4] ?? 0}_${lk[3] ?? 0}`;
+  if (sprite(pilotId) && !hopType) {
+    const bob = p.moving ? -Math.abs(Math.sin(p.walk)) * 3 : Math.sin(t * 2 + p.id) * .7;
+    shadow(cx, cy + 14, 12);
+    // pack / cape behind the sprite
+    const pack = lk[6] ?? 1, scarfC = ACCENT[lk[5] ?? 2] ?? '#ff6b8a';
+    if (pack === 3) { ctx.fillStyle = scarfC; ctx.globalAlpha = .85; ctx.beginPath(); ctx.moveTo(cx - face * 4, cy - 34 + bob); ctx.lineTo(cx - face * 17, cy + 12); ctx.lineTo(cx - face * 2, cy + 12); ctx.closePath(); ctx.fill(); ctx.globalAlpha = 1; }
+    else if (pack === 2 || (p.bk && ITEMS[p.bk])) { const c = p.bk && ITEMS[p.bk] ? ITEMS[p.bk].icon[1] : ACCENT[lk[2]] ?? '#5fd4c4'; ctx.save(); ctx.shadowColor = c; ctx.shadowBlur = 9; ctx.fillStyle = c; ctx.beginPath(); ctx.roundRect(cx - face * 15 - 3, cy - 32 + bob, 7, 17, 3); ctx.fill(); ctx.restore(); }
+    else if (pack === 1) { ctx.fillStyle = '#4a3a2e'; ctx.beginPath(); ctx.roundRect(cx - face * 15 - 3, cy - 33 + bob, 8, 16, 2); ctx.fill(); ctx.fillStyle = scarfC; ctx.fillRect(cx - face * 15 - 3, cy - 29 + bob, 8, 2.5); }
+    drawSprite(ctx, pilotId, cx + face * lunge * 4, cy, { h: 56, flip: face < 0, bob, lean: p.moving ? face * .05 : 0, filter: suitFilter(lk[1] ?? 0, ar?.icon[1]) });
+    // scarf band in the chosen colour, and the accent visor glow
+    ctx.fillStyle = scarfC; ctx.beginPath(); ctx.roundRect(cx - 7, cy - 31 + bob, 14, 4.5, 2); ctx.fill();
+    ctx.fillRect(cx - face * 8 - 2, cy - 28 + bob, 4, 9);
+    if (tool) { ctx.save(); ctx.translate(cx + face * 11, cy - 16 + bob); ctx.rotate(face * tool.a); ctx.strokeStyle = tool.c; ctx.lineWidth = tool.w; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(face * tool.l, -4); ctx.stroke(); ctx.restore(); }
+  } else {
+    drawHuman(cx, cy, ar ? ar.icon[1] : SUIT[lk[1]] ?? SUITS[0], ACCENT[lk[2]] ?? '#5fd4c4', face, p.walk, hopType ? null : tool, hm?.icon[1], lg?.icon[1], back, p.moving, w?.range ? 0 : lunge,
+      { tank: p.bk && ITEMS[p.bk] ? ITEMS[p.bk].icon[1] : undefined, skin: SKIN[lk[0]] ?? SKIN[0], head: lk[3], body: lk[4], accent: ACCENT[lk[2]] ?? '#5fd4c4', off: p.o ?? null, hop: hopType, offSwing: p.offAt && now >= p.offAt ? Math.max(0, 1 - (now - p.offAt) / 300) : 0 });
+  }
   if (p.anim && p.animAt >= 0) {
     const o = S.world.objs[p.animAt]; if (o) { const [tx, ty] = scr(o.x, o.y);
       for (let k = 0; k < 3; k++) { ctx.fillStyle = k % 2 ? '#ffd25a' : '#ff6b4a'; ctx.fillRect(tx - (tx - cx) * .35 + (Math.random() - .5) * 12, ty - (ty - cy) * .35 + (Math.random() - .5) * 12, 2, 2); } }
   }
 }
+/**
+ * Your own random event (space bunny, meteor, rift, treasure drone): a gold ring at your feet with a chevron
+ * that stays locked on the event's direction, so it can be found even off screen. It fades once you are close.
+ */
+function drawEventCompass(cx: number, cy: number, t: number) {
+  const bot = S.enemies.find(e => e.kind === 'goldbot');
+  const tx = bot ? bot.px : S.ev?.px, ty = bot ? bot.py : S.ev?.py;
+  if (tx === undefined || ty === undefined) return;
+  const [ex, ey] = scr(tx, ty), dx = ex - cx, dy = ey - cy, dist = Math.hypot(dx, dy);
+  const fade = Math.max(0, Math.min(1, (dist - 40) / 60)); if (!fade) return;
+  const a = Math.atan2(dy, dx), rx = 30, ry = 14, gy = cy + 13, pulse = .5 + .5 * Math.sin(t * 5);
+  ctx.save(); ctx.globalAlpha = fade;
+  ctx.shadowColor = '#ffd25a'; ctx.shadowBlur = 10 + pulse * 8;
+  ctx.strokeStyle = `rgba(255,210,90,${.55 + pulse * .3})`; ctx.lineWidth = 2.5;
+  ctx.beginPath(); ctx.ellipse(cx, gy, rx, ry, 0, 0, Math.PI * 2); ctx.stroke();
+  // the chevron sits on the ring and points outwards, toward the event
+  const px = cx + Math.cos(a) * rx, py = gy + Math.sin(a) * ry;
+  ctx.translate(px, py); ctx.rotate(a); ctx.translate(4 + pulse * 3, 0);
+  ctx.fillStyle = '#ffd25a'; ctx.strokeStyle = '#5a3a00'; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(10, 0); ctx.lineTo(-3, -8); ctx.lineTo(0, 0); ctx.lineTo(-3, 8); ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.restore();
+}
+/** Tint the neutral cream pilot sprite toward the chosen suit (or armour) colour. */
+const SUIT_FILTER = ['saturate(.35) brightness(1.12)', 'sepia(.5) saturate(1.4) hue-rotate(-12deg)', 'hue-rotate(155deg) saturate(1.1) brightness(1.05)', 'hue-rotate(215deg) saturate(1.15)', 'hue-rotate(65deg) saturate(1.2)', 'hue-rotate(300deg) saturate(1.25)', 'hue-rotate(175deg) saturate(.55) brightness(.8)', 'saturate(.25) brightness(.55)', 'sepia(.7) saturate(1.8) hue-rotate(-18deg) brightness(.9)', 'hue-rotate(105deg) saturate(1.1) brightness(.85)'];
+export const suitFilter = (suit: number, armour?: string) => armour ? undefined : SUIT_FILTER[suit % SUIT_FILTER.length];
 /** The character creator's preview: a big pilot walking on the spot. */
-export function previewPilot(c: CanvasRenderingContext2D, l: { skin: number; suit: number; accent: number; head: number; body: number }, t: number) {
+export function previewPilot(c: CanvasRenderingContext2D, l: { skin: number; suit: number; accent: number; head: number; body: number; scarf?: number; pack?: number }, t: number) {
+  const id = `pilot_${l.body}_${l.head}`, bob = -Math.abs(Math.sin(t * 7)) * 7;
+  if (sprite(id)) {
+    const scarfC = ACCENT[l.scarf ?? 2] ?? '#ff6b8a';
+    if ((l.pack ?? 1) === 3) { c.fillStyle = scarfC; c.globalAlpha = .85; c.beginPath(); c.moveTo(168, 118 + bob); c.lineTo(128, 392); c.lineTo(176, 392); c.closePath(); c.fill(); c.globalAlpha = 1; }
+    else if ((l.pack ?? 1) === 2) { c.save(); c.shadowColor = ACCENT[l.accent]; c.shadowBlur = 22; c.fillStyle = ACCENT[l.accent]; c.beginPath(); c.roundRect(112, 150 + bob, 26, 92, 10); c.fill(); c.restore(); }
+    else if ((l.pack ?? 1) === 1) { c.fillStyle = '#4a3a2e'; c.beginPath(); c.roundRect(108, 146 + bob, 30, 88, 8); c.fill(); c.fillStyle = scarfC; c.fillRect(108, 166 + bob, 30, 9); }
+    drawSprite(c, id, 180, 378, { h: 300, bob, filter: suitFilter(l.suit) });
+    c.fillStyle = scarfC; c.beginPath(); c.roundRect(146, 196 + bob, 68, 17, 8); c.fill(); c.fillRect(140, 210 + bob, 15, 46);
+    return;
+  }
   const prev = ctx; ctx = c; c.save(); c.translate(180, 250); c.scale(5.5, 5.5);
   const face = Math.floor(t / 3) % 2 ? -1 : 1;
   drawHuman(0, 0, SUIT[l.suit], ACCENT[l.accent], face, t * 7, null, undefined, undefined, false, true, 0, { skin: SKIN[l.skin], head: l.head, body: l.body, accent: ACCENT[l.accent], off: null, hop: null });
@@ -345,6 +398,7 @@ export function render(c: CanvasRenderingContext2D, scene: Scene, cw: number, ch
       const o = world.objs[k], L = OBJ_LIGHT[o.type];
       if (o.type.startsWith('ag_')) items.push([d + 1.01, () => drawObstacle(o, cx, cy, t)]);
       else if (o.type === 'stargate' || o.type === 'supergate') items.push([d + 1.01, () => drawGate(o, cx, cy, t, now)]);
+      else if (OBJ[o.type].npc) items.push([d + 1.01, () => { shadow(cx, cy + 14, 13); if (!drawSprite(ctx, o.type, cx, cy, { h: VEYL.has(o.type) ? 66 : 58 })) big(cx, cy, () => drawObj(o, cx - T / 2, cy - T / 2 + 2, t)); }]);
       else items.push([d + 1.01, () => big(cx, cy, () => drawObj(o, cx - T / 2, cy - T / 2 + 2, t))]);
       hitBoxes.push({ x0: cx - 26, y0: cy - 46, x1: cx + 26, y1: cy + 16, tx: x, ty: y, d: d + 1.01 });
       if (L && !S.dep.has(o.id)) lights.push({ x: cx, y: cy - 14, r: L[0] * (1 + .06 * Math.sin(t * 3 + o.x)), c: L[1], k: L[2] });
@@ -360,7 +414,23 @@ export function render(c: CanvasRenderingContext2D, scene: Scene, cw: number, ch
   for (const g of S.ground) { const [cx, cy] = scr(g.x, g.y); items.push([depth(g.x + .5, g.y + .5) - .2, () => { ctx.globalAlpha = g.mine ? 1 : .45; ctx.drawImage(ICON[g.item].c, cx - 10, cy - 12, 20, 20); ctx.globalAlpha = 1; }]); }
   for (const e of S.enemies) {
     const [cx, cy] = scr(e.px, e.py), bigE = !!ENEMY[e.kind].boss, dd = depth(e.px + .5, e.py + .5) + .02;
-    items.push([dd, () => big(cx, cy, () => drawEnemy(e, t, now))]);
+    items.push([dd, () => {
+      if (sprite(e.kind)) {
+        const sw = Math.max(0, 1 - (now - e.swingAt) / 350), ph = t * 2.2 + e.hx;
+        const FLY = e.kind === 'drone' || e.kind === 'goldbot' || e.kind === 'stinger' || e.kind === 'seraph' || e.kind === 'shade' || e.kind === 'devourer' || e.kind === 'wraith';
+        const h = bigE
+          ? ENEMY[e.kind].world ? 148 : e.kind === 'empress' || e.kind === 'sovereign' || e.kind === 'colossus' ? 126 : e.kind.startsWith('overseer') ? 118 : e.kind === 'warden' || e.kind === 'hydra' || e.kind === 'guardian' ? 104 : 86
+          : ({ abyss_titan: 92, eclipse_knight: 68, golem: 66, brute: 62, sentinel: 62, stalker: 64, seraph: 62, shade: 58, devourer: 54, nightstalker: 40, hound: 44, crawler: 42, stinger: 44, voidling: 50, wraith: 56, drone: 38, goldbot: 42, rat: 34 } as Record<string, number>)[e.kind] ?? 52;
+        shadow(cx, cy + 15, h * .34);
+        drawSprite(ctx, e.kind, cx + (e.face || 1) * sw * 10, cy, {
+          h, flip: (e.face || 1) < 0,
+          bob: Math.sin(ph * (FLY ? 2.4 : 1)) * (FLY ? 5 : 3) - (FLY ? 10 : 0) - sw * 6,
+          squash: 1 + Math.sin(ph * 1.7) * .025 + sw * .07,
+          lean: Math.sin(ph * .8) * .035 + (e.face || 1) * sw * .14,
+          filter: sw > .55 ? 'brightness(1.35)' : undefined, alpha: e.kind === 'queen_echo' ? .6 + Math.sin(t * 3) * .1 : undefined,
+        });
+      } else big(cx, cy, () => drawEnemy(e, t, now));
+    }]);
     hitBoxes.push({ x0: cx - (bigE ? 54 : 24), y0: cy - (bigE ? 70 : 48), x1: cx + (bigE ? 54 : 24), y1: cy + 18, tx: Math.round(e.px), ty: Math.round(e.py), d: dd });
     const L = ENEMY_LIGHT[e.kind]; if (L) lights.push({ x: cx, y: cy - 20, r: L[0], c: L[1], k: L[2] });
   }
@@ -455,5 +525,8 @@ export function drawMini(m: CanvasRenderingContext2D, world: World, players: RPl
   }
   m.drawImage(mbase, 0, 0);
   for (const e of enemies) { const boss = !!ENEMY[e.kind].boss; m.fillStyle = boss ? '#ff6b8a' : '#ff4a4a'; const s = boss ? 4 : 2; m.fillRect(Math.round(e.px) * 2 - (s - 2) / 2, Math.round(e.py) * 2 - (s - 2) / 2, s, s); }
-  for (const p of players) { m.fillStyle = p.me ? '#fff' : '#ffd25a'; m.fillRect(Math.round(p.px) * 2 - 1, Math.round(p.py) * 2 - 1, 4, 4); }
+  // other pilots in gold; online friends as bigger green dots with a dark rim, so they are easy to find; you on top in white
+  for (const p of players) if (!p.me && !p.friend) { m.fillStyle = '#ffd25a'; m.fillRect(Math.round(p.px) * 2 - 1, Math.round(p.py) * 2 - 1, 4, 4); }
+  for (const p of players) if (!p.me && p.friend) { const x = Math.round(p.px) * 2 + 1, y = Math.round(p.py) * 2 + 1; m.fillStyle = '#0b2a14'; m.beginPath(); m.arc(x, y, 4.5, 0, 7); m.fill(); m.fillStyle = '#4dff7a'; m.beginPath(); m.arc(x, y, 3.2, 0, 7); m.fill(); }
+  for (const p of players) if (p.me) { m.fillStyle = '#fff'; m.fillRect(Math.round(p.px) * 2 - 1, Math.round(p.py) * 2 - 1, 4, 4); }
 }

@@ -887,11 +887,12 @@ export const SUIT = ['#e8e4f0', '#ffd2a8', '#c8e8ff', '#e6c8ff', '#d4f5c8', '#ff
 export const ACCENT = ['#5fd4c4', '#ffd25a', '#ff6b8a', '#9cc0ff', '#c89aff', '#7dffb0', '#ff8f3a', '#ffffff'];
 export const HEADS = ['Dome helmet', 'Crested visor', 'Antenna cap', 'Open helmet'];
 export const BODIES = ['Flight suit', 'Heavy frame', 'Sleek suit', 'Long coat'];
-export interface Look { skin: number; suit: number; accent: number; head: number; body: number; made: boolean }
-export const defaultLook = (): Look => ({ skin: 0, suit: 0, accent: 0, head: 0, body: 0, made: false });
+export const PACKS = ['No pack', 'Backpack', 'Glow tank', 'Cape'];
+export interface Look { skin: number; suit: number; accent: number; head: number; body: number; scarf: number; pack: number; made: boolean }
+export const defaultLook = (): Look => ({ skin: 0, suit: 0, accent: 0, head: 0, body: 0, scarf: 2, pack: 1, made: false });
 export function cleanLook(l: Partial<Look> | undefined): Look {
   const n = (v: unknown, max: number) => Number.isInteger(v) && (v as number) >= 0 && (v as number) < max ? v as number : 0;
-  return { skin: n(l?.skin, SKIN.length), suit: n(l?.suit, SUIT.length), accent: n(l?.accent, ACCENT.length), head: n(l?.head, HEADS.length), body: n(l?.body, BODIES.length), made: !!l?.made };
+  return { skin: n(l?.skin, SKIN.length), suit: n(l?.suit, SUIT.length), accent: n(l?.accent, ACCENT.length), head: n(l?.head, HEADS.length), body: n(l?.body, BODIES.length), scarf: l?.scarf === undefined ? 2 : n(l.scarf, ACCENT.length), pack: l?.pack === undefined ? 1 : n(l.pack, PACKS.length), made: !!l?.made };
 }
 
 // ---- Player save format ----
