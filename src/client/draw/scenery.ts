@@ -1,8 +1,34 @@
 // Drawing the ground: floor tiles, walls, ruins, decorations and the starfield.
 import { CRATER, DECK, FUNGAL, GLASS, GROUND, ICE, LAVA, MOSS, PLASMA, VOID, W, WALL, WATER, hash, type DecorKind } from '../../shared/world.ts';
 import { S, ctx, frontOf, at, TW, TH, diamond, WALLH, shadow, blob } from '../render.ts';
+import { drawSprite, sprite } from '../sprites.ts';
+const texCache = new Map<string, HTMLImageElement>();
+function tex(name: string): HTMLImageElement | null {
+  let img = texCache.get(name);
+  if (!img) { img = new Image(); img.src = `textures/tex_${name}.png`; texCache.set(name, img); }
+  return img.complete && img.naturalWidth > 0 ? img : null;
+}
+/** Textures as repeating patterns: filling a tile with one is much cheaper than clipping and drawing an image. */
+const patCache = new Map<string, CanvasPattern>();
+function pat(name: string): CanvasPattern | null {
+  let p = patCache.get(name); if (p) return p;
+  const img = tex(name); if (!img) return null;
+  p = ctx.createPattern(img, 'repeat') ?? undefined; if (!p) return null;
+  patCache.set(name, p); return p;
+}
+/** Fill the current path with a texture, anchored to this tile so it does not slide as the camera moves. */
+function fillTex(p: CanvasPattern, x0: number, y0: number, sx: number, sy: number, ox: number, oy: number, alpha: number) {
+  p.setTransform(new DOMMatrix().translate(x0, y0).scale(sx, sy).translate(-ox, -oy));
+  ctx.globalAlpha *= alpha; ctx.fillStyle = p; ctx.fill(); ctx.globalAlpha /= alpha;
+}
 
+let starfield: HTMLImageElement | null = null;
 export function drawStars(cw: number, ch: number, t: number) {
+  if (!starfield) { starfield = new Image(); starfield.src = 'fx/starfield.webp'; }
+  if (starfield.complete && starfield.naturalWidth > 0) {
+    const w = 1280, h = 853, ox = -((S.camX * .12) % w), oy = -((S.camY * .12) % h);
+    for (let x = ox - w; x < cw; x += w) for (let y = oy - h; y < ch; y += h) ctx.drawImage(starfield, x, y, w, h);
+  }
   const ox = S.camX * .3, oy = S.camY * .3, G = 70;
   for (let gy = Math.floor(oy / G); gy <= (oy + ch) / G; gy++) for (let gx = Math.floor(ox / G); gx <= (ox + cw) / G; gx++) {
     const h = hash(gx + 999, gy - 77); if (h > .7) continue;
@@ -30,6 +56,10 @@ export function drawFloor(x: number, y: number, cx: number, cy: number) {
   else if (t === LAVA) { const pulse = .5 + .5 * Math.sin(performance.now() / 600 + x * .7 + y * .4); ctx.fillStyle = `hsl(${18 + pulse * 10},100%,${45 + pulse * 10}%)`; }
   else ctx.fillStyle = '#26323a';
   diamond(cx, cy, TW / 2 + .6, TH / 2 + .4); ctx.fill();
+  const TEX: Record<number, string> = { [GROUND]: 'ground', [CRATER]: 'crater', [FUNGAL]: 'fungal', [ICE]: 'ice', [MOSS]: 'moss', [GLASS]: 'glass', [WATER]: 'water', [PLASMA]: 'plasma', [LAVA]: 'lava', [DECK]: 'deck' };
+  // the texture at about two thirds over the tile's own colour, a random patch of it per tile
+  const tp = TEX[t] ? pat(TEX[t]) : null;
+  if (tp) fillTex(tp, cx - TW / 2, cy - TH / 2, TW / 110, TH / 110, hash(x * 7, y * 3) * 140, hash(y * 5, x * 11) * 140, .66);
   // light from the top-left: brighten the upper edges a touch
   ctx.strokeStyle = '#ffffff0c'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(cx - TW / 2, cy); ctx.lineTo(cx, cy - TH / 2); ctx.lineTo(cx + TW / 2, cy); ctx.stroke();
   const u = hash(x, y) - .5, v = hash(y, x) - .5, u2 = hash(x + 5, y) - .5, v2 = hash(y + 5, x) - .5;
@@ -61,14 +91,24 @@ export function drawFloor(x: number, y: number, cx: number, cy: number) {
     if ((x + y) % 5 === 0) { ctx.fillStyle = '#5fd4c430'; diamond(cx, cy, 8, 4); ctx.fill(); }
   }
 }
+/** Fill a wall face polygon with the wall texture, darkened for the shaded side. */
+function wallFace(pts: [number, number][], x: number, y: number, dark: number) {
+  ctx.beginPath(); pts.forEach(([px, py], i) => i ? ctx.lineTo(px, py) : ctx.moveTo(px, py)); ctx.closePath();
+  const tp = pat('wall');
+  if (!tp) { ctx.fill(); return; }
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+  const x0 = Math.min(...xs), y0 = Math.min(...ys), w = Math.max(...xs) - x0, h = Math.max(...ys) - y0;
+  fillTex(tp, x0, y0, w / 120, h / 120, hash(x, y) * 120, hash(y, x) * 120, 1);
+  ctx.fillStyle = `rgba(10,14,24,${dark})`; ctx.fill();
+}
 export function drawWall(x: number, y: number, cx: number, cy: number, fade: boolean) {
   if (S.world.ruinWall[y * W + x]) return drawRuin(x, y, cx, cy, fade);
   const top = cy - WALLH;
   if (fade) ctx.globalAlpha = .28;
   // left (south-west) face, right (south-east) face, then the top
   const [lx, ly] = frontOf(x, y, 'l'), [rx, ry] = frontOf(x, y, 'r'), leftOpen = at(lx, ly) !== WALL, rightOpen = at(rx, ry) !== WALL;
-  if (leftOpen) { ctx.fillStyle = '#1b252a'; ctx.beginPath(); ctx.moveTo(cx - TW / 2, cy); ctx.lineTo(cx, cy + TH / 2); ctx.lineTo(cx, top + TH / 2); ctx.lineTo(cx - TW / 2, top); ctx.fill(); }
-  if (rightOpen) { ctx.fillStyle = '#2a3940'; ctx.beginPath(); ctx.moveTo(cx, cy + TH / 2); ctx.lineTo(cx + TW / 2, cy); ctx.lineTo(cx + TW / 2, top); ctx.lineTo(cx, top + TH / 2); ctx.fill(); }
+  if (leftOpen) { ctx.fillStyle = '#1b252a'; wallFace([[cx - TW / 2, cy], [cx, cy + TH / 2], [cx, top + TH / 2], [cx - TW / 2, top]], x, y, .55); }
+  if (rightOpen) { ctx.fillStyle = '#2a3940'; wallFace([[cx, cy + TH / 2], [cx + TW / 2, cy], [cx + TW / 2, top], [cx, top + TH / 2]], x, y, .3); }
   if (leftOpen && (x + y) % 3 === 0) { ctx.fillStyle = '#5fd4c4aa'; ctx.beginPath(); ctx.moveTo(cx - TW / 2 + 10, cy - 12); ctx.lineTo(cx - 10, cy + TH / 2 - 7); ctx.lineTo(cx - 10, cy + TH / 2 - 10); ctx.lineTo(cx - TW / 2 + 10, cy - 15); ctx.fill(); }
   if (rightOpen && (x + y) % 3 === 1) { ctx.fillStyle = '#5fd4c4aa'; ctx.beginPath(); ctx.moveTo(cx + 10, cy + TH / 2 - 7); ctx.lineTo(cx + TW / 2 - 10, cy - 12); ctx.lineTo(cx + TW / 2 - 10, cy - 15); ctx.lineTo(cx + 10, cy + TH / 2 - 10); ctx.fill(); }
   ctx.fillStyle = '#4a636a'; diamond(cx, top, TW / 2 + .5, TH / 2 + .3); ctx.fill();
@@ -82,8 +122,8 @@ export function drawRuin(x: number, y: number, cx: number, cy: number, fade: boo
   if (fade) ctx.globalAlpha = .28;
   const [lx, ly] = frontOf(x, y, 'l'), [rx, ry] = frontOf(x, y, 'r');
   const lo = !S.world.ruinWall[ly * W + lx] || at(lx, ly) !== WALL, ro = !S.world.ruinWall[ry * W + rx] || at(rx, ry) !== WALL;
-  if (lo) { ctx.fillStyle = `hsl(${tone[0]},${tone[1]}%,20%)`; ctx.beginPath(); ctx.moveTo(cx - TW / 2, cy); ctx.lineTo(cx, cy + TH / 2); ctx.lineTo(cx, top + TH / 2); ctx.lineTo(cx - TW / 2, top); ctx.fill(); }
-  if (ro) { ctx.fillStyle = `hsl(${tone[0]},${tone[1]}%,28%)`; ctx.beginPath(); ctx.moveTo(cx, cy + TH / 2); ctx.lineTo(cx + TW / 2, cy); ctx.lineTo(cx + TW / 2, top); ctx.lineTo(cx, top + TH / 2); ctx.fill(); }
+  if (lo) { ctx.fillStyle = `hsl(${tone[0]},${tone[1]}%,20%)`; wallFace([[cx - TW / 2, cy], [cx, cy + TH / 2], [cx, top + TH / 2], [cx - TW / 2, top]], x, y, .5); }
+  if (ro) { ctx.fillStyle = `hsl(${tone[0]},${tone[1]}%,28%)`; wallFace([[cx, cy + TH / 2], [cx + TW / 2, cy], [cx + TW / 2, top], [cx, top + TH / 2]], x, y, .28); }
   // mortar lines
   ctx.strokeStyle = '#0000003a'; ctx.lineWidth = 1;
   for (let k = 8; k < hgt; k += 9) { ctx.beginPath(); ctx.moveTo(cx - TW / 2, cy - k); ctx.lineTo(cx, cy + TH / 2 - k); ctx.lineTo(cx + TW / 2, cy - k); ctx.stroke(); }
@@ -95,6 +135,12 @@ export function drawRuin(x: number, y: number, cx: number, cy: number, fade: boo
 /** Scenery. Drawn at real iso size around the tile centre (cx, cy). */
 export function drawDecor(k: DecorKind, x: number, y: number, cx: number, cy: number, t: number, fade: boolean) {
   const u = hash(x * 3 + 1, y * 5 + 2) - .5, v = hash(y * 3 + 7, x * 5 + 1) - .5, ox = cx + u * 18, oy = cy + v * 8;
+  if (k && sprite('decor_' + k)) {
+    const H: Record<string, number> = { bigshroom: 92, tree: 96, spire: 84, basalt: 72, gate: 78, shard: 64, prism: 58, vent: 56, boulder: 48, beacon: 52, bloom: 46, fern: 44, reeds: 48, shrooms: 40, bones: 34, drift: 36, debris: 30, pebbles: 24 };
+    shadow(ox, oy + 13, (H[k] ?? 44) * .36, 7);
+    drawSprite(ctx, 'decor_' + k, ox, oy, { h: H[k] ?? 44, flip: u > 0, alpha: fade ? .35 : 1, bob: k === 'prism' ? Math.sin(t * 1.6 + x) * 3 - 4 : 0 });
+    return;
+  }
   if (fade) ctx.globalAlpha = .35;
   switch (k) {
     case 'pebbles': {

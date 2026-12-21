@@ -5,7 +5,7 @@ import { GLYPH_COUNT } from '../shared/glyphs.ts';
 import { CRATER, DECK, DECOR, FUNGAL, GLASS, GROUND, H, ICE, LAVA, MOSS, PLASMA, VOID, W, WALL, WATER, World, hash, type DecorKind, type WorldObj } from '../shared/world.ts';
 import type { GroundView } from '../shared/protocol.ts';
 import { ICON } from './icons.ts';
-import { drawLighting, drawParticles, type Light } from './fx.ts';
+import { drawLighting, drawParticles, fxImg, fxTinted, type Light } from './fx.ts';
 import { drawObj, VEYL, drawObstacle, drawGate, drawTurret, drawEvent } from './draw/objects.ts';
 import { drawEnemy } from './draw/enemies.ts';
 import { drawStars, drawFloor, drawWall, drawDecor, DECOR_LIGHT, TALL } from './draw/scenery.ts';
@@ -98,7 +98,10 @@ export function blob(cx: number, cy: number, r: number, sv: number, pts = 8) {
   for (let i = 0; i < pts; i++) { const a = i / pts * Math.PI * 2, rr = r * (.78 + hash(sv, i) * .35), x = cx + Math.cos(a) * rr, y = cy + Math.sin(a) * rr * .82; i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
   ctx.closePath();
 }
-function bar(cx: number, y: number, f: number) { ctx.fillStyle = '#600'; ctx.fillRect(cx - 14, y, 28, 4); ctx.fillStyle = '#3f3'; ctx.fillRect(cx - 14, y, 28 * Math.max(0, Math.min(1, f)), 4); }
+function bar(cx: number, y: number, f: number) {
+  ctx.fillStyle = '#600'; ctx.fillRect(cx - 14, y, 28, 4); ctx.fillStyle = f > .35 ? '#3f3' : '#ff5a3a'; ctx.fillRect(cx - 14, y, 28 * Math.max(0, Math.min(1, f)), 4);
+  const fr = fxImg('bar_frame'); if (fr) ctx.drawImage(fr, cx - 17, y - 5, 34, 14);
+}
 export function diamond(cx: number, cy: number, w = TW / 2, h = TH / 2) { ctx.beginPath(); ctx.moveTo(cx, cy - h); ctx.lineTo(cx + w, cy); ctx.lineTo(cx, cy + h); ctx.lineTo(cx - w, cy); ctx.closePath(); }
 export const at = (x: number, y: number) => S.world.tile(x, y);
 /** Floor decals: shrine plates, the red tiles of boss attacks, and the quest marker. */
@@ -134,13 +137,18 @@ function drawOverlays(cells: [number, number, number, number, number][], now: nu
       for (let k = -TW; k <= TW; k += 10) { ctx.moveTo(cx + k - TH, cy + TH); ctx.lineTo(cx + k + TH, cy - TH); }
       ctx.stroke(); ctx.restore();
       ctx.strokeStyle = `rgba(255,255,255,${.5 + r * .5})`; ctx.lineWidth = 1.5; diamond(cx, cy, (TW / 2 - 3) * (1 - r * .6), (TH / 2 - 1.5) * (1 - r * .6)); ctx.stroke();
-      ctx.font = '700 13px "Chakra Petch",sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineWidth = 3; ctx.strokeStyle = '#000a'; ctx.strokeText('!', cx, cy + 1); ctx.fillStyle = '#fff'; ctx.fillText('!', cx, cy + 1);
+      const warn = fxImg('warning');
+      if (warn) { ctx.save(); ctx.globalAlpha = .35 + r * .65; const d = 22 + pulse * 4; ctx.drawImage(warn, cx - d / 2, cy - d / 2, d, d); ctx.restore(); }
+      else { ctx.font = '700 13px "Chakra Petch",sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineWidth = 3; ctx.strokeStyle = '#000a'; ctx.strokeText('!', cx, cy + 1); ctx.fillStyle = '#fff'; ctx.fillText('!', cx, cy + 1); }
     }
   }
   if (S.goal) {
     const [gx, gy] = scr(S.goal.x, S.goal.y), b = Math.sin(now / 250) * 4;
     ctx.save(); ctx.shadowColor = '#ffd25a'; ctx.shadowBlur = 12; ctx.strokeStyle = '#ffd25a'; ctx.lineWidth = 2; diamond(gx, gy, TW / 2 - 6, TH / 2 - 3); ctx.stroke();
-    ctx.fillStyle = '#ffd25a'; ctx.beginPath(); ctx.moveTo(gx, gy - 14 + b); ctx.lineTo(gx - 7, gy - 26 + b); ctx.lineTo(gx + 7, gy - 26 + b); ctx.fill(); ctx.restore();
+    const qm = fxImg('quest_mark');
+    if (qm) ctx.drawImage(qm, gx - 13, gy - 40 + b, 26, 26);
+    else { ctx.fillStyle = '#ffd25a'; ctx.beginPath(); ctx.moveTo(gx, gy - 14 + b); ctx.lineTo(gx - 7, gy - 26 + b); ctx.lineTo(gx + 7, gy - 26 + b); ctx.fill(); }
+    ctx.restore();
   }
 }
 /** While crossing an obstacle, a pilot travels from one platform to the next over 1.2 s, with a jump arc. */
@@ -474,14 +482,20 @@ export function render(c: CanvasRenderingContext2D, scene: Scene, cw: number, ch
     const m = S.meteorFall, k = (now - m.t0) / 900;
     if (k < 1) { const [tx, ty] = scr(m.x, m.y), sx = tx + 260 * (1 - k), sy = ty - 420 * (1 - k);
       ctx.save(); ctx.shadowColor = '#ff9a5a'; ctx.shadowBlur = 24; const g = ctx.createLinearGradient(sx + 120, sy - 190, sx, sy); g.addColorStop(0, '#ff9a5a00'); g.addColorStop(1, '#fff2c8');
-      ctx.strokeStyle = g; ctx.lineWidth = 7; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(sx + 120, sy - 190); ctx.lineTo(sx, sy); ctx.stroke(); ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(sx, sy, 6, 0, 7); ctx.fill(); ctx.restore(); }
+      ctx.strokeStyle = g; ctx.lineWidth = 7; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(sx + 120, sy - 190); ctx.lineTo(sx, sy); ctx.stroke();
+      const met = fxImg('meteor'); if (met) ctx.drawImage(met, sx - 22, sy - 22, 44, 44); else { ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(sx, sy, 6, 0, 7); ctx.fill(); }
+      ctx.restore(); }
   }
   for (const b of S.bolts) {
     const [ax, ay] = scr(b.x0, b.y0), [bx, by] = scr(b.x1, b.y1), k = Math.min(1, (now - b.t) / 220);
     const x0 = ax, y0 = ay - 14, x1 = bx, y1 = by - 14;
     const hx = x0 + (x1 - x0) * k, hy = y0 + (y1 - y0) * k, tx = x0 + (x1 - x0) * Math.max(0, k - .25), ty = y0 + (y1 - y0) * Math.max(0, k - .25);
     ctx.save(); ctx.shadowColor = b.c; ctx.shadowBlur = 10; ctx.strokeStyle = b.c; ctx.lineWidth = 3; ctx.lineCap = 'round';
-    ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(hx, hy); ctx.stroke(); ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(hx, hy, 2, 0, 7); ctx.fill(); ctx.restore();
+    ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(hx, hy); ctx.stroke();
+    const bolt = fxTinted('bolt', b.c);
+    if (bolt) { ctx.translate(hx, hy); ctx.rotate(Math.atan2(hy - ty, hx - tx)); ctx.drawImage(bolt, -16, -10, 32, 20); }
+    else { ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(hx, hy, 2, 0, 7); ctx.fill(); }
+    ctx.restore();
   }
   // labels last so they read clearly in the dark
   for (const e of S.enemies) drawEnemyTags(e);
@@ -501,7 +515,10 @@ export function render(c: CanvasRenderingContext2D, scene: Scene, cw: number, ch
   for (const s of S.splats) {
     const [sx, sy0] = scr(s.x, s.y), sy = sy0 - 30 - (now - s.t) / 60;
     if (s.dodge) { ctx.fillStyle = '#000a'; ctx.fillText('Dodge', sx + 1, sy + 2); ctx.fillStyle = '#8ad8ff'; ctx.fillText('Dodge', sx, sy + 1); continue; }
-    ctx.fillStyle = s.d ? '#c8202a' : '#2e64c8'; ctx.beginPath(); ctx.arc(sx, sy, 10, 0, 7); ctx.fill(); ctx.fillStyle = '#fff'; ctx.fillText(String(s.d), sx, sy + 1);
+    const splat = fxImg(s.d ? 'splat_red' : 'splat_blue');
+    if (splat) ctx.drawImage(splat, sx - 15, sy - 15, 30, 30);
+    else { ctx.fillStyle = s.d ? '#c8202a' : '#2e64c8'; ctx.beginPath(); ctx.arc(sx, sy, 10, 0, 7); ctx.fill(); }
+    ctx.fillStyle = '#fff'; ctx.fillText(String(s.d), sx, sy + 1);
   }
   // soft vignette for depth
   const vg = ctx.createRadialGradient(cw / 2, ch / 2, Math.min(cw, ch) * .35, cw / 2, ch / 2, Math.max(cw, ch) * .75);

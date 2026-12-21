@@ -6,6 +6,34 @@ const made: Record<ItemId, Icon> = {};
 /** Icons are made the first time they are needed, so upgraded and socketed weapons get theirs too. */
 export const ICON: Record<ItemId, Icon> = new Proxy(made, { get(t, k) { if (typeof k !== 'string') return undefined; return t[k] ??= makeIcon(ITEMS[k] ? k : 'scrap'); } });
 
+// Pixel-art gear icons (public/icons/gear_<shape>.png), drawn pale and tinted
+// with each item's colour, so every tier of a shape gets its own finish.
+const GEAR_SHAPES = new Set(['helmet', 'plate', 'legs', 'gloves', 'boots', 'blade', 'greatsword', 'lance', 'maul', 'dagger', 'cutter', 'gun', 'rifle', 'flamer', 'scope', 'targe', 'shield', 'band', 'amulet', 'sigil', 'tank']);
+const ITEM_SHAPES = new Set(['ore', 'crystal', 'scrap', 'chip', 'ration', 'gel', 'meteor', 'carrot', 'pet', 'seed', 'scroll', 'mushroom', 'pod', 'meat', 'bowl', 'pie', 'burnt', 'ingot', 'spool', 'fabric', 'chitin', 'cell', 'weed', 'coin', 'gem', 'core', 'relic', 'flower']);
+const gearImgs = new Map<string, HTMLImageElement>();
+const gearPending = new Map<string, (() => void)[]>();
+function gearImg(shape: string, onReady: () => void): HTMLImageElement | null {
+  let img = gearImgs.get(shape);
+  if (!img) {
+    img = new Image(); img.src = `icons/${ITEM_SHAPES.has(shape) ? 'item' : 'gear'}_${shape}.png`;
+    img.onload = () => { for (const f of gearPending.get(shape) ?? []) f(); gearPending.delete(shape); };
+    img.onerror = () => gearPending.delete(shape);
+    gearImgs.set(shape, img);
+  }
+  if (img.complete && img.naturalWidth > 0) return img;
+  gearPending.set(shape, [...(gearPending.get(shape) ?? []), onReady]);
+  return null;
+}
+/** Draw a pale gear sprite tinted to the item's colour (multiply keeps the shading). */
+function drawGear(g: CanvasRenderingContext2D, img: HTMLImageElement, col: string) {
+  const t = document.createElement('canvas'); t.width = t.height = 64;
+  const tg = t.getContext('2d')!;
+  tg.drawImage(img, 2, 2, 60, 60);
+  tg.globalCompositeOperation = 'multiply'; tg.fillStyle = col; tg.fillRect(0, 0, 64, 64);
+  tg.globalCompositeOperation = 'destination-in'; tg.drawImage(img, 2, 2, 60, 60);
+  g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(t, 0, 0); g.restore();
+}
+
 function makeIcon(id: ItemId): Icon {
   const c = document.createElement('canvas'); c.width = c.height = 64;
   const g = c.getContext('2d')!; g.scale(2, 2); g.translate(16, 16);
@@ -16,6 +44,22 @@ function makeIcon(id: ItemId): Icon {
     return { c, u: c.toDataURL() };
   }
   const [sh, col] = ITEMS[id].icon;
+  let gearIcon: Icon | null = null;
+  if (GEAR_SHAPES.has(sh) || ITEM_SHAPES.has(sh)) {
+    gearIcon = { c, u: '' };
+    const paint = () => {
+      const img = gearImgs.get(sh); if (!img?.naturalWidth) return;
+      g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, 64, 64); g.restore();
+      drawGear(g, img, col);
+      const it = ITEMS[id];
+      if (it.gems?.length) it.gems.forEach((gm, i) => { const o = gm ? gemOf(gm) : null; g.fillStyle = '#1a1420'; g.beginPath(); g.arc(-12 + i * 6, 12, 2.8, 0, 7); g.fill(); g.fillStyle = o ? GEMS[o.type].color : '#5a5468'; g.beginPath(); g.arc(-12 + i * 6, 12, 2, 0, 7); g.fill(); });
+      if (it.upg) { g.font = '700 9px "Chakra Petch",sans-serif'; g.textAlign = 'right'; g.fillStyle = '#000'; g.fillText(`+${it.upg}`, 16, -8); g.fillStyle = '#ffd25a'; g.fillText(`+${it.upg}`, 15, -9); }
+      if (it.grade) { const gc = ['', '#7dffb0', '#6ab8ff', '#c89aff', '#ffb35a'][it.grade]; g.strokeStyle = gc; g.lineWidth = 2; g.shadowColor = gc; g.shadowBlur = 6; g.strokeRect(-15, -15, 30, 30); g.shadowBlur = 0; }
+      gearIcon!.u = c.toDataURL();
+    };
+    if (gearImg(sh, paint)) { paint(); return gearIcon; }
+    // fall through to the procedural icon until the sprite arrives, then repaint
+  }
   const poly = (p: number[][], f: string) => { g.fillStyle = f; g.beginPath(); p.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath(); g.fill(); };
   g.lineJoin = 'round';
   if (sh === 'ore') { poly([[-11, 2], [-7, -8], [3, -11], [11, -4], [10, 7], [0, 11], [-9, 8]], '#3a3344'); poly([[-9, 1], [-5, -7], [3, -9], [9, -3], [8, 5], [0, 8], [-7, 6]], col); g.fillStyle = '#fff8'; g.fillRect(-4, -5, 3, 3); g.fillRect(3, 0, 2, 2); }
@@ -73,6 +117,7 @@ function makeIcon(id: ItemId): Icon {
   if (it.upg) { g.font = '700 9px "Chakra Petch",sans-serif'; g.textAlign = 'right'; g.fillStyle = '#000'; g.fillText(`+${it.upg}`, 16, -8); g.fillStyle = '#ffd25a'; g.fillText(`+${it.upg}`, 15, -9); }
   if (it.grade) { const gc = ['', '#7dffb0', '#6ab8ff', '#c89aff', '#ffb35a'][it.grade]; g.strokeStyle = gc; g.lineWidth = 2; g.shadowColor = gc; g.shadowBlur = 6; g.strokeRect(-15, -15, 30, 30); g.shadowBlur = 0; }
   if (ITEMS[id].rare) { g.fillStyle = '#ffe08a'; g.shadowColor = '#ffd25a'; g.shadowBlur = 6; poly([[11, -14], [12.5, -11], [15.5, -10], [12.5, -9], [11, -6], [9.5, -9], [6.5, -10], [9.5, -11]], '#ffe08a'); g.shadowBlur = 0; }
+  if (gearIcon) { gearIcon.u = c.toDataURL(); return gearIcon; }
   return { c, u: c.toDataURL() };
 }
 
