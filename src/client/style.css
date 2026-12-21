@@ -267,3 +267,5 @@ table.gt tr.dim td{opacity:.45}
 .chat-ts{color:#ffffff55;font-size:.85em;margin-right:4px}
 .tv{margin:6px 0 0;color:var(--gold);font-size:12.5px}
 @media (max-width:760px){#tracker{width:180px;font-size:11.5px}#timers{display:none!important}.keys{grid-template-columns:1fr}}
+#tip.pinned{pointer-events:auto;border-color:var(--tech)}#tip .tclose{margin-top:6px;color:var(--dim);font-size:11px;text-align:center}
+#tip.pinned{background:#120e1b}@media (max-width:760px){#btim{display:none}}

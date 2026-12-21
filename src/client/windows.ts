@@ -10,6 +10,7 @@ import { ACHIEVEMENTS, BANK_TABS, COLLECTION, bankTab, collected, type BankTab }
 import { COMMON_JOBS, JOBS, JOB_PICK_LEVEL, JOB_SWITCH_COST, RARITY_COLOR, RARITY_NAME, abilitiesOf, jobBonus, jobLevel, type JobId } from '../shared/jobs.ts';
 import { sfx } from './audio.ts';
 import { PAD_NAMES, PAD_WORLD, type PadId } from '../shared/world.ts';
+import { showInfo } from './tooltip.ts';
 import { marketSold, trackedId, save, jobHolders, esc, world, count, lvl, pane, lc, name, costText, canPay, market, myName, marketTax, ago, left, qtyAt, trade, ui, win, uiQuest, STATION_TITLE, STATION_HELP, uiNpc, send, showMenu, $, invOptions } from './main.ts';
 
 export function jobHtml() {
@@ -223,7 +224,7 @@ export function drawWin() {
     const id = b.dataset.w as ItemId, w = (n: number) => () => send({ t: 'withdraw', item: id, n, noted: pane.bankNoted });
     const x = () => { const v = Math.floor(Number(prompt(`How many ${name(id).toLowerCase()}?`, '100'))); if (v > 0) w(v)(); };
     b.onclick = w(1);
-    b.oncontextmenu = e => { e.preventDefault(); const k = pane.bankNoted ? ' as notes' : ''; showMenu([{ v: 'Withdraw 1', n: name(id), f: w(1) }, { v: `Withdraw 5${k}`, n: name(id), f: w(5) }, { v: `Withdraw 10${k}`, n: name(id), f: w(10) }, { v: `Withdraw X${k}`, n: name(id), f: x }, { v: `Withdraw all${k}`, n: name(id), f: w(1e9) }], e.clientX, e.clientY, name(id)); };
+    b.oncontextmenu = e => { e.preventDefault(); const k = pane.bankNoted ? ' as notes' : ''; showMenu([{ v: 'Withdraw 1', n: name(id), f: w(1) }, { v: `Withdraw 5${k}`, n: name(id), f: w(5) }, { v: `Withdraw 10${k}`, n: name(id), f: w(10) }, { v: `Withdraw X${k}`, n: name(id), f: x }, { v: `Withdraw all${k}`, n: name(id), f: w(1e9) }, { v: 'Info', n: `${name(id)}: stats, compare, where from`, f: () => showInfo(id, save!.bank[id] ?? 1, e.clientX, e.clientY) }], e.clientX, e.clientY, name(id)); };
   });
   win.querySelectorAll<HTMLButtonElement>('[data-bt]').forEach(b => b.onclick = () => { pane.bankT = b.dataset.bt as BankTab; drawWin(); });
   win.querySelector<HTMLButtonElement>('#bnote')?.addEventListener('click', () => { pane.bankNoted = !pane.bankNoted; drawWin(); });

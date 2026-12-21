@@ -18,7 +18,7 @@ import { audioSettings, initAudio, setMood, setMusic, setSfx, sfx } from './audi
 import { CRATER, DECOR, FUNGAL, H, PAD_NAMES, PAD_WORLD, type PadId } from '../shared/world.ts';
 import { miniBase, previewPilot, camFor, drawMini, resetMini, getRot, hitBoxes, northAngle, render, screenToTile, setRot, type RBolt, type REnemy, type RPlayer, type RSplat, type Scene } from './render.ts';
 import { questBox, objName, objExamine, drawWin } from './windows.ts';
-import { initTooltips } from './tooltip.ts';
+import { initTooltips, showInfo } from './tooltip.ts';
 import { actionFor, isMuted, openSettings, prefs, setMuted, type Action } from './settings.ts';
 import { currentStep, lowHealth, renderTarget, renderTimers, renderTracker, setTracked, stepGoal, toast, toggleHelp, trackedQuest, whatNext } from './hud.ts';
 
@@ -626,6 +626,7 @@ export function invOptions(i: number): Opt[] {
   o.push({ v: locked ? 'Unlock' : 'Lock', n: it.name, f: () => send({ t: 'lock', slot: i }) });
   if (!locked) o.push(op('Drop', it.name, 'drop'));
   if (n > 1 && !locked) o.push(op('Drop all', `${n} × ${it.name}`, 'dropAll'));
+  o.push({ v: 'Info', n: `${it.name}: stats, compare, where from`, f: () => { const r = $('inv').children[i]?.getBoundingClientRect(); showInfo(id, isNote(id) ? qtyAt(i) : count(id), r ? r.left + r.width / 2 : innerWidth / 2, r ? r.top : innerHeight / 2); } });
   o.push({ v: 'Examine', n: it.name, f: () => msg(it.examine + (ITEMS[id].req ? ` ${reqText(id)}.` : '')) });
   return o;
 }
@@ -684,7 +685,11 @@ function renderGear() {
   <p class="cap">Loadouts swap gear from your cargo, and also from storage while a locker is open.</p>
   ${save.pet ? `<div class="row"><img src="${ICON[save.pet].u}" alt=""><div class="t">${esc(name(save.pet))}<small>Your pet is following you.</small></div><button class="btn alt" id="petoff">Dismiss</button></div>` : ''}
   <button class="btn alt" id="editlook">Change my look</button>`;
-  $('gear').querySelectorAll<HTMLButtonElement>('[data-s]').forEach(b => b.onclick = () => send({ t: 'unequip', slot: b.dataset.s as EquipSlot }));
+  $('gear').querySelectorAll<HTMLButtonElement>('[data-s]').forEach(b => {
+    b.onclick = () => send({ t: 'unequip', slot: b.dataset.s as EquipSlot });
+    const id = save!.eq[b.dataset.s as EquipSlot];
+    if (id) b.oncontextmenu = e => { e.preventDefault(); showMenu([{ v: 'Unequip', n: name(id), f: () => send({ t: 'unequip', slot: b.dataset.s as EquipSlot }) }, { v: 'Info', n: `${name(id)}: stats and where from`, f: () => showInfo(id, 1, e.clientX, e.clientY) }], e.clientX, e.clientY, name(id)); };
+  });
   $('gear').querySelectorAll<HTMLButtonElement>('[data-st]').forEach(b => b.onclick = () => send({ t: 'style', v: b.dataset.st as Style }));
   $('editlook').onclick = () => openCreator(false);
   $('gear').querySelector('#petoff')?.addEventListener('click', () => send({ t: 'pet' }));
@@ -880,7 +885,7 @@ if (location.hostname === 'localhost') (window as unknown as { __dev: unknown })
 {
   let t = 0, fired = false;
   document.addEventListener('touchstart', e => {
-    const el = (e.target as HTMLElement).closest<HTMLElement>('#inv button, .bank button, .loads button');
+    const el = (e.target as HTMLElement).closest<HTMLElement>('#inv button, .bank button, .loads button, .gear button');
     if (!el || !el.oncontextmenu) return;
     const p = e.touches[0]; fired = false; clearTimeout(t);
     t = window.setTimeout(() => { fired = true; el.dispatchEvent(new MouseEvent('contextmenu', { clientX: p.clientX, clientY: p.clientY, bubbles: true, cancelable: true })); }, 450);

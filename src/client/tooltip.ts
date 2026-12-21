@@ -96,6 +96,9 @@ export function tooltipHtml(id: ItemId, save: PlayerSave | null, qty = 1, extra 
   return `${head}${rows.map(r => `<div>${r}</div>`).join('')}${cmp}<div class="src"><small>Where it comes from</small><ul>${src}</ul></div><div class="val">Worth ${it.value.toLocaleString()} cr${qty > 1 ? ` each (${(it.value * qty).toLocaleString()} in all)` : ''}</div>${extra}`;
 }
 
+let pinTip: (id: ItemId, qty: number, x: number, y: number) => void = () => {};
+/** Phones have no hover: show the tooltip where they tapped, until the next tap anywhere. */
+export function showInfo(id: ItemId, qty: number, x: number, y: number) { pinTip(id, qty, x, y); }
 /** Shows a tooltip for any [data-item] element under the pointer. */
 export function initTooltips(getSave: () => PlayerSave | null) {
   const tip = document.createElement('div'); tip.id = 'tip'; tip.setAttribute('role', 'tooltip'); document.body.append(tip);
@@ -116,6 +119,17 @@ export function initTooltips(getSave: () => PlayerSave | null) {
     tip.style.display = 'block'; place(e.clientX, e.clientY);
   });
   document.addEventListener('pointermove', e => { if (cur && tip.style.display === 'block') place(e.clientX, e.clientY); });
-  document.addEventListener('pointerdown', () => { tip.style.display = 'none'; cur = null; });
+  document.addEventListener('pointerdown', e => {
+    // a tap on a shop or market picture (no menu there) shows its info; any other tap closes a shown tooltip
+    const el = e.pointerType === 'touch' ? (e.target as HTMLElement).closest<HTMLElement>('img[data-item]') : null;
+    if (el && ITEMS[el.dataset.item!]) { setTimeout(() => pinTip(el.dataset.item!, Number(el.dataset.qty) || 1, e.clientX, e.clientY)); return; }
+    tip.style.display = 'none'; tip.classList.remove('pinned'); cur = null;
+  });
+  pinTip = (id, qty, x, y) => {
+    tip.innerHTML = tooltipHtml(id, getSave(), qty) + '<div class="tclose">Tap anywhere to close</div>';
+    tip.classList.add('pinned'); tip.style.display = 'block'; cur = null;
+    if (innerWidth < 640) { tip.style.left = Math.max(6, (innerWidth - tip.offsetWidth) / 2) + 'px'; tip.style.top = Math.max(6, Math.min(y - tip.offsetHeight - 20, innerHeight - tip.offsetHeight - 6)) + 'px'; }
+    else place(x, y);
+  };
   return { hide: () => { tip.style.display = 'none'; cur = null; } };
 }
