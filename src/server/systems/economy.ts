@@ -1,6 +1,6 @@
 // The market board, bounties, hydroponics and the Hall of Tanks.
 // Split out of game.ts: each function takes the Game it runs in.
-import { TANKS, hasTank, BOUNTY_SHOP, CROPS, plotCount, ENEMY, unnote, INV_SIZE, ITEMS, combatLevel, isItem, type EnemyKind, type ItemId } from '../../shared/data.ts';
+import { baseHp, TANKS, hasTank, BOUNTY_SHOP, CROPS, plotCount, ENEMY, unnote, INV_SIZE, ITEMS, combatLevel, isItem, type EnemyKind, type ItemId } from '../../shared/data.ts';
 import type { C2S } from '../../shared/protocol.ts';
 import { mail, meta, touchMeta, updateOffline } from '../store.ts';
 import { questEvent } from './questing.ts';
@@ -90,7 +90,7 @@ export function bountyOp(game: Game, p: Player, op: string, id?: string) {
 
 export function bountyKill(game: Game, p: Player, kind: EnemyKind) {
   const b = p.save.bounty; if (!b || b.kind !== kind) return;
-  b.left--; game.gainXp(p, 'bounty', Math.round(ENEMY[kind].hp * (ENEMY[kind].boss ? .6 : 1.2))); p.dirty = true;
+  b.left--; game.gainXp(p, 'bounty', Math.round(baseHp(kind) * (ENEMY[kind].boss ? .6 : 1.2))); p.dirty = true;
   if (b.left > 0) { if (b.left % 10 === 0) game.msg(p, `Bounty: ${b.left} left.`); return; }
   p.save.bstreak++; const L = p.lvl('bounty'), bonus = p.save.bstreak % 10 === 0 ? 5 : 1;
   const pts = (10 + Math.floor(L / 10) * 2) * bonus + (hasTank(p.save, 'bounty') ? 3 : 0), cr = b.total * ENEMY[kind].lvl * 3;

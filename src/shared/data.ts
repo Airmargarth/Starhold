@@ -833,6 +833,11 @@ export function armourSet(eq: Record<EquipSlot, ItemId | null>): SetBonus {
   if (b.light === 5) { b.eva += 5; b.set = 'Light set: +5% evasion'; }
   return b;
 }
+/** How much Strength (or Ranged) multiplies a hit: nothing extra at level 1, 1.8x at 59, 2.3x at 99, 3x at 150. */
+export const powerScale = (lvl: number) => 1 + (Math.max(1, lvl) - 1) / 75;
+/** Hits land between a quarter of your max and your max, so a strong pilot never taps for 1. */
+export const minHit = (max: number) => Math.max(1, Math.floor(max * .25));
+export const rollHit = (max: number) => { const lo = minHit(max), hi = Math.max(lo, Math.floor(max)); return lo + Math.floor(Math.random() * (hi - lo + 1)); };
 /** Everything that decides how a pilot fights, from their levels and gear. */
 export function combatStats(xp: Record<SkillId, number>, eq: Record<EquipSlot, ItemId | null>, agility = 0, agilityOn = false, bonus?: { acc: number; pow: number; def: number; dr: number; eva: number; dmgPct: number; rangedPct: number }) {
   const w = eq.weapon ? ITEMS[eq.weapon] : null, off = eq.off ? ITEMS[eq.off] : null, neck = eq.neck ? ITEMS[eq.neck] : null;
@@ -850,7 +855,7 @@ export function combatStats(xp: Record<SkillId, number>, eq: Record<EquipSlot, I
   if (offWeapon) {
     const active = !!w && !w.twoHand && !!off!.range === ranged, mult = off!.dagger ? .55 : .4;
     const opow = (off!.pow ?? 0) + (neck?.pow ?? 0) + set.pow + (ranged ? 0 : set.meleePow);
-    offhand = { active, range: off!.range || 1, maxHit: Math.max(1, Math.floor((1 + Math.floor((L + 8 + opow * 2) / 7)) * mult)), accuracy: (La + 8) * (64 + (off!.acc ?? 0) + set.acc + (ranged ? set.rangedAcc : 0)) };
+    offhand = { active, range: off!.range || 1, maxHit: Math.max(1, Math.floor((1 + Math.floor((L + 8 + opow * 2) / 7)) * powerScale(L) * mult)), accuracy: (La + 8) * (64 + (off!.acc ?? 0) + set.acc + (ranged ? set.rangedAcc : 0)) };
   }
   let armour = bonus?.def ?? 0; for (const s of [...ARMOR_SLOTS, 'neck', 'off', 'back', 'wrist'] as EquipSlot[]) { const id = eq[s]; if (id && ITEMS[id]) armour += ITEMS[id].def || 0; }
   const eva = Math.min(55, set.eva + (off?.eva ?? 0) + agilityEvasion(agility, agilityOn) + (bonus?.eva ?? 0) + xs('evaPct'));
@@ -859,7 +864,7 @@ export function combatStats(xp: Record<SkillId, number>, eq: Record<EquipSlot, I
   return {
     // dual wielding swings a little slower; two-handers hit a tenth harder (and cleave)
     ranged, range: w?.range || 1, spd: (w?.spd ?? 4) + (offhand?.active ? 1 : 0), set,
-    maxHit: Math.floor((1 + Math.floor((L + 8 + pow * 2) / 7)) * (w?.twoHand ? 1.1 : 1) * (1 + gem.fury / 100) * (1 + ((bonus?.dmgPct ?? 0) + xs('dmgPct') + (ranged ? bonus?.rangedPct ?? 0 : 0)) / 100)),
+    maxHit: Math.floor((1 + Math.floor((L + 8 + pow * 2) / 7)) * powerScale(L) * (w?.twoHand ? 1.1 : 1) * (1 + gem.fury / 100) * (1 + ((bonus?.dmgPct ?? 0) + xs('dmgPct') + (ranged ? bonus?.rangedPct ?? 0 : 0)) / 100)),
     accuracy: Math.round((La + 8) * (64 + acc) * (1 + gem.focus / 100)),
     armour, evasion: eva, dr: Math.min(45, set.dr + gem.guard + (bonus?.dr ?? 0)), offhand, splash: !!w?.splash,
     luck: gem.luck + xs('luck'), xpBonus: gem.insight + xs('xpPct'), regen: xs('regen'),
@@ -874,7 +879,16 @@ export function reqText(id: ItemId) {
 }
 export function armourTotal(eq: Record<EquipSlot, ItemId | null>) { return combatStats({} as Record<SkillId, number>, eq).armour; }
 /** Extra combat xp for fighting tougher things. */
-export const enemyXpMul = (lvl: number) => 1 + lvl / 150;
+/**
+ * Bosses from the Hollow Queen on have more health to match how hard pilots hit at that level. Their xp per point of
+ * damage drops by the same amount, so a boss is still worth what it was.
+ */
+export const bossHpMul = (k: EnemyKind) => ENEMY[k].boss && ENEMY[k].lvl >= 40 ? powerScale(ENEMY[k].lvl) : 1;
+const BASE_HP = Object.fromEntries((Object.keys(ENEMY) as EnemyKind[]).map(k => [k, ENEMY[k].hp])) as Record<EnemyKind, number>;
+for (const k of Object.keys(ENEMY) as EnemyKind[]) if (bossHpMul(k) > 1) ENEMY[k].hp = Math.round(BASE_HP[k] * bossHpMul(k) / 50) * 50;
+/** Health before that scaling: what xp rewards are based on. */
+export const baseHp = (k: EnemyKind) => BASE_HP[k];
+export const enemyXpMul = (k: EnemyKind) => (1 + ENEMY[k].lvl / 150) / bossHpMul(k);
 
 // ---- Rare finds ----
 // Each successful gather has a small chance of a rare find, picked by the skill and how high-level the node is.

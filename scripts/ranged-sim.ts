@@ -14,6 +14,7 @@ let ok = true; const check = (c: boolean, m: string) => { console.log((c ? 'ok  
 const s = freshSave(); s.xp.strength = xpFor(30);
 check(maxHit(s.xp, 'ferrite_blade') > maxHit(freshSave().xp, 'ferrite_blade'), `Strength 30 raises melee max hit (${maxHit(freshSave().xp, 'ferrite_blade')} -> ${maxHit(s.xp, 'ferrite_blade')})`);
 check(maxHit(s.xp, 'ferrite_pistol') === maxHit(freshSave().xp, 'ferrite_pistol'), 'Strength does not change gun damage');
+{ const at = (l: number, w: string) => maxHit({ ...freshSave().xp, strength: xpFor(l) }, w); check(at(59, 'cobalt_blade') >= 22 && at(99, 'starcore_sword') >= 75 && at(1, 'ferrite_blade') <= 3, `Strength scales: ${at(1, 'ferrite_blade')} at level 1, ${at(59, 'cobalt_blade')} at 59, ${at(99, 'starcore_sword')} at 99`); }
 check(combatLevel(freshSave().xp) === 3, `new pilot is combat level ${combatLevel(freshSave().xp)}`);
 
 // 2. A pilot with a scrap pistol kills drones from range and trains Ranged, not Attack

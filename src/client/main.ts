@@ -3,7 +3,7 @@ import './style.css';
 import {
   TANKS, ACCENT, BODIES, PACKS, CRAFT, GEMS, PETS, isNote, stacks, unnote, BOUNTY_SHOP, CROPS, plotCount, GEM_TIERS, MAX_SOCKETS, MAX_UPGRADE, gemOf, mergeCost, parseItem, socketCost, upgradeCost, isOffWeapon, ENEMY, EQUIP_SLOTS, HEADS, INV_SIZE, ITEMS, SKIN, SUIT, isRanged, reqText, type Style, OBJ, SHOPS, SKILLS, SKILL_NAME, SLOT_NAME, STATION_SKILL, burnChance, combatLevel, combatStats, levelOf, maxLevel, moveSpeed, xpFor,
   type EquipSlot, type ItemId, type Job, type Look, type ObjType, type PlayerSave, type SkillId, type Station, type UiKind,
-} from '../shared/data.ts';
+  minHit } from '../shared/data.ts';
 import { COURSES, DUNGEONS, SHRINE_LVL, TICK_MS, W, WORLDS, WORLD_ORDER, World, caveOf, dungeonOf, isArena, isInstance, los, type MapId, type WorldId } from '../shared/world.ts';
 import { QUESTS, jobText, questFor, stepHint, stepNeed, stepText, type Step } from '../shared/quests.ts';
 import { ADDRESS, GLYPH_NAMES, GLYPH_WORLD } from '../shared/glyphs.ts';
@@ -678,9 +678,9 @@ function renderGear() {
   $('gear').innerHTML = `<div class="gear">${EQUIP_SLOTS.map(slot).join('')}</div>
   <div style="margin-top:10px">
     <div class="stat">Fighting with <b>${gun ? 'Ranged' : 'Melee'}</b></div>
-    <div class="stat">Max hit <b>${st.maxHit}</b></div>
+    <div class="stat">Hits for <b>${minHit(st.maxHit)}–${st.maxHit}</b></div>
     <div class="stat">Accuracy <b>${Math.round(st.accuracy / 64)}</b></div>
-    ${st.offhand?.active ? `<div class="stat">Offhand max hit <b>${st.offhand.maxHit}</b></div>` : ''}
+    ${st.offhand?.active ? `<div class="stat">Offhand hits for <b>${minHit(st.offhand.maxHit)}–${st.offhand.maxHit}</b></div>` : ''}
     <div class="stat">Attack speed <b>${(st.spd * .6).toFixed(1)}s</b></div>
     <div class="stat">Armour <b>+${st.armour}</b></div>
     <div class="stat">Damage reduction <b>${st.dr.toFixed(1)}%</b></div>

@@ -1,7 +1,7 @@
 // The authoritative game simulation. Everything that matters happens here, one tick every 600 ms.
 // Browsers only send intentions ("walk there", "mine that"); the server decides what actually happens.
 import { WebSocket } from 'ws';
-import { CHARMS, TANKS, hasTank, tankOk, CROPS, WORLD_BOSS, CRAFT, ENEMY, EQUIP_SLOTS, PETS, isNote, stacks, unnote, SKILLS, INV_SIZE, ITEMS, isOffWeapon, OBJ, SHOPS, SKILL_NAME, STATION_SKILL, START, burnChance, cleanLook, combatLevel, combatStats, enemyXpMul, isItem, levelOf, maxLevel, moveSpeed, rollRare, type EnemyKind, type EquipSlot, type ItemId, type ObjType, type PlayerSave, type QuestState, type SkillId, type Station, type UiKind } from '../shared/data.ts';
+import { CHARMS, TANKS, hasTank, tankOk, CROPS, WORLD_BOSS, CRAFT, ENEMY, EQUIP_SLOTS, PETS, isNote, stacks, unnote, SKILLS, INV_SIZE, ITEMS, isOffWeapon, OBJ, SHOPS, SKILL_NAME, STATION_SKILL, START, burnChance, cleanLook, combatLevel, combatStats, rollHit, enemyXpMul, isItem, levelOf, maxLevel, moveSpeed, rollRare, type EnemyKind, type EquipSlot, type ItemId, type ObjType, type PlayerSave, type QuestState, type SkillId, type Station, type UiKind } from '../shared/data.ts';
 import { DUNGEONS, dungeonOf, type DungeonTier, TICK_MS, ARENA_CENTER, COURSES, DIRS, SHRINE_LVL, WORLDS, WORLD_ORDER, World, caveOf, cheb, isArena, los, type MapId, type PadId, type WorldId, type WorldObj } from '../shared/world.ts';
 import { QUESTS, type Step } from '../shared/quests.ts';
 import type { C2S, EventView, GroundView, PlayerView, S2C, Splat, TeleView } from '../shared/protocol.ts';
@@ -87,7 +87,7 @@ export interface Hub {
 }
 export const MARKET_TAX = .02, MARKET_MAX = 10;
 /** The Hollow Queen while the opening campaign is running: health share (plus more per extra pilot), damage share, extra warning ticks. */
-export const CAMPAIGN_QUEEN = { hp: .3, perPilot: .35, dmg: .45, warn: 2 };
+export const CAMPAIGN_QUEEN = { hp: .2, perPilot: .35, dmg: .45, warn: 2 };
 /** Gem types that drop: Insight gems (xp) are only ever found by luck while mining. */
 export const GEM_DROP = ['luck', 'fury', 'focus', 'guard'];
 export const int = (v: unknown, lo: number, hi: number) => Number.isInteger(v) && (v as number) >= lo && (v as number) <= hi;
@@ -698,9 +698,9 @@ export class Game {
     const hit = Math.random() < hitChance(st.accuracy, (E.def + 8) * 64);
     const shatter = p.shatterUntil >= this.tk; if (shatter) p.shatterUntil = 0;
     const mult = (e.markUntil && e.markUntil >= this.tk ? 1 + (e.markPct ?? 0) / 100 : 1) * (shatter ? 1.6 : 1);
-    let dmg = hit || shatter ? Math.min(e.hp, Math.round((1 + Math.floor(Math.random() * st.maxHit)) * mult)) : 0;
+    let dmg = hit || shatter ? Math.min(e.hp, Math.round((rollHit(st.maxHit)) * mult)) : 0;
     // boss amulets: sometimes strike twice; some heal you by part of the damage
-    if (dmg && st.twice && Math.random() < st.twice / 100 && e.hp > dmg) { const d2 = Math.min(e.hp - dmg, 1 + Math.floor(Math.random() * st.maxHit)); dmg += d2; this.splats.push({ on: 'e', id: e.id, d: d2 }); }
+    if (dmg && st.twice && Math.random() < st.twice / 100 && e.hp > dmg) { const d2 = Math.min(e.hp - dmg, rollHit(st.maxHit)); dmg += d2; this.splats.push({ on: 'e', id: e.id, d: d2 }); }
     if (dmg && st.leech) { const h = Math.max(0, Math.round(dmg * st.leech / 100)); if (h) p.save.hp = Math.min(p.maxHp, p.save.hp + h); }
     p.cd = st.spd; p.swing = true; p.shotAt = e.id;
     e.hp -= dmg; this.splats.push({ on: 'e', id: e.id, d: dmg });
@@ -708,7 +708,7 @@ export class Game {
       e.dmg.set(p.id, (e.dmg.get(p.id) || 0) + dmg);
       // Melee styles train Attack, Strength or Defence. Guns always train Ranged, and some Defence too;
       // Longrange splits evenly. Health trains with every hit. Tougher enemies give more.
-      const k = dmg * enemyXpMul(E.lvl);
+      const k = dmg * enemyXpMul(e.kind);
       if (st.ranged) { if (p.save.style === 'defence') { this.gainXp(p, 'ranged', k * 2); this.gainXp(p, 'defence', k * 2); } else { this.gainXp(p, 'ranged', k * 3); this.gainXp(p, 'defence', k); } }
       else this.gainXp(p, p.save.style, k * 4);
       this.gainXp(p, 'hull', k * 1.4);
@@ -716,19 +716,19 @@ export class Game {
     // flamethrowers: the flames also catch everything next to the target
     if (st.splash) for (const o of this.enemies) {
       if (o === e || o.dead || cheb(o.x, o.y, e.x, e.y) > 1 || (o.owner && o.owner !== p.id)) continue;
-      const O = ENEMY[o.kind], d3 = Math.random() < hitChance(st.accuracy, (O.def + 8) * 64) ? Math.min(o.hp, 1 + Math.floor(Math.random() * st.maxHit * .6)) : 0;
+      const O = ENEMY[o.kind], d3 = Math.random() < hitChance(st.accuracy, (O.def + 8) * 64) ? Math.min(o.hp, rollHit(st.maxHit * .6)) : 0;
       o.hp -= d3; this.splats.push({ on: 'e', id: o.id, d: d3 }); if (o.target === null) o.target = p.id;
-      if (d3) { o.dmg.set(p.id, (o.dmg.get(p.id) || 0) + d3); const k3 = d3 * enemyXpMul(O.lvl); this.gainXp(p, 'ranged', k3 * 3); this.gainXp(p, 'defence', k3); this.gainXp(p, 'hull', k3 * 1.4); }
+      if (d3) { o.dmg.set(p.id, (o.dmg.get(p.id) || 0) + d3); const k3 = d3 * enemyXpMul(o.kind); this.gainXp(p, 'ranged', k3 * 3); this.gainXp(p, 'defence', k3); this.gainXp(p, 'hull', k3 * 1.4); }
       if (o.hp <= 0) this.kill(o, p);
     }
     // dual wielding: the offhand strikes right after the main hand
     const oh = st.offhand;
     if (oh?.active && !e.dead && e.hp > 0 && cheb(p.x, p.y, e.x, e.y) <= oh.range) {
       const h2 = Math.random() < hitChance(oh.accuracy, (E.def + 8) * 64);
-      const d2 = h2 ? Math.min(e.hp, 1 + Math.floor(Math.random() * oh.maxHit)) : 0;
+      const d2 = h2 ? Math.min(e.hp, rollHit(oh.maxHit)) : 0;
       e.hp -= d2; this.splats.push({ on: 'e', id: e.id, d: d2 }); p.offSwing = true;
       if (d2) {
-        e.dmg.set(p.id, (e.dmg.get(p.id) || 0) + d2); const k2 = d2 * enemyXpMul(E.lvl);
+        e.dmg.set(p.id, (e.dmg.get(p.id) || 0) + d2); const k2 = d2 * enemyXpMul(e.kind);
         if (st.ranged) { this.gainXp(p, 'ranged', k2 * 3); this.gainXp(p, 'defence', k2); } else this.gainXp(p, p.save.style, k2 * 4);
         this.gainXp(p, 'hull', k2 * 1.4);
       }
@@ -743,10 +743,10 @@ export class Game {
         const ox = o.x - p.x, oy = o.y - p.y;
         if (Math.max(Math.abs(ox), Math.abs(oy)) !== 1 || ox * dx + oy * dy < 0) continue; // front half, sides included
         const O = ENEMY[o.kind];
-        const d2 = Math.random() < hitChance(st.accuracy, (O.def + 8) * 64) ? Math.min(o.hp, 1 + Math.floor(Math.random() * st.maxHit * .75)) : 0;
+        const d2 = Math.random() < hitChance(st.accuracy, (O.def + 8) * 64) ? Math.min(o.hp, rollHit(st.maxHit * .75)) : 0;
         o.hp -= d2; this.splats.push({ on: 'e', id: o.id, d: d2 });
         if (o.target === null) o.target = p.id;
-        if (d2) { o.dmg.set(p.id, (o.dmg.get(p.id) || 0) + d2); const k2 = d2 * enemyXpMul(O.lvl); this.gainXp(p, p.save.style, k2 * 4); this.gainXp(p, 'hull', k2 * 1.4); }
+        if (d2) { o.dmg.set(p.id, (o.dmg.get(p.id) || 0) + d2); const k2 = d2 * enemyXpMul(o.kind); this.gainXp(p, p.save.style, k2 * 4); this.gainXp(p, 'hull', k2 * 1.4); }
         if (o.hp <= 0) this.kill(o, p);
       }
     }

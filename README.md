@@ -118,6 +118,7 @@ Hidden jobs whisper to pilots who are ready. Limited places go back to the pool 
 - **Pets.** Very rare companions from bosses (1 in 40), space bunnies, treasure drones, meteors, skilling and Agility laps. Summon one from your cargo and it follows you around.
 - **Phones:** long-press cargo, locker and loadout buttons for their menus; pinch to zoom.
 - **Quest tracker.** Your current objective stays pinned over the game; click it to see it on the world map (people, lairs, courses, or the nearest spot for kills and gathering). Pick which quest it follows with *Track* in the Quests tab.
+- **Damage.** Hits land between a quarter of your max and your max. Strength (or Ranged, for guns) multiplies the whole hit: about 1.8x at level 59, 2.3x at 99 and 3x at 150. Later bosses have more health to match.
 - **Item tooltips.** Hover any item for its stats, how it changes your max hit, accuracy, armour and evasion compared with what you wear, and where it comes from.
 - **Target frame** with your enemy's name, level and health, a red pulse round the screen at low health, and an auto-eat threshold in Settings.
 - **Timers panel** (T): world boss, hydroponics, daily and weekly job resets, bounty and streak.

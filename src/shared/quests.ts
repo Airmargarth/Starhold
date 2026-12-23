@@ -1,6 +1,6 @@
 // Quests: the main story (linear, one world after another), side quests, and daily and weekly jobs.
 // A quest is a list of steps. Progress is the current step and a counter; a step is done when its target is met.
-import { ENEMY, ITEMS, OBJ, CRAFT, STATION_SKILL, combatLevel, levelOf, type EnemyKind, type ItemId, type Job, type ObjType, type PlayerSave, type SkillId } from './data.ts';
+import { baseHp, ENEMY, ITEMS, OBJ, CRAFT, STATION_SKILL, combatLevel, levelOf, type EnemyKind, type ItemId, type Job, type ObjType, type PlayerSave, type SkillId } from './data.ts';
 import { COURSES, WORLDS, type WorldId } from './world.ts';
 import { GLYPH_WORLD } from './glyphs.ts';
 import { CAVES, type CaveId } from './caves.ts';
@@ -494,10 +494,10 @@ export function makeJobs(save: PlayerSave, name: string, key: string, weekly: bo
   const bosses = (Object.entries(BOSS_WORLD) as [EnemyKind, WorldId][]).filter(([k, w]) => worlds.includes(w) && ENEMY[k].lvl <= cb + 15);
   if (weekly && bosses.length) {
     const [k] = bosses[bosses.length - 1], n = 2;
-    jobs.push({ kind: 'boss', target: k, n, have: 0, skill: 'hull', credits: ENEMY[k].lvl * 400, xp: ENEMY[k].hp * 6, done: false });
+    jobs.push({ kind: 'boss', target: k, n, have: 0, skill: 'hull', credits: ENEMY[k].lvl * 400, xp: baseHp(k) * 6, done: false });
   } else if (foes.length) {
     const [k] = pickOf(r, foes), n = 15 * mult;
-    jobs.push({ kind: 'kill', target: k, n, have: 0, skill: 'attack', credits: Math.round((ENEMY[k].lvl * 12 + 20) * n), xp: Math.round(ENEMY[k].hp * n * 1.2), done: false });
+    jobs.push({ kind: 'kill', target: k, n, have: 0, skill: 'attack', credits: Math.round((ENEMY[k].lvl * 12 + 20) * n), xp: Math.round(baseHp(k) * n * 1.2), done: false });
   }
   const recipes = (Object.entries(CRAFT) as [keyof typeof CRAFT, (typeof CRAFT)[keyof typeof CRAFT]][]).flatMap(([st, list]) => list.filter(x => L(STATION_SKILL[st]) >= x.lvl).map(x => ({ st, x }))).sort((a, b) => b.x.lvl - a.x.lvl).slice(0, 6);
   const courses = Object.entries(COURSES).filter(([, c]) => save.agility && L('agility') >= c.lvl && (worlds.includes(c.world)));

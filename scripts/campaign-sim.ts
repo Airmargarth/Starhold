@@ -8,7 +8,7 @@ import { rmSync } from 'node:fs';
 rmSync('/tmp/starhold-campaign-sim', { recursive: true, force: true });
 const { Universe } = await import('../src/server/game.ts');
 const { loadStore, register } = await import('../src/server/store.ts');
-const { CRAFT, ITEMS, combatLevel, freshSave, levelOf } = await import('../src/shared/data.ts');
+const { CRAFT, ENEMY, ITEMS, combatLevel, freshSave, levelOf } = await import('../src/shared/data.ts');
 type SkillId = import('../src/shared/data.ts').SkillId;
 const { W, cheb } = await import('../src/shared/world.ts');
 const { QUESTS } = await import('../src/shared/quests.ts');
@@ -207,7 +207,7 @@ while (step('hollow') === 'boss' && tries++ < 6) {
   nova.save.hp = nova.maxHp; use(nova, 'lair');
   const cf = last('Nova', 'confirm') as { id: number };
   u.handle(nova, { t: 'confirm', id: cf.id, yes: true });
-  if (tries === 1) { const b = nova.game.enemies.find(e => e.kind === 'queen'); check(!!b && b.hp < 650 && nova.game.soft.dmg < 1, `the campaign Queen is scaled down for a solo pilot (${b?.hp} health, ${Math.round((nova.game.soft.dmg) * 100)}% damage)`); }
+  if (tries === 1) { const b = nova.game.enemies.find(e => e.kind === 'queen'); check(!!b && b.hp < ENEMY.queen.hp && nova.game.soft.dmg < 1, `the campaign Queen is scaled down for a solo pilot (${b?.hp} health, ${Math.round((nova.game.soft.dmg) * 100)}% damage)`); }
   bossFight(nova, 4000);
   if (nova.game !== k) { pickUp(); for (const p of [...nova.game.players.values()]) u.leaveArena(p, false); }
 }
@@ -227,7 +227,7 @@ u.handle(nova, { t: 'group', op: 'invite', name: 'Pax' }); u.handle(pax, { t: 'g
 [pax.x, pax.y] = [nova.x, nova.y]; use(nova, 'lair'); [pax.x, pax.y] = [nova.x + 1, nova.y];
 u.handle(nova, { t: 'confirm', id: (last('Nova', 'confirm') as { id: number }).id, yes: true });
 const qb = nova.game.enemies.find(e => e.kind === 'queen')!;
-check(nova.game.soft.dmg === 1 && qb.hp === 650, 'after the campaign the Queen is back to full strength');
+check(nova.game.soft.dmg === 1 && qb.hp === ENEMY.queen.hp, 'after the campaign the Queen is back to full strength');
 
 console.log('\n' + report.join('\n'));
 console.log(ok ? 'PASS' : 'FAIL'); process.exit(ok ? 0 : 1);

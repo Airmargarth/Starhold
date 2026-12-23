@@ -1,6 +1,6 @@
 // Occupations: picking and claiming jobs, abilities, and the protections and growth they give.
 // Split out of game.ts: each function takes the Game it runs in.
-import { gradedId, ITEMS, combatLevel, type ItemId } from '../../shared/data.ts';
+import { powerScale, rollHit, gradedId, ITEMS, combatLevel, type ItemId } from '../../shared/data.ts';
 import { DIRS, cheb, los, type WorldObj } from '../../shared/world.ts';
 import { meta, touchMeta } from '../store.ts';
 import { COMMON_JOBS, HEIR_CAP, HEIR_GROWTH, JOBS, JOB_PICK_LEVEL, JOB_SWITCH_COST, SCROLLS, SECRETS, abilitiesOf, jobLevel, type AbilityId, type JobId } from '../../shared/jobs.ts';
@@ -84,7 +84,7 @@ export function ability(game: Game, p: Player, id: AbilityId) {
     fx('#7dffb0'); jobXp(game, p, 20 + healed * 2);
   } else if (id === 'turret') {
     const n = epic ? 2 : 1, spots = DIRS.map(([dx, dy]) => [p.x + dx, p.y + dy] as [number, number]).filter(([x, y]) => game.world.passable(x, y) && !game.turrets.some(t => t.x === x && t.y === y));
-    for (let k = 0; k < n && k < spots.length; k++) game.turrets.push({ x: spots[k][0], y: spots[k][1], owner: p.id, until: game.tk + 25, next: game.tk + 1, max: Math.round((5 + L / 4) * (epic ? 1.6 : 1)) });
+    for (let k = 0; k < n && k < spots.length; k++) game.turrets.push({ x: spots[k][0], y: spots[k][1], owner: p.id, until: game.tk + 25, next: game.tk + 1, max: Math.round((5 + L / 4) * powerScale(L) * (epic ? 1.6 : 1)) });
     fx('#ffd25a');
   } else if (id === 'dash') { p.hasteUntil = game.tk + (epic ? 9 : 6); fx('#8ad8ff'); }
   else if (id === 'mark') {
@@ -113,7 +113,7 @@ export function jobTick(game: Game) {
   }
   for (const p of game.players.values()) {
     if (game.tk % 5 === 0 && p.save.hp > 0 && p.save.hp < p.maxHp) { const rg = p.stats().regen; if (rg) { p.save.hp = Math.min(p.maxHp, p.save.hp + rg); p.dirty = true; } }
-    if (p.armoryUntil >= game.tk && p.action?.type === 'fight') { const e = p.action.e; if (!e.dead && cheb(e.x, e.y, p.x, p.y) <= 6) { const d = Math.min(e.hp, 1 + Math.floor(Math.random() * p.stats().maxHit * .4)); e.hp -= d; e.dmg.set(p.id, (e.dmg.get(p.id) || 0) + d); game.splats.push({ on: 'e', id: e.id, d }); if (e.hp <= 0) game.kill(e, p); } }
+    if (p.armoryUntil >= game.tk && p.action?.type === 'fight') { const e = p.action.e; if (!e.dead && cheb(e.x, e.y, p.x, p.y) <= 6) { const d = Math.min(e.hp, rollHit(p.stats().maxHit * .4)); e.hp -= d; e.dmg.set(p.id, (e.dmg.get(p.id) || 0) + d); game.splats.push({ on: 'e', id: e.id, d }); if (e.hp <= 0) game.kill(e, p); } }
     if (p.save.job === 'lightwarden' && game.tk % 5 === 0) for (const q of game.near(p, 6)) if (q.save.hp < q.maxHp) { q.save.hp = Math.min(q.maxHp, q.save.hp + Math.max(1, Math.round(q.maxHp * .015))); q.dirty = true; }
   }
 }

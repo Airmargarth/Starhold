@@ -59,7 +59,7 @@ check(c.save.eq.neck === 'opal_amulet', 'the amulet goes in the new Amulet slot'
 check(accuracy(c.save.xp, 'aurium_sabre', c.save.eq.neck) > acc0 && armourTotal(c.save.eq) === arm0 + 4 && maxHit(c.save.xp, 'aurium_sabre', c.save.eq.neck) >= hit0,
   `it adds accuracy (${acc0} -> ${accuracy(c.save.xp, 'aurium_sabre', c.save.eq.neck)}), armour (+4) and power (max hit ${hit0} -> ${maxHit(c.save.xp, 'aurium_sabre', c.save.eq.neck)})`);
 const top = maxHit({ ...c.save.xp, strength: xpFor(99) }, 'starcore_sword'), topA = maxHit({ ...c.save.xp, strength: xpFor(99) }, 'starcore_sword', 'precursor_amulet');
-check(topA > top && topA - top <= 8, `the Precursor amulet adds ${topA - top} max hit on a starcore sword at 99 (${top} -> ${topA})`);
+check(topA > top && topA <= top * 1.2, `the Precursor amulet adds ${topA - top} max hit on a starcore sword at 99 (${top} -> ${topA})`);
 const low = freshSave(); low.inv[5] = 'prism_amulet'; const lp = g.join(fake('Low'), 'Low', low);
 g.handle(lp, { t: 'item', slot: 5, op: 'equip' }); check(lp.save.eq.neck === null, 'a prism amulet needs Defence 80');
 
